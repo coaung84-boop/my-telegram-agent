@@ -64,10 +64,28 @@ def _classify_confirmation(text: str) -> str:
 def _is_followup_reference(text: str) -> bool:
     s = (text or "").strip().lower()
     markers = [
-        "အဲဒါ", "အဲဒီ", "ခုနက", "နောက်ထပ်", "ဆက်ပြော", "ဘယ်ချိန်",
+        "အဲဒါ", "အဲဒီ", "ခုနက", "နောက်ထပ်", "ဆက်ပြော", "ဘယ်ချိန်", "အဲဒီကိစ္စ",
         "that", "it", "earlier", "more", "continue",
     ]
     return any(m in s for m in markers)
+
+
+def _looks_unclear_or_ambiguous_transcript(text: str, duration_sec: int | float | None = None) -> bool:
+    """အသံအရမ်းတိုတာ၊ စကားလုံးမပီတာ သို့မဟုတ် အဓိပ္ပာယ်မရှင်းတဲ့ စကားတွေကို ဖမ်းပေးသည်။"""
+    s = re.sub(r"\s+", " ", (text or "").strip())
+    if not s:
+        return True
+    compact = re.sub(r"[^\w\u1000-\u109F]+", "", s)
+    if len(compact) <= 2:
+        return True
+    if duration_sec is not None and duration_sec <= 1 and len(compact) <= 4:
+        return True
+    unclear_patterns = (
+        "ဘလားဘလား", "ဘလာဘလာ", "blah", "umm", "uhh", "အင်းအင်း", "ဟိုဟာ",
+    )
+    if any(p in s.lower() for p in unclear_patterns) and len(compact) <= 10:
+        return True
+    return False
 
 
 def _is_new_command_or_task(text: str) -> bool:
@@ -510,6 +528,8 @@ Rules:
         "ambiguous": ambiguous,
         "clarification_question": clarification_q,
     }
+
+
 def _record_voice_profile(user_id: int, transcript: str, tone: str, meaning: str):
     now_str = datetime.now(MM_TZ).strftime("%m-%d %H:%M")
     entry = {
@@ -669,8 +689,7 @@ async def send_voice_reply(update: Update, context: ContextTypes.DEFAULT_TYPE, r
                 os.remove(tmp_path)
             except Exception:
                 pass
-
-
+                
 def _resolve_pending_clarification(user_id: int, transcript_text: str) -> str | None:
     pending = _PENDING_VOICE_CLARIFICATION.get(user_id)
     if not pending:
@@ -732,11 +751,11 @@ async def handle_voice_message(update: Update, context: ContextTypes.DEFAULT_TYP
 
         await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
         ext, mime_type = _resolve_audio_extension_and_mime(voice, bool(update.message.voice))
+        audio_duration = getattr(voice, "duration", None)
         tg_file = await context.bot.get_file(voice.file_id)
         audio_bytes = bytes(await tg_file.download_as_bytearray())
 
         available_groups = get_available_group_names()
-        pre_history_ctx = recall_relevant_history(user_id, "voice context", recent_limit=3, search_limit=3)
         voice_profile_ctx = _get_voice_profile_summary(user_id)
 
         analysis = await asyncio.to_thread(
@@ -745,7 +764,7 @@ async def handle_voice_message(update: Update, context: ContextTypes.DEFAULT_TYP
             mime_type,
             f"voice{ext}",
             voice_profile_ctx,
-            pre_history_ctx,
+            "",
             available_groups,
         )
 
@@ -753,25 +772,11 @@ async def handle_voice_message(update: Update, context: ContextTypes.DEFAULT_TYP
         tone_label = analysis.get("tone") or "သဘာဝကျကျ"
         meaning_hint = _normalize_heard_transcript(analysis.get("interpreted_meaning") or transcript_text)
 
-        if not transcript_text:
-            clarify_msg = "အသံကို နည်းနည်း မရှင်းလိုက်ဘူးရှင်၊ ဟုတ်ရင် ဟုတ်တယ်လို့ ပြောပေးပါနော် — ဘာဆိုလိုတာလဲ တစ်ခေါက်လောက် ထပ်ပြောပေးပါလားရှင်။"
-            _PENDING_VOICE_CLARIFICATION[user_id] = {
-                "created_at": time.monotonic(),
-                "original_transcript": "",
-                "suggested_meaning": "",
-                "suggested_route": {"intent": "GENERAL"},
-            }
-            await update.message.reply_text(_deduplicate_reply_text(clarify_msg))
-            await send_voice_reply(update, context, clarify_msg)
-            return
-
-        _record_voice_profile(user_id, transcript_text, tone_label, meaning_hint)
-        save_chat_message(user_id, "user", f"[Voice | {tone_label}]: {transcript_text}")
-
-        resolved_from_pending = _resolve_pending_clarification(user_id, transcript_text)
+        resolved_from_pending = _resolve_pending_clarification(user_id, transcript_text) if transcript_text else None
         if resolved_from_pending is not None:
             if resolved_from_pending.startswith("ဟုတ်ကဲ့ရှင်၊ ဆက်ပြောဖို့") or "မှတ်ထားလိုက်ပါပြီ" in resolved_from_pending:
                 clean_pending_reply = _format_3_to_5_sentences_with_ending(_deduplicate_reply_text(resolved_from_pending), max_sentences=5)
+                save_chat_message(user_id, "user", f"[Voice | {tone_label}]: {transcript_text}")
                 save_chat_message(user_id, "assistant", clean_pending_reply)
                 evolve_user_profile(user_id, transcript_text, clean_pending_reply)
                 await update.message.reply_text(_deduplicate_reply_text(f"🎙️ \"{transcript_text}\"\n\n{clean_pending_reply}"))
@@ -780,12 +785,49 @@ async def handle_voice_message(update: Update, context: ContextTypes.DEFAULT_TYP
             if resolved_from_pending:
                 transcript_text = resolved_from_pending
 
+        is_unclear_voice = (
+            not transcript_text
+            or (
+                (bool(analysis.get("ambiguous")) or _looks_unclear_or_ambiguous_transcript(transcript_text, audio_duration))
+                and _classify_confirmation(transcript_text) == "other"
+                and not _is_new_command_or_task(transcript_text)
+            )
+        )
+        is_vague_remind = (
+            "remind" in transcript_text.lower() or "reminder" in transcript_text.lower()
+        ) and len(re.sub(r"(?:remind|reminder|ပေးပါ|ရှင်|နော်)", "", transcript_text, flags=re.IGNORECASE).strip()) <= 2
+
+        if is_unclear_voice or is_vague_remind:
+            q_txt = (analysis.get("clarification_question") or "").strip()
+            if not q_txt:
+                if is_vague_remind:
+                    q_txt = "ဘာကို remind ပေးစေချင်တာလဲရှင်၊ ဘာလုပ်ရမယ်ဆိုတာ ပြောပြပေးပါနော်။"
+                elif transcript_text:
+                    q_txt = f"အသံနည်းနည်း မရှင်းလို့ “{transcript_text}” လို့ ဆိုလိုတာလားရှင်၊ ဟုတ်ရင် ဟုတ်တယ်လို့ ပြောပေးပါနော်၊ မဟုတ်ရင် ထပ်ပြောပြပေးပါရှင်။"
+                else:
+                    q_txt = "အသံကို နည်းနည်း မရှင်းလိုက်ဘူးရှင်၊ ဘာပြောချင်တာလဲ တစ်ခေါက်လောက် ထပ်ပြောပြပေးပါလားရှင်။"
+            _PENDING_VOICE_CLARIFICATION[user_id] = {
+                "created_at": time.monotonic(),
+                "original_transcript": transcript_text,
+                "suggested_meaning": meaning_hint,
+                "suggested_route": {"intent": "GENERAL"},
+            }
+            clean_q = _format_3_to_5_sentences_with_ending(_deduplicate_reply_text(q_txt), max_sentences=5)
+            save_chat_message(user_id, "user", f"[Voice | {tone_label}]: {transcript_text or '[Unclear]'}")
+            save_chat_message(user_id, "assistant", clean_q)
+            await update.message.reply_text(_deduplicate_reply_text(f"🎙️ \"{transcript_text or '...'}\"\n\n{clean_q}"))
+            await send_voice_reply(update, context, clean_q)
+            return
+
+        _record_voice_profile(user_id, transcript_text, tone_label, meaning_hint)
+        save_chat_message(user_id, "user", f"[Voice | {tone_label}]: {transcript_text}")
+
         use_ctx = _is_followup_reference(transcript_text) and not _is_new_command_or_task(transcript_text)
         if use_ctx:
-            history_ctx = recall_relevant_history(user_id, f"{transcript_text} {meaning_hint}", recent_limit=4, search_limit=4)
-            route_recent_ctx = (history_ctx or "")[-600:]
+            history_ctx = recall_relevant_history(user_id, f"{transcript_text} {meaning_hint}", recent_limit=3, search_limit=3)
+            route_recent_ctx = (history_ctx or "")[-500:]
         else:
-            history_ctx = recall_relevant_history(user_id, transcript_text, recent_limit=2, search_limit=2)
+            history_ctx = ""
             route_recent_ctx = ""
 
         route = smart_route_and_parse(
@@ -798,31 +840,6 @@ async def handle_voice_message(update: Update, context: ContextTypes.DEFAULT_TYP
         if intent == "GENERAL" and analysis.get("intent_hint") in {"GROUP", "WEB_SEARCH"}:
             intent = analysis["intent_hint"]
             route["intent"] = intent
-
-        # Smart clarification only when voice is genuinely unclear or an explicit remind request lacks what to remind
-        is_unclear_voice = bool(analysis.get("ambiguous")) and not _is_new_command_or_task(transcript_text)
-        is_vague_remind = (
-            "remind" in transcript_text.lower() or "reminder" in transcript_text.lower()
-        ) and len(re.sub(r"(?:remind|reminder|ပေးပါ|ရှင်|နော်)", "", transcript_text, flags=re.IGNORECASE).strip()) <= 2
-
-        if is_unclear_voice or is_vague_remind:
-            q_txt = (analysis.get("clarification_question") or "").strip()
-            if not q_txt:
-                if is_vague_remind:
-                    q_txt = "ဘာကို remind ပေးစေချင်တာလဲရှင်၊ ဟုတ်ရင် ဟုတ်တယ်လို့ ပြောပြီး ဘာလုပ်ရမယ်ဆိုတာ ပြောပြပေးပါနော်။"
-                else:
-                    q_txt = f"အသံနည်းနည်း မရှင်းလို့ “{transcript_text}” လို့ ဆိုလိုတာလားရှင်၊ ဟုတ်ရင် ဟုတ်တယ်လို့ ပြောပေးပါနော်။"
-            _PENDING_VOICE_CLARIFICATION[user_id] = {
-                "created_at": time.monotonic(),
-                "original_transcript": transcript_text,
-                "suggested_meaning": meaning_hint,
-                "suggested_route": route,
-            }
-            clean_q = _format_3_to_5_sentences_with_ending(_deduplicate_reply_text(q_txt), max_sentences=5)
-            save_chat_message(user_id, "assistant", clean_q)
-            await update.message.reply_text(_deduplicate_reply_text(f"🎙️ \"{transcript_text}\"\n\n{clean_q}"))
-            await send_voice_reply(update, context, clean_q)
-            return
 
         if _is_explicit_task_command(transcript_text, route):
             if not (route.get("title") or route.get("task_title")):
@@ -880,8 +897,3 @@ User Voice Transcript: "{transcript_text}"
         print(f"Error handling voice message: {e}")
         err_msg = "အသံနဲ့ ပြန်ဖြေရာမှာ ခဏအခက်အခဲ ရှိနေပါတယ်ရှင်၊ နောက်မှ ထပ်စမ်းကြည့်ပါ။"
         await update.message.reply_text(_deduplicate_reply_text(err_msg))
-
-
-
-
-
