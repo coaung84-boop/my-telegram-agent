@@ -455,6 +455,15 @@ async def reminder_loop(app):
                         if clean_reason:
                             msg += f"\n📝 အကြောင်းရင်း — {clean_reason}"
 
+                        low_title = f"{title} {clean_reason or ''}".lower()
+                        if "all groups summary" in low_title or "group summary" in low_title:
+                            try:
+                                sum_txt = await asyncio.to_thread(generate_all_groups_summary, "today")
+                                if sum_txt:
+                                    msg += f"\n\n📊 All Groups Summary\n{sum_txt}"
+                            except Exception as e:
+                                msg += f"\n\n⚠️ Group summary ထုတ်ရာမှာ အဆင်မပြေပါ: {e}"
+
                         rep_type = (t.get("repeat_type") or "once").strip().lower()
                         next_rem_dt = _compute_next_repeat_datetime(rem_mm, rep_type, now_mm)
 
@@ -757,6 +766,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
