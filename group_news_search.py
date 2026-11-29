@@ -238,6 +238,60 @@ def _filter_logs_by_mmt_range(logs: list, start_iso: str, end_iso: str) -> list:
     return out
 
 
+def _detect_report_focus(user_query: str) -> str:
+    q = (user_query or "").lower()
+    if any(k in q for k in ["ပြဿနာ", "အမှား", "issue", "problem", "error", "false", "complain", "တိုင်ကြား", "နှောင့်နှေး", "delay"]):
+        return "issues_and_alerts"
+    if any(k in q for k in ["လုပ်ရမယ်", "တာဝန်", "action", "task", "todo", "follow up", "ပို့ရန်", "စစ်ရန်"]):
+        return "action_items"
+    if any(k in q for k in ["ဆုံးဖြတ်", "အတည်ပြု", "decision", "approve", "policy", "rule", "ပြောင်း"]):
+        return "decisions"
+    if any(k in q for k in ["ဂဏန်း", "စာရင်း", "amount", "count", "qty", "revenue", "ငွေ", "percent", "%", "number"]):
+        return "metrics_and_numbers"
+    return "focused_summary"
+
+
+def _sample_logs_fairly_by_group(logs: list, max_total_chars: int = 14000, per_group_cap: int = 45) -> str:
+    if not logs:
+        return ""
+    by_group: dict[str, list[dict]] = {}
+    for item in logs:
+        g_name = (item.get("group_name") or "Group").strip()
+        by_group.setdefault(g_name, []).append(item)
+
+    selected: list[dict] = []
+    for _, g_rows in by_group.items():
+        selected.extend(g_rows[-per_group_cap:])
+    selected.sort(key=lambda x: str(x.get("created_at") or ""))
+
+    lines: list[str] = []
+    used_chars = 0
+    for r in selected:
+        line = (
+            f"[{r.get('group_name', '')} | {r.get('sender_name', 'Member')} | "
+            f"{_format_mm_timestamp(r.get('created_at'))}]: {r.get('content_summary', '')}"
+        )
+        if used_chars + len(line) + 1 > max_total_chars:
+            break
+        lines.append(line)
+        used_chars += len(line) + 1
+    return "\n".join(lines)
+
+
+def _mark_logs_read_batch(log_ids: list):
+    clean_ids = [lid for lid in log_ids if lid is not None]
+    if not clean_ids:
+        return
+    try:
+        supabase.table("raw_logs").update({"is_read": True}).in_("id", clean_ids).execute()
+    except Exception:
+        for lid in clean_ids:
+            try:
+                supabase.table("raw_logs").update({"is_read": True}).eq("id", lid).execute()
+            except Exception:
+                pass
+
+
 def fetch_group_messages(
     group_name: str | None = None,
     query_text: str = "",
@@ -714,6 +768,10 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
+
+
+
 
 
 
