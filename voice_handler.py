@@ -909,7 +909,7 @@ async def handle_voice_message(update: Update, context: ContextTypes.DEFAULT_TYP
             if resolved_from_pending:
                 transcript_text = resolved_from_pending
 
-        has_wakeup = bool(re.search(r"(?:သင်ဇာ|သင်ဇာ့|တင်ဇာ|တင်စာ|ပင်ဇာ|ပင်စာ|သင်စာ)", transcript_text or ""))
+        has_wakeup = bool(re.search(r"(?:သင်ဇာ|သင်ဇာ့|တင်ဇာ|တင်စာ|တေဇာ|ပင်ဇာ|ပင်စာ|သင်စာ)", transcript_text or ""))
         is_unclear_voice = (
             not transcript_text
             or (
@@ -1038,6 +1038,10 @@ User Voice Transcript: "{transcript_text}"
         print(f"Error handling voice message: {e}")
         err_msg = "အသံနဲ့ ပြန်ဖြေရာမှာ ခဏအခက်အခဲ ရှိနေပါတယ်ရှင်၊ နောက်မှ ထပ်စမ်းကြည့်ပါ။"
         await update.message.reply_text(_deduplicate_reply_text(err_msg))
+
+
+
+
 
 
 
