@@ -315,9 +315,11 @@ def _normalize_mm_spelling_and_voice(text: str) -> str:
     s = re.sub(r"\[meta:[^\]]*\]", "", s)
     s = re.sub(r"[\u0E00-\u0E7F]+", "", s)
 
+    # First-person pronoun normalization for Thinzar
     s = re.sub(r"\bကျွန်တော့်\b", "သင်ဇာ့", s)
     s = re.sub(r"\bကျွန်တော်\b", "သင်ဇာ", s)
 
+    # Common Burmese spelling / vowel-sign / tone-mark pattern cleanup
     s = re.sub(r"မಧပိုင်း", "မွန်းလွဲပိုင်း", s)
     s = re.sub(r"မွန်းတည့်ပိုင်း", "နေ့လယ်ပိုင်း", s)
     s = re.sub(r"([က-အ])့်", r"\1့်", s)
@@ -360,7 +362,7 @@ def _to_spoken_chat_prose(raw_text: str) -> str:
 
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     spoken_lines: list[str] = []
-    for idx, ln in enumerate(lines[:4]):
+    for idx, ln in enumerate(lines):
         ln = re.sub(r"\s*:\s*", "၊ ", ln)
         ln = re.sub(r"\s+", " ", ln).strip()
         if not ln:
@@ -373,7 +375,7 @@ def _to_spoken_chat_prose(raw_text: str) -> str:
 
     combined = " ".join(spoken_lines)
     combined = re.sub(r"\s+", " ", combined).strip()
-    return _format_3_to_5_sentences_with_ending(combined, max_sentences=5)
+    return _trim_for_natural_speech(combined, max_chars=900)
 
 
 def _build_conversational_speech(reply_text: str) -> str:
@@ -389,10 +391,10 @@ def _build_conversational_speech(reply_text: str) -> str:
             spoken = f"ဟုတ်ကဲ့ရှင်၊ {title_clean} ကို မှတ်ထားလိုက်ပါပြီနော်။ အချိန်ရောက်ရင် သင်ဇာ သတိပေးပါမယ်ရှင်။"
         else:
             spoken = "ဟုတ်ကဲ့ရှင်၊ သတိပေးဖို့ မှတ်ထားလိုက်ပါပြီနော်။ အချိန်ရောက်ရင် သင်ဇာ သတိပေးပါမယ်ရှင်။"
-        return _expand_uppercase_acronyms_for_speech(_format_3_to_5_sentences_with_ending(spoken, max_sentences=5))
+        return _expand_uppercase_acronyms_for_speech(spoken)
 
     prose = _to_spoken_chat_prose(raw)
-    return _expand_uppercase_acronyms_for_speech(_format_3_to_5_sentences_with_ending(prose, max_sentences=5))
+    return _expand_uppercase_acronyms_for_speech(prose)
 
 
 def _resolve_audio_extension_and_mime(voice_obj, is_voice_note: bool) -> tuple[str, str]:
@@ -429,38 +431,10 @@ def _refine_transcript_with_context(
     recent_context: str = "",
     available_groups: list[str] | None = None,
 ) -> tuple[str, str, str]:
-    """ကြားလိုက်တဲ့ စကားကို ကိုယ့်ဘာသာ မဆွဲယူဘဲ တိတိကျကျ ညှိပေးသည်။"""
+    """Extra AI call မခေါ်ဘဲ fast rule/normalizer ဖြင့် transcript ကို ချက်ချင်း ညှိပေးသည်။"""
     cleaned = _normalize_heard_transcript(raw_transcript)
     if not cleaned:
         return "", tone, ""
-
-    ctx_for_prompt = (recent_context or "")[-350:] if _is_followup_reference(cleaned) else ""
-    groups_str = ", ".join((available_groups or [])[:15]) or "မရှိသေးပါ"
-    prompt = (
-        "အောက်ပါ Voice Transcript ကို ကြားသည့်အတိုင်း တိတိကျကျ စစ်ဆေးပါ။ "
-        "အသံထွက်ဆင်တူ စာလုံးမှားလောက်သာ ပြင်ပြီး မပြောထားတဲ့ အကြောင်းအရာတွေကို ကိုယ့်ဘာသာ ဆွဲမထည့်ပါနဲ့။\n"
-        f"Voice Tone: {tone}\n"
-        f"Available Groups: {groups_str}\n"
-        f"Follow-up Context:\n{ctx_for_prompt or 'မသုံးပါ'}\n"
-        f"Raw Transcript: \"{cleaned}\"\n\n"
-        "Return ONLY valid JSON:\n"
-        "{\"resolved_text\": \"ပြောထားတဲ့စကားအတိုင်း\", "
-        "\"intent_hint\": \"TASK | GROUP | WEB_SEARCH | GENERAL\", "
-        "\"meaning\": \"ပြောသူ ဆိုလိုသည့်အတိုင်း တိုက်ရိုက် အနှစ်ချုပ်\"}"
-    )
-    try:
-        res = (call_ai_with_3tier_fallback(prompt) or "").strip()
-        m = re.search(r"\{.*\}", res, re.DOTALL)
-        if m:
-            data = json.loads(m.group(0))
-            if isinstance(data, dict):
-                r_txt = _normalize_heard_transcript(str(data.get("resolved_text") or "").strip()) or cleaned
-                i_hint = str(data.get("intent_hint") or "GENERAL").strip().upper()
-                m_txt = _normalize_heard_transcript(str(data.get("meaning") or "").strip()) or r_txt
-                return r_txt, i_hint, m_txt
-    except Exception:
-        pass
-
     return cleaned, "GENERAL", cleaned
 
 
@@ -709,12 +683,12 @@ async def send_voice_reply(update: Update, context: ContextTypes.DEFAULT_TYPE, r
             try:
                 saved_ok = await asyncio.wait_for(
                     _render_expressive_edge_tts(spoken, tmp_path),
-                    timeout=35.0,
+                    timeout=20.0,
                 )
                 if saved_ok:
                     break
             except Exception:
-                await asyncio.sleep(0.4)
+                await asyncio.sleep(0.25)
 
         if not saved_ok:
             def _make_gtts():
@@ -735,6 +709,7 @@ async def send_voice_reply(update: Update, context: ContextTypes.DEFAULT_TYPE, r
                 os.remove(tmp_path)
             except Exception:
                 pass
+
 
 def _resolve_pending_clarification(user_id: int, transcript_text: str) -> str | None:
     pending = _PENDING_VOICE_CLARIFICATION.get(user_id)
@@ -821,7 +796,7 @@ async def handle_voice_message(update: Update, context: ContextTypes.DEFAULT_TYP
         resolved_from_pending = _resolve_pending_clarification(user_id, transcript_text) if transcript_text else None
         if resolved_from_pending is not None:
             if resolved_from_pending.startswith("ဟုတ်ကဲ့ရှင်၊ ဆက်ပြောဖို့") or "မှတ်ထားလိုက်ပါပြီ" in resolved_from_pending:
-                clean_pending_reply = _format_3_to_5_sentences_with_ending(_deduplicate_reply_text(resolved_from_pending), max_sentences=5)
+                clean_pending_reply = _deduplicate_reply_text(resolved_from_pending)
                 save_chat_message(user_id, "user", f"[Voice | {tone_label}]: {transcript_text}")
                 save_chat_message(user_id, "assistant", clean_pending_reply)
                 evolve_user_profile(user_id, transcript_text, clean_pending_reply)
@@ -858,7 +833,7 @@ async def handle_voice_message(update: Update, context: ContextTypes.DEFAULT_TYP
                 "suggested_meaning": meaning_hint,
                 "suggested_route": {"intent": "GENERAL"},
             }
-            clean_q = _format_3_to_5_sentences_with_ending(_deduplicate_reply_text(q_txt), max_sentences=5)
+            clean_q = _deduplicate_reply_text(q_txt)
             save_chat_message(user_id, "user", f"[Voice | {tone_label}]: {transcript_text or '[Unclear]'}")
             save_chat_message(user_id, "assistant", clean_q)
             await update.message.reply_text(_deduplicate_reply_text(f"🎙️ \"{transcript_text or '...'}\"\n\n{clean_q}"))
@@ -908,8 +883,7 @@ async def handle_voice_message(update: Update, context: ContextTypes.DEFAULT_TYP
         elif intent == "WEB_SEARCH":
             search_q = route.get("search_query") or transcript_text
             eng_q = route.get("english_search_query")
-            raw_web = perform_hybrid_web_search(search_q, english_query=eng_q, history_ctx=history_ctx)
-            reply = _format_3_to_5_sentences_with_ending(raw_web, max_sentences=5)
+            reply = perform_hybrid_web_search(search_q, english_query=eng_q, history_ctx=history_ctx)
         else:
             cal_ctx = get_myanmar_calendar_context()
             prompt = f"""
@@ -929,7 +903,7 @@ User Voice Transcript: "{transcript_text}"
 
 ညွှန်ကြားချက်များ:
 - အခုနောက်ဆုံး ပြောတဲ့ စကား ("{transcript_text}") ကို အဓိက ဦးစားပေး ဖြေပါ၊ ဆက်စပ်မှုရှိမှသာ အရှေ့မှတ်တမ်းကို ယူပါ။ သက်ဆိုင်မှုမရှိသော အကြောင်းအရာဟောင်းများကို ထပ်မပြောပါနှင့်။
-- စာကြောင်း ၃ မှ ၅ ကြောင်းအတွင်း ဆိုလိုရင်းကို ခြုံငုံမိအောင် ဖြေဆိုပြီး အဆုံးသတ်စကားလေး တစ်ခုတည်းဖြင့် သဘာဝကျကျ ပိတ်သိမ်းပါ (ဤစာအတိုင်းပင် အသံဖြင့် ပြန်ပြောပြမည်)။
+- လူတစ်ယောက် သဘာဝကျကျ စကားပြောနေသလို ရှင်းရှင်းလင်းလင်း၊ သွက်သွက်လက်လက်နဲ့ ရှေ့နောက် ချိတ်ဆက်မိအောင် ဖြေဆိုပါ (ဤစာအတိုင်းပင် အသံဖြင့် ပြန်ပြောပြမည်)။
 - သင်ဇာ (Thinzar) အမည်ရှိ မြန်မာမိန်းကလေးဟန် AI Assistant အဖြစ် ရင်းရင်းနှီးနှီး၊ သဘာဝကျကျ ဖြေဆိုပါ။
 - မြန်မာစာလုံးပေါင်းနှင့် သတ်ပုံများကို မှန်ကန်စွာ ရေးသားပါ။
 - 'မောင်' ဟု ဆေးသောက်ရန်နှင့် မိသားစု/ကလေး Task များမှလွဲ၍ မသုံးပါနှင့်။
@@ -937,9 +911,7 @@ User Voice Transcript: "{transcript_text}"
             reply = call_ai_with_3tier_fallback(prompt)
 
         normalized_reply = _normalize_mm_spelling_and_voice(reply or "")
-        dedup_reply = _deduplicate_reply_text(normalized_reply)
-        is_task_reply = _is_explicit_task_command(transcript_text, route)
-        clean_reply = _format_3_to_5_sentences_with_ending(dedup_reply, max_sentences=5) if not is_task_reply else dedup_reply
+        clean_reply = _deduplicate_reply_text(normalized_reply)
 
         save_chat_message(user_id, "assistant", clean_reply)
         evolve_user_profile(user_id, transcript_text, clean_reply)
@@ -951,15 +923,3 @@ User Voice Transcript: "{transcript_text}"
         print(f"Error handling voice message: {e}")
         err_msg = "အသံနဲ့ ပြန်ဖြေရာမှာ ခဏအခက်အခဲ ရှိနေပါတယ်ရှင်၊ နောက်မှ ထပ်စမ်းကြည့်ပါ။"
         await update.message.reply_text(_deduplicate_reply_text(err_msg))
-
-
-
-
-
-
-
-
-
-
-
-
