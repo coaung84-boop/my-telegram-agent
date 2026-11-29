@@ -748,12 +748,12 @@ async def send_voice_reply(update: Update, context: ContextTypes.DEFAULT_TYPE, r
             try:
                 saved_ok = await asyncio.wait_for(
                     _render_expressive_edge_tts(spoken, tmp_path),
-                    timeout=20.0,
+                    timeout=25.0,
                 )
                 if saved_ok:
                     break
             except Exception:
-                await asyncio.sleep(0.25)
+                await asyncio.sleep(0.3)
 
         if not saved_ok:
             def _make_gtts():
@@ -988,6 +988,10 @@ User Voice Transcript: "{transcript_text}"
         print(f"Error handling voice message: {e}")
         err_msg = "အသံနဲ့ ပြန်ဖြေရာမှာ ခဏအခက်အခဲ ရှိနေပါတယ်ရှင်၊ နောက်မှ ထပ်စမ်းကြည့်ပါ။"
         await update.message.reply_text(_deduplicate_reply_text(err_msg))
+
+
+
+
 
 
 
