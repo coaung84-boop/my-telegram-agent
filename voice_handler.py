@@ -65,6 +65,12 @@ _SPOKEN_ENGLISH_WORDS_MM: dict[str, str] = {
     "updates": "အပ်ဒိတ်တွေ",
     "price": "ဈေး",
     "prices": "ဈေးတွေ",
+    "gram": "ဂရမ်",
+    "ounce": "အောင်စ",
+    "kilogram": "ကီလိုဂရမ်",
+    "mmk": "ကျပ်",
+    "usd": "ဒေါ်လာ",
+    "ai": "အေ အိုင်",
     "setlive": "ဆက်လိုက်ဖ်",
     "coingecko": "ကွိုင်းဂက်ကို",
     "egcurrency": "အီးဂျီ ကရန်စီ",
@@ -245,20 +251,48 @@ def _deduplicate_reply_text(text: str) -> str:
     return "\n\n".join([p for p in unique_paras if p]).strip()
 
 
-def _expand_uppercase_acronyms_for_speech(text: str) -> str:
+def _humanize_english_for_burmese_speech(text: str) -> str:
+    """မြန်မာစကားပြောထဲ ပါလာတဲ့ English စကားလုံး/ဂဏန်းတွဲ/ရင်းမြစ်နာမည်တွေကို သဘာဝကျကျ ညှိပေးသည့် helper။"""
     if not text:
         return ""
+
+    s = text
+
+    # Strip hard-to-pronounce source/website parentheticals & domains in spoken prose
+    s = re.sub(
+        r"\(\s*(?:EgCurrency|goldpricez|150currency|setlive|Coingecko|GoldRate24\.com|MoneyCurrencyConverter\.com|NewsNow)[^)]*\)",
+        "",
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = re.sub(
+        r"\b(?:EgCurrency|goldpricez|150currency|setlive|Coingecko|GoldRate24\.com|MoneyCurrencyConverter\.com|NewsNow)\b",
+        "",
+        s,
+        flags=re.IGNORECASE,
+    )
+
+    # Karat / number-letter common spoken forms (e.g., 24K -> ၂၄ ကေ)
+    s = re.sub(r"\b(\d+)\s*[Kk]\b", r"\1 ကေ", s)
 
     def _repl_word(match: re.Match) -> str:
         token = match.group(0)
         low = token.lower()
         if low in _SPOKEN_ENGLISH_WORDS_MM:
-            return _SPOKEN_ENGLISH_WORDS_MM[low]
+            return f" {_SPOKEN_ENGLISH_WORDS_MM[low]} "
         if re.fullmatch(r"[A-Z]{2,6}", token):
-            return " ".join(_LETTER_SPOKEN_MM.get(ch, ch) for ch in token)
-        return token
+            spelled = " ".join(_LETTER_SPOKEN_MM.get(ch, ch) for ch in token)
+            return f" {spelled} "
+        return f" {token} "
 
-    return re.sub(r"\b[A-Za-z][A-Za-z0-9]{1,20}\b", _repl_word, text)
+    s = re.sub(r"\b[A-Za-z][A-Za-z0-9]{1,24}\b", _repl_word, s)
+    s = re.sub(r"\s+([။၊,.!?])", r"\1", s)
+    s = re.sub(r"\s{2,}", " ", s)
+    return s.strip()
+
+
+def _expand_uppercase_acronyms_for_speech(text: str) -> str:
+    return _humanize_english_for_burmese_speech(text)
 
 
 def _number_to_mm_words(n: int) -> str:
@@ -954,6 +988,10 @@ User Voice Transcript: "{transcript_text}"
         print(f"Error handling voice message: {e}")
         err_msg = "အသံနဲ့ ပြန်ဖြေရာမှာ ခဏအခက်အခဲ ရှိနေပါတယ်ရှင်၊ နောက်မှ ထပ်စမ်းကြည့်ပါ။"
         await update.message.reply_text(_deduplicate_reply_text(err_msg))
+
+
+
+
 
 
 
