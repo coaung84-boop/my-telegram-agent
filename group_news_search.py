@@ -415,33 +415,42 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
     raw_text = _sample_logs_fairly_by_group(logs, max_total_chars=14000, per_group_cap=45)
     header_info = f"Group: {matched_group or 'All Groups'} | Period: {date_label or 'Unread'} | Focus: {focus_mode}"
 
+    focus_instruction_map = {
+        "issues_and_alerts": "ပြဿနာများ၊ အမှားအယွင်းများ၊ နှောင့်နှေးမှုများနှင့် သတိပြုစရာ alert များကိုသာ ဦးစားပေး ထုတ်ပြပါ။ သက်ဆိုင်မဲ့ ရိုးရိုး update များကို ချန်ထားပါ။",
+        "action_items": "လုပ်ဆောင်ရမယ့် အလုပ်များ၊ တာဝန်ပေးချက်များ၊ follow-up လုပ်ရမယ့် အချက်များကိုသာ ရှင်းရှင်းလင်းလင်း ထုတ်ပြပါ။",
+        "decisions": "ဆုံးဖြတ်ချက်များ၊ အတည်ပြုချက်များ၊ rule/process ပြောင်းလဲမှုများကိုသာ ဦးစားပေး ထုတ်ပြပါ။",
+        "metrics_and_numbers": "ကိန်းဂဏန်းများ၊ ပမာဏများ၊ ငွေကြေး/rate/target/count ဆိုင်ရာ အချက်အလက်များကိုသာ အဓိက ထုတ်ပြပါ။",
+        "focused_summary": "မေးခွန်းနှင့် တိုက်ရိုက်သက်ဆိုင်ပြီး မဖြစ်မနေ သိသင့်သော အဓိက အချက်အလက်များကိုသာ လိုရင်းတိုရှင်း ထုတ်ပြပါ။",
+    }
+    focus_rule = focus_instruction_map.get(focus_mode, focus_instruction_map["focused_summary"])
+
     prompt = f"""
 အောက်ပါတို့မှာ Telegram Group များမှ ရရှိထားသော မက်ဆေ့ခ်ျများနှင့် ပုံ/ဖိုင် အနှစ်ချုပ်များ ဖြစ်သည်။
 ({header_info})
-မြန်မာမိန်းကလေးတစ်ယောက်လို သဘာဝကျကျ ရင်းနှီးဖော်ရွေစွာ ပြောပါ ('မောင်' ဟု မသုံးပါနှင့်)။
+အသုံးပြုသူ၏ မေးခွန်း/လိုအပ်ချက်: "{user_query or 'အဓိက အနှစ်ချုပ်'}"
+
+မြန်မာမိန်းကလေးတစ်ယောက်လို သဘာဝကျကျ ရင်းနှီးဖော်ရွေစွာ ပြောပါ။
+- {focus_rule}
 - ကဏ္ဍခေါင်းစဉ်ကြီးများ (ဥပမာ ပုံမှန်မဟုတ်သော ပြဿနာများ၊ ဆုံးဖြတ်ချက် အသစ်များ၊ လုပ်ငန်းတာဝန်များ စသည်) လုံးဝ မထည့်ပါနှင့်။
 - [Verified]၊ [Deduced]၊ [Unverified] စသည့် tag များ လုံးဝ မထည့်ပါနှင့်။
-- ရိုးရိုးနှုတ်ဆက်စကားများကို ဖယ်ထုတ်ပြီး မဖြစ်မနေ လိုအပ်သော အချက်အလက်များကိုသာ summary လုပ်၍ "• " bullet points များဖြင့် ရေးပါ။
-- Group တစ်ခုထက်ပိုလျှင် Group နာမည်အလိုက် ခေါင်းစဉ်ခွဲပြီး အောက်တွင် "• " bullet points များဖြင့် စုစည်းရေးပါ။
+- ရိုးရိုးနှုတ်ဆက်စကားများနှင့် မလိုအပ်သော စကားပိုများကို ဖယ်ထုတ်ပြီး "• " bullet points များဖြင့် ရေးပါ။
+- Group တစ်ခုထက်ပိုလျှင် Group နာမည်အလိုက် ခေါင်းစဉ်ခွဲပြီး အောက်တွင် "• " bullet points များဖြင့် စုစည်းရေးပါ (လိုချင်သည့် အပိုင်းနှင့် မသက်ဆိုင်သော group ကို အတင်းထည့်မရေးပါနှင့်)။
 - English စာသား/အချက်အလက်များကို မူရင်း English အတိုင်း ထားပါ။
 - ** (bold asterisks) လုံးဝ မသုံးပါနှင့်။
 
 ဒေတာများ:
-{raw_text[:14000]}
+{raw_text}
 """
     report_text = call_ai_with_3tier_fallback(prompt, use_google_search=False)
     try:
         supabase.table("daily_reports").insert({"report_content": f"[{header_info}]\n{report_text}"}).execute()
     except Exception:
         pass
-    if not date_label and not exact_group_name:
-        for l in logs:
-            try:
-                supabase.table("raw_logs").update({"is_read": True}).eq("id", l["id"]).execute()
-            except Exception:
-                pass
-    return f"{header_info}\n\n{report_text}"
 
+    if not date_label and not exact_group_name:
+        _mark_logs_read_batch([l.get("id") for l in logs])
+
+    return f"{header_info}\n\n{report_text}"
 
 def generate_all_groups_summary(period: str = "today") -> str:
     """Today / Yesterday အလိုက် Group မှတ်တမ်းများကို စုစည်း၍ bullet point summary ထုတ်ပေးသည်။"""
