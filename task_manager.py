@@ -108,13 +108,29 @@ def _unpack_task_meta(task_row: dict) -> tuple[str | None, str, str]:
 
     m = re.search(r"\[meta:cat=([a-z_]+),prio=([a-z_]+)\]", raw_reason)
     if m:
-        if not task_row.get("category"):
-            cat = m.group(1)
-        if not task_row.get("priority"):
-            prio = m.group(2)
+            if not task_row.get("category"):
+                cat = m.group(1)
+            if not task_row.get("priority"):
+                prio = m.group(2)
 
     return clean_reason, cat, prio
 
+
+def format_repeat_label_mm(repeat_type: str | None) -> str:
+    """Repeat type ကို မြန်မာစာ label အဖြစ် ပြောင်းပေးသည်။"""
+    rt = (repeat_type or "once").strip().lower()
+    if rt == "daily":
+        return "နေ့စဉ်"
+    if rt == "weekly":
+        return "အပတ်စဉ်"
+    if rt == "monthly":
+        return "လစဉ်"
+    if rt.startswith("monthly_day:"):
+        day_s = rt.split(":", 1)[1].strip()
+        return f"လစဉ် {day_s} ရက်နေ့တိုင်း"
+    if rt == "school_days":
+        return "ကျောင်းဖွင့်ရက်တိုင်း"
+    return ""
 
 def _is_health_or_family_task(text: str, reason: str | None = None) -> bool:
     """ဆေးသောက်ရန် သို့မဟုတ် မိသားစု/ကလေးများနှင့် ပတ်သက်သော task ဟုတ်မဟုတ် စစ်သည်။"""
@@ -147,6 +163,27 @@ def _compute_next_repeat_datetime(
         next_dt = current_rem_dt + timedelta(days=7)
         while next_dt <= now_ref:
             next_dt += timedelta(days=7)
+    elif r_type == "monthly" or r_type.startswith("monthly_day:"):
+        target_day = current_rem_dt.day
+        if r_type.startswith("monthly_day:"):
+            try:
+                target_day = max(1, min(31, int(r_type.split(":", 1)[1].strip())))
+            except ValueError:
+                target_day = current_rem_dt.day
+
+        def _add_one_month(dt_val: datetime, day_num: int) -> datetime:
+            yr = dt_val.year + (1 if dt_val.month == 12 else 0)
+            mo = 1 if dt_val.month == 12 else dt_val.month + 1
+            for d_try in range(day_num, 27, -1):
+                try:
+                    return dt_val.replace(year=yr, month=mo, day=d_try)
+                except ValueError:
+                    continue
+            return dt_val.replace(year=yr, month=mo, day=28)
+
+        next_dt = _add_one_month(current_rem_dt, target_day)
+        while next_dt <= now_ref:
+            next_dt = _add_one_month(next_dt, target_day)
     elif r_type == "school_days":
         next_dt = current_rem_dt + timedelta(days=1)
         while not _get_mm_date_info(next_dt)["is_school_day"] or next_dt <= now_ref:
