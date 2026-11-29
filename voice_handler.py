@@ -440,7 +440,8 @@ def _to_spoken_chat_prose(raw_text: str) -> str:
         spoken_lines.append(ln)
 
     combined = " ".join(spoken_lines)
-    return re.sub(r"\s+", " ", combined).strip()
+    combined = re.sub(r"\s+", " ", combined).strip()
+    return _trim_for_natural_speech(combined, max_chars=1000)
 
 def _build_conversational_speech(reply_text: str) -> str:
     if not reply_text:
@@ -987,6 +988,10 @@ User Voice Transcript: "{transcript_text}"
         print(f"Error handling voice message: {e}")
         err_msg = "အသံနဲ့ ပြန်ဖြေရာမှာ ခဏအခက်အခဲ ရှိနေပါတယ်ရှင်၊ နောက်မှ ထပ်စမ်းကြည့်ပါ။"
         await update.message.reply_text(_deduplicate_reply_text(err_msg))
+
+
+
+
 
 
 
