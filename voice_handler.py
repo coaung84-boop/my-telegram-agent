@@ -71,7 +71,7 @@ def _is_followup_reference(text: str) -> bool:
 
 
 def _looks_unclear_or_ambiguous_transcript(text: str, duration_sec: int | float | None = None) -> bool:
-    """အသံအရမ်းတိုတာ၊ စကားလုံးမပီတာ သို့မဟုတ် အဓိပ္ပာယ်မရှင်းတဲ့ စကားတွေကို ဖမ်းပေးသည်။"""
+    """အသံအရမ်းတိုတာ၊ စကားလုံးမပီတာ သို့မဟုတ် အသံထွက်ဆင်တူ/အဓိပ္ပာယ်ကွဲလွဲနိုင်တာတွေကို ဖမ်းပေးသည်။"""
     s = re.sub(r"\s+", " ", (text or "").strip())
     if not s:
         return True
@@ -86,6 +86,57 @@ def _looks_unclear_or_ambiguous_transcript(text: str, duration_sec: int | float 
     if any(p in s.lower() for p in unclear_patterns) and len(compact) <= 10:
         return True
     return False
+
+
+def _select_relevant_voice_history(
+    user_id: int,
+    transcript_text: str,
+    meaning_hint: str = "",
+    is_unclear: bool = False,
+    recent_limit: int = 4,
+    search_limit: int = 4,
+    max_chars: int = 450,
+) -> str:
+    """ရှင်းတဲ့ voice တွေမှာ ဆက်စပ်မှုရှိတဲ့ history ကိုသာ code နဲ့ limit လုပ်ပြီး ပြန်ပေးသည်။"""
+    if is_unclear or not (transcript_text or "").strip():
+        return ""
+
+    query_str = f"{transcript_text} {meaning_hint}".strip()
+    raw_hist = (
+        recall_relevant_history(user_id, query_str, recent_limit=recent_limit, search_limit=search_limit) or ""
+    ).strip()
+    if not raw_hist:
+        return ""
+
+    if _is_followup_reference(transcript_text) and not _is_new_command_or_task(transcript_text):
+        return raw_hist[-max_chars:].strip()
+
+    stop_words = {
+        "သင်ဇာ", "ပြော", "ပေး", "ပါ", "ရှင်", "နော်", "လား", "လဲ", "ဘာ", "ကို", "က",
+        "အကြောင်း", "နဲ့", "နှင့်", "ဟုတ်", "ရှိ", "မယ်", "တယ်",
+    }
+    tokens = [
+        tok.lower()
+        for tok in re.findall(r"[\w\u1000-\u109F]{2,}", transcript_text)
+        if tok.lower() not in stop_words
+    ]
+    if not tokens:
+        return ""
+
+    matched_lines: list[str] = []
+    for line in raw_hist.splitlines():
+        ln = line.strip()
+        if not ln:
+            continue
+        ln_low = ln.lower()
+        if any(tok in ln_low for tok in tokens):
+            matched_lines.append(ln)
+
+    if not matched_lines:
+        return ""
+
+    selected = "\n".join(matched_lines[-3:]).strip()
+    return selected[-max_chars:].strip()
 
 
 def _is_new_command_or_task(text: str) -> bool:
@@ -456,7 +507,7 @@ Return ONLY valid JSON:
 
 Rules:
 - ပြောသူ ရှင်းရှင်းလင်းလင်း ပြောထားရင် ကိုယ့်ဘာသာ အရှေ့ကဟာတွေနဲ့ ရောပြီး မဆွဲယူပါနဲ့။ ပြောသည့်အတိုင်းသာ ယူပါ။
-- အသံက ဝါးနေတာ၊ ပြတ်တောက်နေတာ၊ စကားလုံးမပီတာ သို့မဟုတ် ဘာလုပ်ချင်မှန်း မရှင်းလင်းတာ ဖြစ်မှသာ ambiguous=true ထားပြီး clarification_question မှာ ယဉ်ယဉ်ကျေးကျေး ပြန်မေးပါ။
+- အသံက ဝါးနေတာ၊ ပြတ်တောက်နေတာ၊ စကားလုံးမပီတာ၊ အသံထွက်ဆင်တူ မှားကြားနိုင်ခြေရှိတာ (ဥပမာ "ချဲလ်ဆီးပွဲ" ကို "ချက်ကြီးပွဲ" လို ကြားမိတာမျိုး) သို့မဟုတ် ဘာလုပ်ချင်မှန်း မရှင်းလင်းတာ ဖြစ်ရင် ambiguous=true ထားပြီး clarification_question မှာ ယဉ်ယဉ်ကျေးကျေး ပြန်မေးပါ။
 """
         for model_name in ("gemini-3.5-flash-lite", "gemini-3.8-flash"):
             try:
@@ -689,7 +740,7 @@ async def send_voice_reply(update: Update, context: ContextTypes.DEFAULT_TYPE, r
                 os.remove(tmp_path)
             except Exception:
                 pass
-                
+
 def _resolve_pending_clarification(user_id: int, transcript_text: str) -> str | None:
     pending = _PENDING_VOICE_CLARIFICATION.get(user_id)
     if not pending:
@@ -897,3 +948,7 @@ User Voice Transcript: "{transcript_text}"
         print(f"Error handling voice message: {e}")
         err_msg = "အသံနဲ့ ပြန်ဖြေရာမှာ ခဏအခက်အခဲ ရှိနေပါတယ်ရှင်၊ နောက်မှ ထပ်စမ်းကြည့်ပါ။"
         await update.message.reply_text(_deduplicate_reply_text(err_msg))
+
+
+
+
