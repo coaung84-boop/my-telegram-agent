@@ -387,14 +387,12 @@ async def notify_render_deploy_if_pending(application):
                 ),
             )
         else:
-            await application.bot.send_message(
-                chat_id=ADMIN_USER_ID,
-                text=(
-                    "🚀 Render Deploy Success ဖြစ်သွားပါပြီရှင်!\n"
-                    f"• File: `{f_path}`{commit_part}\n"
-                    f"• Time: {now_str}"
-                ),
+            await _send_with_retry(
+                "🚀 Render Deploy Success ဖြစ်သွားပါပြီရှင်!\n"
+                f"• File: `{f_path}`{commit_part}\n"
+                f"• Time: {now_str}"
             )
+            
     except Exception as e:
         print(f"Deploy notify error: {e}")
 
