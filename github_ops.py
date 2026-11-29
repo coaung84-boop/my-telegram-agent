@@ -344,58 +344,23 @@ async def _deploy_watchdog_loop(application):
 
 
 async def notify_render_deploy_if_pending(application):
-    global _DEPLOY_WATCHDOG_TASK
-    if not _DEPLOY_WATCHDOG_TASK or _DEPLOY_WATCHDOG_TASK.done():
-        _DEPLOY_WATCHDOG_TASK = asyncio.create_task(_deploy_watchdog_loop(application))
-
     if not ADMIN_USER_ID:
         return
 
-    info = _read_pending_deploy_info()
+    _clear_pending_deploy_info()
     now_str = datetime.now(MM_TZ).strftime("%Y-%m-%d %H:%M MMT")
 
-    async def _send_with_retry(msg_text: str):
-        for attempt in range(2):
-            try:
-                await application.bot.send_message(chat_id=ADMIN_USER_ID, text=msg_text)
-                return
-            except Exception as e:
-                print(f"Deploy notify attempt {attempt + 1} error: {e}")
-                if attempt == 0:
-                    await asyncio.sleep(1.5)
-
-    if not info:
-        await _send_with_retry(
-            f"🚀 သင်ဇာ (Thinzar) Render ပေါ်မှာ Auto-Deploy ပြီးစီးပြီး Online ဖြစ်သွားပါပြီရှင် ({now_str})"
-        )
-        return
-
-    _clear_pending_deploy_info()
-    f_path = info.get("file_path") or "code"
-    c_sha = info.get("commit") or ""
-    commit_part = f" (`{c_sha}`)" if c_sha else ""
-
-    try:
-        if info.get("fail_notified"):
+    for attempt in range(2):
+        try:
             await application.bot.send_message(
                 chat_id=ADMIN_USER_ID,
-                text=(
-                    "🔄 Render Deploy နောက်ကျမှ ပြန်တက်လာပါပြီရှင်!\n"
-                    f"• File: `{f_path}`{commit_part}\n"
-                    f"• Pushed: {info.get('pushed_at') or '-'}\n"
-                    f"• Live Time: {now_str}"
-                ),
+                text=f"🚀 သင်ဇာ (Thinzar) Render ပေါ်မှာ Auto-Deploy ပြီးစီးပြီး Online ဖြစ်သွားပါပြီရှင် ({now_str})",
             )
-        else:
-            await _send_with_retry(
-                "🚀 Render Deploy Success ဖြစ်သွားပါပြီရှင်!\n"
-                f"• File: `{f_path}`{commit_part}\n"
-                f"• Time: {now_str}"
-            )
-            
-    except Exception as e:
-        print(f"Deploy notify error: {e}")
-
+            return
+        except Exception as e:
+            print(f"Deploy notify attempt {attempt + 1} error: {e}")
+            if attempt == 0:
+                await asyncio.sleep(1.5)
 
 async def handle_patch_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or update.effective_user.id != ADMIN_USER_ID:
