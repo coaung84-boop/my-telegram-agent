@@ -727,6 +727,15 @@ async def _run_bot_async():
     await app.initialize()
     await app.start()
     await app.updater.start_polling(drop_pending_updates=True)
+    if ADMIN_USER_ID:
+        try:
+            now_str = datetime.now(MM_TZ).strftime("%Y-%m-%d %H:%M MMT")
+            await app.bot.send_message(
+                chat_id=ADMIN_USER_ID,
+                text=f"✅ Render Deployed Success!\nသင်ဇာ (Thinzar) Bot online ဖြစ်ပါပြီ။\n🕒 {now_str}",
+            )
+        except Exception as e:
+            print(f"Deploy notify error: {e}")
     print("သင်ဇာ (Thinzar) Telegram Bot is running...")
     try:
         while True:
@@ -748,6 +757,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
