@@ -354,14 +354,20 @@ async def notify_render_deploy_if_pending(application):
     info = _read_pending_deploy_info()
     now_str = datetime.now(MM_TZ).strftime("%Y-%m-%d %H:%M MMT")
 
+    async def _send_with_retry(msg_text: str):
+        for attempt in range(2):
+            try:
+                await application.bot.send_message(chat_id=ADMIN_USER_ID, text=msg_text)
+                return
+            except Exception as e:
+                print(f"Deploy notify attempt {attempt + 1} error: {e}")
+                if attempt == 0:
+                    await asyncio.sleep(1.5)
+
     if not info:
-        try:
-            await application.bot.send_message(
-                chat_id=ADMIN_USER_ID,
-                text=f"🚀 သင်ဇာ (Thinzar) Render ပေါ်မှာ Auto-Deploy ပြီးစီးပြီး Online ဖြစ်သွားပါပြီရှင် ({now_str})",
-            )
-        except Exception as e:
-            print(f"Startup deploy notify error: {e}")
+        await _send_with_retry(
+            f"🚀 သင်ဇာ (Thinzar) Render ပေါ်မှာ Auto-Deploy ပြီးစီးပြီး Online ဖြစ်သွားပါပြီရှင် ({now_str})"
+        )
         return
 
     _clear_pending_deploy_info()
@@ -598,3 +604,7 @@ async def handle_py_file_upload(update: Update, context: ContextTypes.DEFAULT_TY
     else:
         await msg.reply_text(f"❌ GitHub တင်ရာမှာ မအောင်မြင်ပါရှင်:\n{res.get('error')}")
     return True
+
+
+
+
