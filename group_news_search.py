@@ -368,22 +368,33 @@ def fetch_group_messages(
 
 
 def get_group_report(user_query: str = "", exact_group_name: str = None, day_mode: str = None) -> str:
-    """raw_logs မှ မဖြစ်မနေ လိုအပ်သည့် အချက်အလက်များကို bullet points ဖြင့် summary ထုတ်ပေးသည်။"""
+    """raw_logs မှ လိုအပ်သည့် အချက်အလက်ကို focus နှင့် period အလိုက် intelligent summary ထုတ်ပေးသည်။"""
     cleanup_old_group_messages()
+    q_low = (user_query or "").lower()
+
+    resolved_period = day_mode
+    if not resolved_period:
+        if "မနေ့" in q_low or "yesterday" in q_low:
+            resolved_period = "yesterday"
+        elif "ပြီးခဲ့တဲ့အပတ်" in q_low or "last week" in q_low:
+            resolved_period = "last_week"
+        elif "ဒီအပတ်" in q_low or "this week" in q_low:
+            resolved_period = "this_week"
+        elif "ဒီလ" in q_low or "this month" in q_low:
+            resolved_period = "this_month"
+        elif "ဒီနေ့" in q_low or "today" in q_low or "ယနေ့" in q_low:
+            resolved_period = "today"
+
     start_iso, end_iso, date_label = (None, None, None)
-    if day_mode in ["today", "yesterday"]:
-        start_iso, end_iso, date_label = _get_date_bounds_mmt(day_mode)
-    elif "မနေ့" in user_query.lower() or "yesterday" in user_query.lower():
-        start_iso, end_iso, date_label = _get_date_bounds_mmt("yesterday")
-    elif "ဒီနေ့" in user_query.lower() or "today" in user_query.lower() or "ယနေ့" in user_query.lower():
-        start_iso, end_iso, date_label = _get_date_bounds_mmt("today")
+    if resolved_period in {"today", "yesterday", "this_week", "last_week", "this_month"}:
+        start_iso, end_iso, date_label = _get_period_bounds_mmt(resolved_period)
 
     cutoff_iso = (_now_mmt() - timedelta(days=30)).isoformat()
     query = supabase.table("raw_logs").select("*").gte("created_at", cutoff_iso).order("id", desc=True)
     if not start_iso and not end_iso and not exact_group_name:
         query = query.eq("is_read", False)
 
-    logs = list(reversed(query.limit(500).execute().data or []))
+    logs = list(reversed(query.limit(800).execute().data or []))
     if start_iso and end_iso:
         logs = _filter_logs_by_mmt_range(logs, start_iso, end_iso)
 
@@ -768,6 +779,10 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
+
+
+
 
 
 
