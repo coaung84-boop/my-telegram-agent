@@ -149,18 +149,15 @@ def _is_new_command_or_task(text: str) -> bool:
 
 
 def _trim_for_natural_speech(text: str, max_chars: int = 1800) -> str:
-    """စာကြောင်း ၃–၅ ကြောင်း အတင်းမဖြတ်ဘဲ အရမ်းရှည်လွန်းမှ ဝါကျအပြည့်ဖြင့် ထိန်းပြီး စာထဲမှာ ဆက်ဖတ်ရန် ညွှန်းပေးသည်။"""
+    """စာကြောင်း ၃–၅ ကြောင်း အတင်းမဖြတ်ဘဲ အရမ်းရှည်လွန်းလို့ ဖြတ်လိုက်ရမှသာ စာထဲမှာ ဆက်ဖတ်ရန် ညွှန်းပေးသည်။"""
     cleaned = re.sub(r"\s+", " ", (text or "").strip())
     if not cleaned:
         return ""
 
-    closing = "အပြည့်အစုံကို စာထဲမှာ ဆက်လက်ဖတ်ရှုပေးပါရှင်။"
     if len(cleaned) <= max_chars:
-        if len(cleaned) >= 650 and "စာထဲမှာ ဆက်လက်ဖတ်ရှု" not in cleaned:
-            base = cleaned.rstrip("။!? ").strip()
-            return f"{base}။ {closing}"
         return cleaned
 
+    closing = "အပြည့်အစုံကို စာထဲမှာ ဆက်လက်ဖတ်ရှုပေးပါရှင်။"
     cut_zone = cleaned[:max_chars]
     m = re.search(r"^.*(?:။|[!?])", cut_zone)
     base_part = m.group(0).strip() if (m and len(m.group(0).strip()) >= 120) else (cut_zone.rsplit(" ", 1)[0].strip() + "။")
@@ -359,13 +356,11 @@ def _to_spoken_chat_prose(raw_text: str) -> str:
 
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     spoken_lines: list[str] = []
-    for idx, ln in enumerate(lines):
+    for ln in lines:
         ln = re.sub(r"\s*:\s*", "၊ ", ln)
         ln = re.sub(r"\s+", " ", ln).strip()
         if not ln:
             continue
-        if idx > 0 and not ln.startswith(("အင်း", "ဟုတ်", "ဒါဆို", "ပြီးတော့", "အဓိက", "သင်ဇာ")):
-            ln = f"ပြီးတော့ {ln}"
         if not ln.endswith(("။", "၊", "!", "?")):
             ln = f"{ln}။"
         spoken_lines.append(ln)
@@ -920,6 +915,10 @@ User Voice Transcript: "{transcript_text}"
         print(f"Error handling voice message: {e}")
         err_msg = "အသံနဲ့ ပြန်ဖြေရာမှာ ခဏအခက်အခဲ ရှိနေပါတယ်ရှင်၊ နောက်မှ ထပ်စမ်းကြည့်ပါ။"
         await update.message.reply_text(_deduplicate_reply_text(err_msg))
+
+
+
+
 
 
 
