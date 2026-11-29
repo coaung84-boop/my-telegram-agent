@@ -148,29 +148,19 @@ def _is_new_command_or_task(text: str) -> bool:
     return any(m in s for m in markers)
 
 
-def _format_3_to_5_sentences_with_ending(text: str, max_sentences: int = 5) -> str:
-    """စာကြောင်း ၃–၅ ကြောင်းအတွင်း ဆိုလိုရင်းကို ခြုံငုံပြီး သဘာဝကျကျ အဆုံးသတ်သည်။"""
+def _trim_for_natural_speech(text: str, max_chars: int = 900) -> str:
+    """စာကြောင်း ၃–၅ ကြောင်း အတင်းမဖြတ်ဘဲ အရမ်းရှည်လွန်းရင်သာ ဝါကျအပြည့်ဖြင့် သဘာဝကျကျ ထိန်းပေးသည်။"""
     cleaned = re.sub(r"\s+", " ", (text or "").strip())
     if not cleaned:
         return ""
+    if len(cleaned) <= max_chars:
+        return cleaned
 
-    raw_sentences = [s.strip() for s in re.split(r"(?<=[။!?])\s*", cleaned) if s.strip()]
-    if not raw_sentences:
-        raw_sentences = [cleaned]
-
-    limit = max(3, min(max_sentences, 5))
-    selected = raw_sentences[:limit]
-
-    sentences: list[str] = []
-    for s in selected:
-        s = s.rstrip("၊,").strip()
-        if not s:
-            continue
-        if not s.endswith(("။", "!", "?")):
-            s = f"{s}။"
-        sentences.append(s)
-
-    return " ".join(sentences).strip()
+    cut_zone = cleaned[:max_chars]
+    m = re.search(r"^.*(?:။|[!?])", cut_zone)
+    if m and len(m.group(0).strip()) >= 120:
+        return m.group(0).strip()
+    return cut_zone.rsplit(" ", 1)[0].strip() + "။"
 
 
 def _is_duplicate_voice_update(user_id: int, message_id: int | None) -> bool:
@@ -317,22 +307,27 @@ def _humanize_dates_and_times_for_speech(text: str) -> str:
 
 
 def _normalize_mm_spelling_and_voice(text: str) -> str:
-    """မြန်မာစာလုံးပေါင်း/သတ်ပုံအမှားအချို့နဲ့ သင်ဇာ့အသုံးအနှုန်းကို ညှိပေးသည်။"""
+    """AI မခေါ်ဘဲ regex/rule ဖြင့် မြန်မာစာလုံးပေါင်း၊ အသတ်ပုံနှင့် သင်ဇာ့အသုံးအနှုန်းကို ခြုံငုံညှိပေးသည်။"""
     if not text:
         return ""
     s = text.strip()
-    s = s.replace("ကျွန်တော့်", "သင်ဇာ့").replace("ကျွန်တော်", "သင်ဇာ")
-    s = re.sub(r"[\u0E00-\u0E7F]+", "", s)
+    s = re.sub(r"\[(?:Verified|Deduced|Unverified)\]", "", s, flags=re.IGNORECASE)
     s = re.sub(r"\[meta:[^\]]*\]", "", s)
-    replacements = {
-        "မಧပိုင်း": "မွန်းလွဲပိုင်း",
-        "မွန်းတည့်ပိုင်း": "နေ့လယ်ပိုင်း",
-        "ပြင်ဆင်ပေးပါ": "ပြင်ဆင်ပေးပါ",
-        "အဆင်ပြေပါတယ်": "အဆင်ပြေပါတယ်",
-    }
-    for wrong, right in replacements.items():
-        s = s.replace(wrong, right)
-    return re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"[\u0E00-\u0E7F]+", "", s)
+
+    s = re.sub(r"\bကျွန်တော့်\b", "သင်ဇာ့", s)
+    s = re.sub(r"\bကျွန်တော်\b", "သင်ဇာ", s)
+
+    s = re.sub(r"မಧပိုင်း", "မွန်းလွဲပိုင်း", s)
+    s = re.sub(r"မွန်းတည့်ပိုင်း", "နေ့လယ်ပိုင်း", s)
+    s = re.sub(r"([က-အ])့်", r"\1့်", s)
+    s = re.sub(r"([က-အ])ဲ့([က-အ])်", r"\1ဲ့\2်", s)
+    s = re.sub(r"([က-အ])\1{2,}", r"\1\1", s)
+    s = re.sub(r"\s+([။၊,.!?])", r"\1", s)
+    s = re.sub(r"([။!?]){2,}", r"\1", s)
+    s = re.sub(r"[ \t]{2,}", " ", s)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
 
 
 def _normalize_heard_transcript(text: str) -> str:
@@ -956,6 +951,10 @@ User Voice Transcript: "{transcript_text}"
         print(f"Error handling voice message: {e}")
         err_msg = "အသံနဲ့ ပြန်ဖြေရာမှာ ခဏအခက်အခဲ ရှိနေပါတယ်ရှင်၊ နောက်မှ ထပ်စမ်းကြည့်ပါ။"
         await update.message.reply_text(_deduplicate_reply_text(err_msg))
+
+
+
+
 
 
 
