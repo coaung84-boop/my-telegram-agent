@@ -143,15 +143,41 @@ def _is_health_or_family_task(text: str, reason: str | None = None) -> bool:
     return any(k in combined for k in keywords)
 
 
+def _normalize_repeat_type(raw_rt: str | None, user_text: str = "") -> str:
+    rt = (raw_rt or "").strip().lower()
+    m_day = re.search(r"(?:လစဉ်\s*)?(\d{1,2})\s*ရက်နေ့တိုင်း", user_text or "")
+    if m_day:
+        d_num = max(1, min(31, int(m_day.group(1))))
+        return f"monthly_day:{d_num}"
+    if rt.startswith("monthly_day:"):
+        try:
+            d_num = max(1, min(31, int(rt.split(":", 1)[1].strip())))
+            return f"monthly_day:{d_num}"
+        except ValueError:
+            return "monthly"
+    if rt in {"daily", "weekly", "monthly", "school_days", "once"}:
+        return rt
+    txt = user_text or ""
+    if "နေ့စဉ်" in txt or "daily" in txt.lower():
+        return "daily"
+    if "အပတ်စဉ်" in txt or "weekly" in txt.lower():
+        return "weekly"
+    if "လစဉ်" in txt or "monthly" in txt.lower():
+        return "monthly"
+    if "ကျောင်းဖွင့်ရက်" in txt:
+        return "school_days"
+    return "once"
+
+
 def _compute_next_repeat_datetime(
     current_rem_dt: datetime,
     repeat_type: str,
     now_mm: datetime | None = None,
 ) -> datetime | None:
-    """Repeat task (daily / weekly / school_days) ပြီးသွားလျှင် နောက်တစ်ကြိမ် remind_at ကို တွက်ပေးသည်။"""
+    """Repeat task (daily / weekly / monthly / monthly_day:N / school_days) ပြီးသွားလျှင် နောက်တစ်ကြိမ် remind_at ကို တွက်ပေးသည်။"""
     now_ref = now_mm or datetime.now(MM_TZ)
     r_type = (repeat_type or "once").strip().lower()
-    if r_type not in {"daily", "weekly", "school_days"}:
+    if r_type not in {"daily", "weekly", "monthly", "school_days"} and not r_type.startswith("monthly_day:"):
         return None
 
     next_dt = current_rem_dt
@@ -210,15 +236,22 @@ def _normalize_iso_mmt(due_at: str | None) -> str | None:
         return None
 
 
-def add_task(title: str, due_at: str | None = None, category: str = "general", note: str | None = None):
+def add_task(
+    title: str,
+    due_at: str | None = None,
+    category: str = "general",
+    note: str | None = None,
+    repeat_type: str = "once",
+):
     now_iso = datetime.now(MM_TZ).isoformat()
     rem_iso = _normalize_iso_mmt(due_at)
     cat_val = "family" if category in {"မိသားစု", "ကလေး", "family"} else "general"
+    rt_val = _normalize_repeat_type(repeat_type)
     payload = {
         "title": title,
         "status": "pending",
         "priority": "normal",
-        "repeat_type": "once",
+        "repeat_type": rt_val,
         "category": cat_val,
         "reminded": False,
         "created_at": now_iso,
@@ -342,6 +375,7 @@ Return ONLY valid JSON with keys:
 - "task_action": "ADD" | "LIST" | "DONE" | "DELETE" | "UPDATE" | "REMIND" | null
 - "title": string | null (concise clean Burmese/English title without filler words)
 - "due_at": string | null (format "YYYY-MM-DD HH:MM" in MMT, e.g. "{(now + timedelta(minutes=8)).strftime('%Y-%m-%d %H:%M')}" for "in 8 minutes")
+- "repeat_type": string ("once" | "daily" | "weekly" | "monthly" | "monthly_day:<1-31>" | "school_days", e.g. "monthly_day:15" for "လစဉ် ၁၅ ရက်နေ့တိုင်း")
 - "category": string (default "general", or "family" for family/kids)
 - "note": string | null
 - "task_id": int | null
@@ -490,6 +524,7 @@ def handle_task_intent(user_text: str, route: dict) -> str:
 
     category = (route.get("category") or "general").strip()
     note = route.get("note")
+    repeat_type = _normalize_repeat_type(route.get("repeat_type"), user_text)
 
     if action in {"UPDATE", "REMIND"} and route.get("task_id"):
         tid = int(route["task_id"])
@@ -497,12 +532,14 @@ def handle_task_intent(user_text: str, route: dict) -> str:
         due_short = _format_short_due(due_at)
         return f"🔔 Task #{tid} (**{title}**) ကို ပြင်ဆင်/သတိပေးချိန် ညှိပြီးပါပြီရှင်" + (f" · ⏰ `{due_short}`" if due_short else "")
 
-    add_task(title=title, due_at=due_at, category=category, note=note)
+    add_task(title=title, due_at=due_at, category=category, note=note, repeat_type=repeat_type)
     due_short = _format_short_due(due_at)
     cat_badge = _category_label_mm(category)
+    rep_lbl = format_repeat_label_mm(repeat_type)
     due_line = f"\n⏰ `{due_short}`" if due_short else ""
-    return f"“{title}” မှတ်ထားလိုက်ပါပြီရှင်\n[{cat_badge}]{due_line}"
-
+    rep_line = f"\n🔁 {rep_lbl}" if rep_lbl else ""
+    return f"“{title}” မှတ်ထားလိုက်ပါပြီရှင်\n[{cat_badge}]{due_line}{rep_line}"
+    
 
 async def send_smart_task_list(update: Update, context: ContextTypes.DEFAULT_TYPE, show_done: bool = False):
     """Task စာရင်းကို inline buttons နှင့်အတူ ပို့ပေးသည်။"""
@@ -663,8 +700,11 @@ async def consume_pending_task_input(update: Update, context: ContextTypes.DEFAU
     if mode == "ADD":
         title = _clean_task_title(parsed.get("title") or txt)
         cat = (parsed.get("category") or "general").strip()
-        add_task(title=title, due_at=due_at, category=cat)
-        await msg.reply_text(f"➕ **“{title}”** ကို Task စာရင်းထဲ ထည့်ပြီးပါပြီရှင်" + (f" · ⏰ `{_format_short_due(due_at)}`" if due_at else ""))
+        rep_type = _normalize_repeat_type(parsed.get("repeat_type"), txt)
+        add_task(title=title, due_at=due_at, category=cat, repeat_type=rep_type)
+        rep_lbl = format_repeat_label_mm(rep_type)
+        rep_part = f" · 🔁 {rep_lbl}" if rep_lbl else ""
+        await msg.reply_text(f"➕ **“{title}”** ကို Task စာရင်းထဲ ထည့်ပြီးပါပြီရှင်" + (f" · ⏰ `{_format_short_due(due_at)}`" if due_at else "") + rep_part)
     elif mode == "EDIT" and tid > 0:
         new_title = _clean_task_title(parsed.get("title") or txt)
         if due_at:
