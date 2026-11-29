@@ -411,11 +411,9 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
         scope = f" [{matched_group}]" if matched_group else ""
         return f"{date_label or 'လတ်တလော'}{scope} အတွက် မှတ်တမ်း မရှိသေးပါဘူးရှင်"
 
-    raw_text = "\n".join([
-        f"[{l.get('group_name', '')} | {l.get('sender_name', 'Member')} | {_format_mm_timestamp(l.get('created_at'))}]: {l.get('content_summary', '')}"
-        for l in logs[-220:]
-    ])
-    header_info = f"Group: {matched_group or 'All Groups'} | Period: {date_label or 'Unread'}"
+    focus_mode = _detect_report_focus(user_query)
+    raw_text = _sample_logs_fairly_by_group(logs, max_total_chars=14000, per_group_cap=45)
+    header_info = f"Group: {matched_group or 'All Groups'} | Period: {date_label or 'Unread'} | Focus: {focus_mode}"
 
     prompt = f"""
 အောက်ပါတို့မှာ Telegram Group များမှ ရရှိထားသော မက်ဆေ့ခ်ျများနှင့် ပုံ/ဖိုင် အနှစ်ချုပ်များ ဖြစ်သည်။
@@ -779,6 +777,10 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
+
+
+
 
 
 
