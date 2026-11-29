@@ -186,13 +186,37 @@ def resolve_group_name_from_text(query_text: str, available_groups: list) -> str
     return best_group if best_score >= 1 else None
 
 
-def _get_date_bounds_mmt(day_mode: str):
+def _get_period_bounds_mmt(period_mode: str):
     now_mm = _now_mmt()
-    target_date = (now_mm - timedelta(days=1)).date() if day_mode == "yesterday" else now_mm.date()
-    label = f"{'Yesterday' if day_mode == 'yesterday' else 'Today'} ({target_date})"
-    start_dt = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=MM_TZ)
-    end_dt = start_dt + timedelta(days=1)
-    return start_dt.isoformat(), end_dt.isoformat(), label
+    today_start = datetime(now_mm.year, now_mm.month, now_mm.day, 0, 0, 0, tzinfo=MM_TZ)
+
+    if period_mode == "yesterday":
+        s_dt = today_start - timedelta(days=1)
+        e_dt = today_start
+        label = f"Yesterday ({s_dt.date()})"
+    elif period_mode == "this_week":
+        s_dt = today_start - timedelta(days=now_mm.weekday())
+        e_dt = today_start + timedelta(days=1)
+        label = f"This Week ({s_dt.date()} to {now_mm.date()})"
+    elif period_mode == "last_week":
+        this_week_start = today_start - timedelta(days=now_mm.weekday())
+        s_dt = this_week_start - timedelta(days=7)
+        e_dt = this_week_start
+        label = f"Last Week ({s_dt.date()} to {(e_dt - timedelta(seconds=1)).date()})"
+    elif period_mode == "this_month":
+        s_dt = datetime(now_mm.year, now_mm.month, 1, 0, 0, 0, tzinfo=MM_TZ)
+        e_dt = today_start + timedelta(days=1)
+        label = f"This Month ({s_dt.date()} to {now_mm.date()})"
+    else:
+        s_dt = today_start
+        e_dt = today_start + timedelta(days=1)
+        label = f"Today ({now_mm.date()})"
+
+    return s_dt.isoformat(), e_dt.isoformat(), label
+
+
+def _get_date_bounds_mmt(day_mode: str):
+    return _get_period_bounds_mmt("yesterday" if day_mode == "yesterday" else "today")
 
 
 def _filter_logs_by_mmt_range(logs: list, start_iso: str, end_iso: str) -> list:
@@ -690,6 +714,10 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
+
+
+
 
 
 
