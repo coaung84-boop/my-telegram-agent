@@ -48,6 +48,30 @@ _LETTER_SPOKEN_MM: dict[str, str] = {
     "Z": "ဇက်",
 }
 
+_SPOKEN_ENGLISH_WORDS_MM: dict[str, str] = {
+    "gold": "ဂိုးလ်",
+    "live": "လိုက်ဖ်",
+    "crypto": "ခရစ်ပတို",
+    "cryptocurrency": "ခရစ်ပတိုကရန်စီ",
+    "token": "တိုကင်",
+    "reminder": "ရီမိုင်ဒါ",
+    "remind": "ရီမိုင်း",
+    "task": "တပ်စ်",
+    "tasks": "တပ်စ်တွေ",
+    "news": "နယူးစ်",
+    "online": "အွန်လိုင်း",
+    "data": "ဒေတာ",
+    "update": "အပ်ဒိတ်",
+    "updates": "အပ်ဒိတ်တွေ",
+    "price": "ဈေး",
+    "prices": "ဈေးတွေ",
+    "setlive": "ဆက်လိုက်ဖ်",
+    "coingecko": "ကွိုင်းဂက်ကို",
+    "egcurrency": "အီးဂျီ ကရန်စီ",
+    "goldpricez": "ဂိုးလ်ပရိုက်ဇ်",
+    "150currency": "ဝမ်းဖိုက်တီး ကရန်စီ",
+}
+
 
 def _classify_confirmation(text: str) -> str:
     """Return 'confirm', 'deny', or 'other'."""
@@ -225,12 +249,16 @@ def _expand_uppercase_acronyms_for_speech(text: str) -> str:
     if not text:
         return ""
 
-    def _repl(match: re.Match) -> str:
+    def _repl_word(match: re.Match) -> str:
         token = match.group(0)
-        parts = [_LETTER_SPOKEN_MM.get(ch, ch) for ch in token]
-        return " ".join(parts)
+        low = token.lower()
+        if low in _SPOKEN_ENGLISH_WORDS_MM:
+            return _SPOKEN_ENGLISH_WORDS_MM[low]
+        if re.fullmatch(r"[A-Z]{2,6}", token):
+            return " ".join(_LETTER_SPOKEN_MM.get(ch, ch) for ch in token)
+        return token
 
-    return re.sub(r"\b[A-Z]{2,6}\b", _repl, text)
+    return re.sub(r"\b[A-Za-z][A-Za-z0-9]{1,20}\b", _repl_word, text)
 
 
 def _number_to_mm_words(n: int) -> str:
@@ -915,6 +943,10 @@ User Voice Transcript: "{transcript_text}"
         print(f"Error handling voice message: {e}")
         err_msg = "အသံနဲ့ ပြန်ဖြေရာမှာ ခဏအခက်အခဲ ရှိနေပါတယ်ရှင်၊ နောက်မှ ထပ်စမ်းကြည့်ပါ။"
         await update.message.reply_text(_deduplicate_reply_text(err_msg))
+
+
+
+
 
 
 
