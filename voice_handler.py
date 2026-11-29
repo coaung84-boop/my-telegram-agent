@@ -873,10 +873,18 @@ async def handle_voice_message(update: Update, context: ContextTypes.DEFAULT_TYP
         _record_voice_profile(user_id, transcript_text, tone_label, meaning_hint)
         save_chat_message(user_id, "user", f"[Voice | {tone_label}]: {transcript_text}")
 
-        use_ctx = _is_followup_reference(transcript_text) and not _is_new_command_or_task(transcript_text)
-        if use_ctx:
-            history_ctx = recall_relevant_history(user_id, f"{transcript_text} {meaning_hint}", recent_limit=3, search_limit=3)
-            route_recent_ctx = (history_ctx or "")[-500:]
+        allow_voice_ctx = not _is_new_command_or_task(transcript_text)
+        if allow_voice_ctx:
+            history_ctx = _select_relevant_voice_history(
+                user_id,
+                transcript_text,
+                meaning_hint=meaning_hint,
+                is_unclear=False,
+                recent_limit=4,
+                search_limit=4,
+                max_chars=450,
+            )
+            route_recent_ctx = history_ctx[-450:] if history_ctx else ""
         else:
             history_ctx = ""
             route_recent_ctx = ""
@@ -919,13 +927,13 @@ Voice Tone & Meaning Profile:
 လက်ရှိ Voice လေသံ: {tone_label}
 နားလည်ထားသော စကား: {transcript_text}
 
-Context (follow-up ဖြစ်မှသာ အသုံးပြုပါ):
+Context (ဆက်စပ်မှုရှိမှသာ အသုံးပြုပါ):
 {route_recent_ctx or "မသုံးပါ"}
 
 User Voice Transcript: "{transcript_text}"
 
 ညွှန်ကြားချက်များ:
-- အခုနောက်ဆုံး ပြောလိုက်သော User Voice Transcript ("{transcript_text}") ကိုသာ တိုက်ရိုက် ဦးစားပေး ဖြေဆိုပါ။ သက်ဆိုင်မှုမရှိသော အကြောင်းအရာဟောင်းများကို ထပ်မပြောပါနှင့်။
+- အခုနောက်ဆုံး ပြောတဲ့ စကား ("{transcript_text}") ကို အဓိက ဦးစားပေး ဖြေပါ၊ ဆက်စပ်မှုရှိမှသာ အရှေ့မှတ်တမ်းကို ယူပါ။ သက်ဆိုင်မှုမရှိသော အကြောင်းအရာဟောင်းများကို ထပ်မပြောပါနှင့်။
 - စာကြောင်း ၃ မှ ၅ ကြောင်းအတွင်း ဆိုလိုရင်းကို ခြုံငုံမိအောင် ဖြေဆိုပြီး အဆုံးသတ်စကားလေး တစ်ခုတည်းဖြင့် သဘာဝကျကျ ပိတ်သိမ်းပါ (ဤစာအတိုင်းပင် အသံဖြင့် ပြန်ပြောပြမည်)။
 - သင်ဇာ (Thinzar) အမည်ရှိ မြန်မာမိန်းကလေးဟန် AI Assistant အဖြစ် ရင်းရင်းနှီးနှီး၊ သဘာဝကျကျ ဖြေဆိုပါ။
 - မြန်မာစာလုံးပေါင်းနှင့် သတ်ပုံများကို မှန်ကန်စွာ ရေးသားပါ။
@@ -948,6 +956,10 @@ User Voice Transcript: "{transcript_text}"
         print(f"Error handling voice message: {e}")
         err_msg = "အသံနဲ့ ပြန်ဖြေရာမှာ ခဏအခက်အခဲ ရှိနေပါတယ်ရှင်၊ နောက်မှ ထပ်စမ်းကြည့်ပါ။"
         await update.message.reply_text(_deduplicate_reply_text(err_msg))
+
+
+
+
 
 
 
