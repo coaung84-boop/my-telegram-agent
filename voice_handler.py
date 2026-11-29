@@ -178,6 +178,44 @@ def _is_new_command_or_task(text: str) -> bool:
     return any(m in s for m in markers)
 
 
+def _has_thinzar_wakeup(text: str) -> bool:
+    s = (text or "").strip()
+    return bool(re.search(r"(?:သင်ဇာ|သင်ဇာ့)", s))
+
+
+def _search_deep_history_with_ai(
+    user_id: int,
+    transcript_text: str,
+    meaning_hint: str = "",
+    max_chars: int = 500,
+) -> str:
+    """Recent အပြင်ဘက်ရောက်နေတဲ့ မှတ်တမ်းဟောင်းတွေထဲက မေးခွန်းနဲ့ တိုက်ရိုက်သက်ဆိုင်တာကို AI call တစ်ခုနဲ့ ရှာသည်။"""
+    query_str = f"{transcript_text} {meaning_hint}".strip()
+    deep_raw = (
+        recall_relevant_history(user_id, query_str, recent_limit=12, search_limit=14) or ""
+    ).strip()
+    if not deep_raw:
+        return ""
+
+    trimmed_pool = deep_raw[-3200:]
+    prompt = (
+        "အောက်ပါ မှတ်တမ်းဟောင်းများထဲမှ လက်ရှိမေးခွန်း/စကားနှင့် တိုက်ရိုက်သက်ဆိုင်ပြီး "
+        "အဖြေပေးရန် အမှန်တကယ်လိုအပ်သော အချက်အလက်အတိုချုပ်ကိုသာ ထုတ်ပေးပါ။\n"
+        "သက်ဆိုင်မှု မရှိပါက 'NONE' ဟုသာ ပြန်ဖြေပါ။ ကိုယ့်ဘာသာ မှန်းဆမထည့်ပါနှင့်။\n\n"
+        f"Current Voice Query: \"{transcript_text}\"\n"
+        f"Meaning Hint: \"{meaning_hint}\"\n\n"
+        f"History Pool:\n{trimmed_pool}"
+    )
+    try:
+        ans = (call_ai_with_3tier_fallback(prompt) or "").strip()
+        if not ans or ans.upper() == "NONE":
+            return ""
+        return re.sub(r"\s+", " ", ans)[:max_chars].strip()
+    except Exception as e:
+        print(f"[Deep History AI Lookup Error]: {e}")
+        return ""
+
+
 def _trim_for_natural_speech(text: str, max_chars: int = 1800) -> str:
     """စာကြောင်း ၃–၅ ကြောင်း အတင်းမဖြတ်ဘဲ အရမ်းရှည်လွန်းလို့ ဖြတ်လိုက်ရမှသာ စာထဲမှာ ဆက်ဖတ်ရန် ညွှန်းပေးသည်။"""
     cleaned = re.sub(r"\s+", " ", (text or "").strip())
@@ -919,7 +957,17 @@ async def handle_voice_message(update: Update, context: ContextTypes.DEFAULT_TYP
                 search_limit=4,
                 max_chars=450,
             )
-            route_recent_ctx = history_ctx[-450:] if history_ctx else ""
+            if not history_ctx and _has_thinzar_wakeup(transcript_text):
+                deep_ctx = await asyncio.to_thread(
+                    _search_deep_history_with_ai,
+                    user_id,
+                    transcript_text,
+                    meaning_hint,
+                    500,
+                )
+                if deep_ctx:
+                    history_ctx = deep_ctx
+            route_recent_ctx = history_ctx[-500:] if history_ctx else ""
         else:
             history_ctx = ""
             route_recent_ctx = ""
@@ -988,6 +1036,10 @@ User Voice Transcript: "{transcript_text}"
         print(f"Error handling voice message: {e}")
         err_msg = "အသံနဲ့ ပြန်ဖြေရာမှာ ခဏအခက်အခဲ ရှိနေပါတယ်ရှင်၊ နောက်မှ ထပ်စမ်းကြည့်ပါ။"
         await update.message.reply_text(_deduplicate_reply_text(err_msg))
+
+
+
+
 
 
 
