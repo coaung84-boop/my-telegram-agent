@@ -370,6 +370,18 @@ def _to_spoken_chat_prose(raw_text: str) -> str:
     base_clean = re.sub(r"\[[^\]]+\]\([^\)]+\)", "", base_clean)
     base_clean = re.sub(r"\[(Verified|Deduced|Unverified)\]", "", base_clean, flags=re.IGNORECASE)
     base_clean = re.sub(
+        r"\(\s*(?:EgCurrency|goldpricez|150currency|setlive|Coingecko|NewsNow|BBC|Al Jazeera|RFA)[^)]*\)",
+        "",
+        base_clean,
+        flags=re.IGNORECASE,
+    )
+    base_clean = re.sub(
+        r"\b(?:EgCurrency|goldpricez|150currency|setlive|Coingecko|NewsNow)\b",
+        "ရင်းမြစ်တစ်ခု",
+        base_clean,
+        flags=re.IGNORECASE,
+    )
+    base_clean = re.sub(
         r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF]",
         " ",
         base_clean,
@@ -395,8 +407,7 @@ def _to_spoken_chat_prose(raw_text: str) -> str:
 
     combined = " ".join(spoken_lines)
     combined = re.sub(r"\s+", " ", combined).strip()
-    return _trim_for_natural_speech(combined, max_chars=1800)
-
+    return _trim_for_natural_speech(combined, max_chars=1100)
 
 def _build_conversational_speech(reply_text: str) -> str:
     if not reply_text:
@@ -661,7 +672,7 @@ async def _render_expressive_edge_tts(spoken_text: str, out_path: str) -> bool:
 
         paced_clause = re.sub(
             r"(?<![A-Za-z])([A-Za-z][A-Za-z0-9\-\.]*)(?![A-Za-z])",
-            r"، \1 ،",
+            r" \1 ",
             clause_txt,
         )
         paced_clause = re.sub(r"(?:،\s*){2,}", "၊ ", paced_clause)
