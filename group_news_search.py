@@ -581,35 +581,30 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
     raw_text = _sample_logs_fairly_by_group(ordered_logs, max_total_chars=char_budget, per_group_cap=per_g_cap)
     header_info = f"Group: {matched_group or 'All Groups'} | Period: {date_label or 'Unread'} | Focus: {focus_mode}"
 
-    is_long_window = resolved_period in {"this_week", "last_week", "this_month"}
     focus_instruction_map = {
-        "issues_and_alerts": "ပြဿနာများ၊ အမှားအယွင်းများ၊ နှောင့်နှေးမှုများ၊ bottleneck များနှင့် သတိပြုစရာ alert/exception များကို ဦးစားပေး ထုတ်ပြပါ။",
-        "action_items": "လုပ်ဆောင်ရမယ့် အလုပ်များ၊ တာဝန်ပေးချက်များ၊ follow-up လုပ်ရမယ့် အချက်များကို ရှင်းရှင်းလင်းလင်း ထုတ်ပြပါ။",
-        "decisions": "ဆုံးဖြတ်ချက်များ၊ အတည်ပြုချက်များ၊ rule/process ပြောင်းလဲမှုများကို ဦးစားပေး ထုတ်ပြပါ။",
-        "metrics_and_numbers": "ကိန်းဂဏန်းများ၊ ပမာဏများ၊ ငွေကြေး/rate/target/count ဆိုင်ရာ အချက်အလက်များကို အဓိက ထုတ်ပြပါ။",
-        "focused_summary": (
-            "Weekly/Monthly ဖြစ်သဖြင့် trend (အပြောင်းအလဲ)၊ ထပ်တလဲလဲ ဖြစ်ပွားသော ပြဿနာများ (recurring issues) နှင့် management takeaways များကို ဦးစားပေး၍ ခြုံငုံဖော်ပြပါ။"
-            if is_long_window
-            else "မေးခွန်းနှင့် သက်ဆိုင်သော အချက်အလက်များ၊ ထူးခြားဆောင်ရွက်ချက်များ၊ ဆုံးဖြတ်ချက်များနှင့် exception များကို ချန်မထားဘဲ ပြည့်ပြည့်စုံစုံ ခြုံငုံဖော်ပြပါ။"
-        ),
+        "issues_and_alerts": "ပြဿနာများ၊ အမှားအယွင်းများ၊ နှောင့်နှေးမှုများနှင့် သတိပြုစရာ alert များကိုသာ ဦးစားပေး ထုတ်ပြပါ။ သက်ဆိုင်မဲ့ ရိုးရိုး update များကို ချန်ထားပါ။",
+        "action_items": "လုပ်ဆောင်ရမယ့် အလုပ်များ၊ တာဝန်ပေးချက်များ၊ follow-up လုပ်ရမယ့် အချက်များကိုသာ ရှင်းရှင်းလင်းလင်း ထုတ်ပြပါ။",
+        "decisions": "ဆုံးဖြတ်ချက်များ၊ အတည်ပြုချက်များ၊ rule/process ပြောင်းလဲမှုများကိုသာ ဦးစားပေး ထုတ်ပြပါ။",
+        "metrics_and_numbers": "ကိန်းဂဏန်းများ၊ ပမာဏများ၊ ငွေကြေး/rate/target/count ဆိုင်ရာ အချက်အလက်များကိုသာ အဓိက ထုတ်ပြပါ။",
+        "focused_summary": "မေးခွန်းနှင့် သက်ဆိုင်သော အချက်အလက်များကို ချန်မထားဘဲ ပြည့်ပြည့်စုံစုံ ခြုံငုံဖော်ပြပါ (စာရှည်လျှင်လည်း ပြည့်စုံမှုကို ဦးစားပေးပါ)။",
     }
     focus_rule = focus_instruction_map.get(focus_mode, focus_instruction_map["focused_summary"])
     if matched_group:
         role_scope_rule = (
-            "သက်ဆိုင်ရာ group report အနေဖြင့် group အမည်နှင့် message content နှစ်ခုလုံးကို ပေါင်းစပ်၍ "
-            "(Agent ဆိုင်ရာဖြစ်လျှင် network/operational highlights များ၊ TP/Third party/TPT ဆိုင်ရာဖြစ်လျှင် operational/exception အချက်များ အပါအဝင်) "
-            "ရုံး/ရုံးခွဲ/Fleet/Route၊ Agent/အေးဂျင့်၊ TP/Third party/TPT အခြေအနေနှင့် ထူးခြားဆောင်ရွက်ချက်များ၊ AGM Ma April၊ Regional Manager နှင့် "
+            "သက်ဆိုင်ရာ group report အနေဖြင့် (Agent group ဖြစ်လျှင် network coverage/အခြေအနေနှင့် operational highlights များ၊ "
+            "TP/Third party group ဖြစ်လျှင် summary/operational အချက်အလက်များ အပါအဝင်) Branch/ရုံး/ရုံးခွဲ၊ Agent/အေးဂျင့်၊ TP/Third party/TPT "
+            "(ဥပမာ Pyay agent / ပြည်အေးဂျင့်၊ Third party SDG၊ TKTTP3) အခြေအနေနှင့် ထူးခြားဆောင်ရွက်ချက်များ၊ AGM Ma April၊ Regional Manager နှင့် "
             "Supervisor များ ဝင်ရောက်ဆွေးနွေးခဲ့မှုနှင့် ဆုံးဖြတ်ချက်များ၊ National level ဆုံးဖြတ်ရန်/ဖြေရှင်းရန် လိုအပ်ချက်နှင့် "
-            "AGM Ma April / UMG reporting အချက်များကို ရှင်းလင်းစွာ ဖော်ပြပါ။"
+            "AGM Ma April / UMG reporting အချက်များကို အသေးစိတ် ပြည့်ပြည့်စုံစုံ ဖော်ပြပါ။"
         )
     else:
         role_scope_rule = (
-            "All group summary report အတွက် group နာမည်သာမက message content ပါ ကြည့်၍ Channel ခွဲရာတွင် "
-            "Branch channel အတွက် All region / All region PIC group များ၊ Yangon branches Operation report group၊ Fleet management group နှင့် အခြား group များမှ ရုံး/ရုံးခွဲ/route/fleet အချက်အလက်များ၊ "
-            "Agent channel အတွက် Agent team group ၏ network/operational အချက်များနှင့် အခြား group များမှ Agent/အေးဂျင့် ဆိုင်ရာ အချက်အလက်များ၊ "
-            "TP / Third party / TPT channel အတွက် Third party team group နှင့် အခြား group များမှ TP/Third party/TPT/3PL ဆိုင်ရာ အချက်အလက်များကို ပေါင်းစပ်ယူပါ။ "
-            "ထို့နောက် National Escalations & Decisions Needed (National level ဆုံးဖြတ်ရန်/ဖြေရှင်းရန် လိုအပ်ချက်များ) နှင့် "
-            "AGM Ma April & UMG Management Highlights (Weekly/Monthly ဖြစ်လျှင် trend နှင့် recurring issues များပါ ဦးစားပေး၍) တို့ကို ခွဲခြားဖော်ပြပါ။"
+            "All group summary report အတွက် channel ခွဲရာတွင် Branch channel အတွက် All region / All region PIC group များ၊ "
+            "Yangon branches Operation report group၊ Fleet management group နှင့် အခြား group များမှ ရုံး/ရုံးခွဲ အချက်အလက်များ၊ "
+            "Agent channel အတွက် Agent team group ၏ network/operational summary အချက်များနှင့် အခြား group များမှ Agent ဆိုင်ရာ အချက်အလက်များ၊ "
+            "TP / Third party / TPT channel အတွက် Third party team group နှင့် အခြား group များမှ TP/Third party/TPT/MDYTP ဆိုင်ရာ summary "
+            "အချက်အလက်များကို ပြည့်ပြည့်စုံစုံ ပေါင်းစပ်ယူပါ။ ထူးခြားဆောင်ရွက်ချက်များ၊ National level ဆုံးဖြတ်ရန်/ဖြေရှင်းရန် လိုအပ်ချက်နှင့် "
+            "AGM Ma April / UMG reporting အချက်များကိုလည်း ခွဲခြားဖော်ပြပြီး Branch/Branches/ရုံး/ရုံးခွဲ တို့ကို ရုံး၊ ရုံးခွဲ သို့မဟုတ် မူရင်းအတိုင်း ရေးပါ။"
         )
     prof = _get_group_report_profile(matched_group)
     prof_lines = []
@@ -1013,6 +1008,7 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
 
 
 
