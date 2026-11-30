@@ -477,6 +477,7 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
         )
     else:
         role_scope_rule = (
+            "All group summary report အတွက် channel ခွဲရာတွင် အထူးသဖြင့် Branch channel အတွက် All region group နှင့် Yangon branches Operation report group , Fleet management group တို့မှ အချက်အလက်များ, Agent နှင့် Third Party channel အတွက် Agent channel- Agent team group, Third party channel- Third party team group စသည်တို့မှ အချက်အလက်များနှင့် ကျန်သော group များမှ အချက်အလက်များအား ပေါင်းစပ်ယူရန်။"
             "All groups summary အနေဖြင့် Channel ဆိုသည်မှာ group နာမည်ကို မဆိုလိုဘဲ Branch (ရုံး / ရုံးခွဲ)၊ Agent (အေးဂျင့်)၊ "
             "TP / Third party / TPT (နာမည်ရှေ့နောက် ကပ်ပါလာသော ဥပမာ Pyay agent / ပြည်အေးဂျင့်၊ Third party SDG၊ TKTTP3 စသည်များ) ကို ဆိုလိုသဖြင့် "
             "ယင်း Channel အလိုက် ခေါင်းစဉ်ခွဲပြီး အောက်တွင် ထူးခြားဆောင်ရွက်ချက်များ၊ National level ဆုံးဖြတ်ရန်/ဖြေရှင်းရန် လိုအပ်ချက်နှင့် "
