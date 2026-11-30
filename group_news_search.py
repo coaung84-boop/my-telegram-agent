@@ -366,25 +366,20 @@ def build_management_analysis_report(
 
     prof = _get_group_report_profile(None)
     ctx_note = (prof.get("situation_summary") or "").strip()
-    prompt = f"""
-သင်သည် Beexprss ၏ National Operation Manager အတွက် Management (AGM Ma April နှင့် UMG Management) ထံ ပြန်လည်တင်ပြရန် ခြုံငုံသုံးသပ်ချက် (National Ops Management Analysis Report) ပြင်ဆင်ပေးနေသော လက်ထောက်ဖြစ်သည်။
-Period / Context: {period_label or "Latest"}
-Background Context: {ctx_note or "Beexprss National Operations across Branches, Agents, Fleet, and Third Party (TP/TPT) partners."}
-User Request: "{user_query or 'Management analysis report from per-group reports'}"
-
-အောက်ပါ Group တစ်ခုချင်းစီ၏ Report စုစည်းချက်များကို အခြေခံ၍ National Operation Manager တစ်ယောက်အနေဖြင့် ပြည့်ပြည့်စုံစုံ၊ ရှင်းရှင်းလင်းလင်း ခြုံငုံသုံးသပ်ချက် ရေးသားပါ။
-
-စည်းမျဉ်းများ:
-1. မြန်မာမိန်းကလေးတစ်ယောက်လို သဘာဝကျကျ ယဉ်ကျေးဖော်ရွေစွာ စတင်/အဆုံးသတ်ပါ ('မောင်' ဟု မသုံးပါနှင့်)။
-2. Group report များထဲမှ အချက်အလက်များကို ပေါင်းစပ်၍ အောက်ပါ ခေါင်းစဉ်များဖြင့် လိုရင်းတိုရှင်း သုံးသပ်ဖော်ပြပါ-
-   - National Escalations & Decisions Needed (နယ်ရုံး/အေးဂျင့်/TP/Manpower/Delay/Complain ဆိုင်ရာ အရေးကြီး escalation များနှင့် ဆုံးဖြတ်/ကြပ်မတ်ရန် လိုအပ်ချက်များ)
-   - AGM Ma April & UMG Management Highlights (အထက် management သိရှိ/ညွှန်ကြားရန် သင့်တော်သည့် trend သုံးသပ်ချက်များ၊ ထပ်တလဲလဲ ဖြစ်ပွားနေသော ပြဿနာများ [recurring issues] နှင့် ဦးစားပေး action priorities များ)
-3. Group report များထဲတွင် မပါသော အချက်အလက်များကို လုပ်ကြံမရေးပါနှင့်။ သီးသန့် မတောင်းဆိုပါက routine count စာရင်းအသေးစိတ်များကို မချဲ့ကားပါနှင့်။
-4. [Verified], [Deduced], [Unverified] tag များနှင့် ** (bold asterisks) များ လုံးဝ မသုံးပါနှင့်။ "• " bullet points များဖြင့် ရေးပါ။
-
-Per-Group Reports Bundle:
-{cleaned_bundle[:24000]}
-"""
+    prompt = (
+        f"သင်သည် Beexprss ၏ National Operation Manager ကိုယ်တိုင် AGM Ma April နှင့် UMG Management ထံ တင်ပြသည့် ({period_label or 'Latest'}) ခြုံငုံသုံးသပ်ချက်ကို ရေးသားရမည် ('National Operation Manager ထံ တင်ပြမည့်' ဟု မရေးပါနှင့်)။\n"
+        f"Background Context: {ctx_note or 'Beexprss National Operations across Branches, Agents, Fleet, and Third Party (TP/TPT) partners.'}\n"
+        f"User Request: {user_query or 'Management analysis report from per-group reports'}\n\n"
+        "အောက်ပါ Group report များအားလုံးကို ပေါင်းစပ်၍ National Operation Manager ရှုထောင့်မှ ခြုံငုံသုံးသပ်ပါ:\n"
+        "- National Operations Synthesis & Cross-Channel Trends (Branch/ရုံး/ရုံးခွဲ၊ Agent/အေးဂျင့် network & operations၊ TP/Third party/TPT/MDYTP နှင့် Fleet တို့၏ ခြုံငုံအခြေအနေနှင့် အရင်းခံ အကြောင်းရင်းများ)\n"
+        "- National Escalations & Decisions Needed (အရေးကြီး escalation များနှင့် ဆုံးဖြတ်/ကြပ်မတ်ရန် လိုအပ်ချက်များ)\n"
+        "- AGM Ma April & UMG Management Highlights & Action Priorities (trend သုံးသပ်ချက်များ၊ ထပ်တလဲလဲ ဖြစ်ပွားနေသော ပြဿနာများ [recurring issues] နှင့် ဦးစားပေး action plan များ)\n\n"
+        "စည်းမျဉ်းများ:\n"
+        "1. ယဉ်ကျေးဖော်ရွေစွာ စတင်/အဆုံးသတ်ပါ။\n"
+        "2. Group report များတွင် မပါသော အချက်ကို လုပ်ကြံမရေးပါနှင့်။ မတောင်းဆိုဘဲ routine count စာရင်းအသေးစိတ်ကို မချဲ့ကားပါနှင့်။\n"
+        "3. [Verified], [Deduced], [Unverified] နှင့် ** လုံးဝ မသုံးပါနှင့်။ '• ' နှင့် '- ' bullet points များဖြင့် ရေးပါ။\n\n"
+        f"Per-Group Reports Bundle:\n{cleaned_bundle[:24000]}"
+    )
     analysis_out = call_ai_with_3tier_fallback(prompt, use_google_search=False)
     if not analysis_out or "ခဏအလုပ်များနေပါတယ်" in analysis_out:
         return ""
@@ -1009,6 +1004,10 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
+
+
+
 
 
 
