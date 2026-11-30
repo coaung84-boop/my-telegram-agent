@@ -477,8 +477,9 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
         )
     else:
         role_scope_rule = (
-            "All groups summary အနေဖြင့် သက်ဆိုင်ရာ channel အစုံမှ Branch၊ Agent၊ TPT နှင့် ထူးခြားသည့် ဆောင်ရွက်ချက်များကို "
-            "ထည့်သွင်းဖော်ပြပြီး National level ဆုံးဖြတ်ရန်/ဖြေရှင်းရန် လိုအပ်ချက်နှင့် AGM Ma April / UMG reporting အချက်များကို ဦးစားပေးဖော်ပြပါ။"
+            "All groups summary အနေဖြင့် အချက်အလက်များကို တစ်ပေါင်းတည်း ရောမရေးဘဲ သက်ဆိုင်ရာ Channel(Branch၊ Agent၊ Third Party) တစ်ခုချင်းစီအလိုက် "
+            "ခေါင်းစဉ်ခွဲပြီး အောက်တွင် ယင်း channel အလိုက် ထူးခြားသည့်ဆောင်ရွက်ချက်များ၊ "
+            "National level ဆုံးဖြတ်ရန်/ဖြေရှင်းရန် လိုအပ်ချက်နှင့် AGM Ma April / UMG reporting အချက်များကို ခွဲခြားဖော်ပြပါ။"
         )
     prof = _get_group_report_profile(matched_group)
     prof_lines = []
@@ -512,7 +513,7 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
 - ကဏ္ဍခေါင်းစဉ်ကြီးများ (ဥပမာ ပုံမှန်မဟုတ်သော ပြဿနာများ၊ ဆုံးဖြတ်ချက် အသစ်များ၊ လုပ်ငန်းတာဝန်များ စသည်) လုံးဝ မထည့်ပါနှင့်။
 - [Verified]၊ [Deduced]၊ [Unverified] စသည့် tag များ လုံးဝ မထည့်ပါနှင့်။
 - ရိုးရိုးနှုတ်ဆက်စကားများနှင့် မလိုအပ်သော စကားပိုများကို ဖယ်ထုတ်ပြီး "• " bullet points များဖြင့် ရေးပါ။
-- Group တစ်ခုထက်ပိုလျှင် Group နာမည်အလိုက် ခေါင်းစဉ်ခွဲပြီး အောက်တွင် "• " bullet points များဖြင့် စုစည်းရေးပါ (လိုချင်သည့် အပိုင်းနှင့် မသက်ဆိုင်သော group ကို အတင်းထည့်မရေးပါနှင့်)။
+- All Groups သို့မဟုတ် Group တစ်ခုထက်ပိုလျှင် မက်ဆေ့ခ်ျထဲမှ Channel(Branch၊ Agent၊Third Party) အလိုက် သီးသန့် ခေါင်းစဉ်ခွဲပြီး ၎င်းအောက်တွင် "• " bullet points များဖြင့် စုစည်းရေးပါ (အားလုံးကို ရောပြီး စာပိုဒ်တစ်ခုတည်း မရေးပါနှင့်၊ မသက်ဆိုင်သော group ကို အတင်းထည့်မရေးပါနှင့်)။
 - English စာသား/အချက်အလက်များကို မူရင်း English အတိုင်း ထားပါ။
 - ** (bold asterisks) လုံးဝ မသုံးပါနှင့်။
 
@@ -864,6 +865,10 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
+
+
+
 
 
 
