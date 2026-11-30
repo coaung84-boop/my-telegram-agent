@@ -670,7 +670,7 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
             period_label=date_label or "Unread",
         )
         if mgmt_report:
-            return f"{base_output}\n\n--- Management Submission Report ---\n\n{mgmt_report}"
+            return f"{header_info}\n\n--- Management Submission Report ---\n\n{mgmt_report}"
 
     return base_output
 
@@ -1009,4 +1009,8 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
-            
+
+
+
+
+
