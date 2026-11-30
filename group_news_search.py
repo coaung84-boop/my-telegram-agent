@@ -469,6 +469,17 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
         "focused_summary": "မေးခွန်းနှင့် တိုက်ရိုက်သက်ဆိုင်ပြီး မဖြစ်မနေ သိသင့်သော အဓိက အချက်အလက်များကိုသာ လိုရင်းတိုရှင်း ထုတ်ပြပါ။",
     }
     focus_rule = focus_instruction_map.get(focus_mode, focus_instruction_map["focused_summary"])
+    if matched_group:
+        role_scope_rule = (
+            "သက်ဆိုင်ရာ group report အနေဖြင့် Branch/Agent/TPT အခြေအနေနှင့် ထူးခြားဆောင်ရွက်ချက်များအပြင် "
+            "AGM၊ Regional Manager နှင့် Supervisor များ ဝင်ရောက်ဆွေးနွေးခဲ့မှုနှင့် ဆုံးဖြတ်ချက်များ၊ "
+            "National level ဆုံးဖြတ်ရန်/ဖြေရှင်းရန် လိုအပ်ချက်နှင့် AGM Ma April / UMG reporting အချက်များကို ဦးစားပေးဖော်ပြပါ။"
+        )
+    else:
+        role_scope_rule = (
+            "All groups summary အနေဖြင့် သက်ဆိုင်ရာ channel အစုံမှ Branch၊ Agent၊ TPT နှင့် ထူးခြားသည့် ဆောင်ရွက်ချက်များကို "
+            "ထည့်သွင်းဖော်ပြပြီး National level ဆုံးဖြတ်ရန်/ဖြေရှင်းရန် လိုအပ်ချက်နှင့် AGM Ma April / UMG reporting အချက်များကို ဦးစားပေးဖော်ပြပါ။"
+        )
     prof = _get_group_report_profile(matched_group)
     prof_lines = []
     if (prof.get("situation_summary") or "").strip():
@@ -495,8 +506,9 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
 အသုံးပြုသူ၏ မေးခွန်း/လိုအပ်ချက်: "{user_query or 'အဓိက အနှစ်ချုပ်'}"
 {profile_block}
 မြန်မာမိန်းကလေးတစ်ယောက်လို သဘာဝကျကျ ရင်းနှီးဖော်ရွေစွာ ပြောပါ။
-
+- {role_scope_rule}
 - {focus_rule}
+
 - ကဏ္ဍခေါင်းစဉ်ကြီးများ (ဥပမာ ပုံမှန်မဟုတ်သော ပြဿနာများ၊ ဆုံးဖြတ်ချက် အသစ်များ၊ လုပ်ငန်းတာဝန်များ စသည်) လုံးဝ မထည့်ပါနှင့်။
 - [Verified]၊ [Deduced]၊ [Unverified] စသည့် tag များ လုံးဝ မထည့်ပါနှင့်။
 - ရိုးရိုးနှုတ်ဆက်စကားများနှင့် မလိုအပ်သော စကားပိုများကို ဖယ်ထုတ်ပြီး "• " bullet points များဖြင့် ရေးပါ။
