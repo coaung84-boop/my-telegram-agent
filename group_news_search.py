@@ -441,7 +441,6 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
         query = query.eq("is_read", False)
 
     fetch_cap = 2000 if resolved_period in {"this_week", "last_week", "this_month"} else 800
-    fetch_cap = 2000 if resolved_period in {"this_week", "last_week", "this_month"} else 800
     logs = list(reversed(query.limit(fetch_cap).execute().data or []))
     if start_iso and end_iso:
         logs = _filter_logs_by_mmt_range(logs, start_iso, end_iso)
@@ -460,16 +459,9 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
         return f"{date_label or 'လတ်တလော'}{scope} အတွက် မှတ်တမ်း မရှိသေးပါဘူးရှင်"
 
     focus_mode = _detect_report_focus(user_query)
-    priority_terms = ("agent", "အေးဂျင့်", "third party", "tpt", "tp", "fleet", "region", "branch", "ရုံး", "agm")
-    prioritized_logs = [
-        l for l in logs
-        if any(k in f"{l.get('group_name') or ''} {l.get('content_summary') or ''}".lower() for k in priority_terms)
-    ]
-    other_logs = [l for l in logs if l not in prioritized_logs]
-    ordered_logs = prioritized_logs + other_logs
-    char_budget = 22000 if resolved_period in {"this_week", "last_week", "this_month"} else 15000
-    per_g_cap = 80 if resolved_period in {"this_week", "last_week", "this_month"} else 50
-    raw_text = _sample_logs_fairly_by_group(ordered_logs, max_total_chars=char_budget, per_group_cap=per_g_cap)
+    char_budget = 24000 if resolved_period in {"this_week", "last_week", "this_month"} else 18000
+    per_g_cap = 70 if resolved_period in {"this_week", "last_week", "this_month"} else 35
+    raw_text = _sample_logs_fairly_by_group(logs, max_total_chars=char_budget, per_group_cap=per_g_cap)
     header_info = f"Group: {matched_group or 'All Groups'} | Period: {date_label or 'Unread'} | Focus: {focus_mode}"
 
     focus_instruction_map = {
@@ -877,6 +869,10 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
+
+
+
 
 
 
