@@ -29,7 +29,7 @@ tavily_client = TavilyClient(api_key=TAVILY_API_KEY) if TAVILY_API_KEY else None
 # --- Simple In-Memory Cache & Rate-Limit State for Group Media & News ---
 _NEWS_CACHE: dict[str, tuple[float, str]] = {}
 _GROUP_MEDIA_AI_TIMESTAMPS: list[float] = []
-
+_REPORT_PROFILE_CACHE: tuple[float, list[dict]] = (0.0, [])
 
 def _now_mmt() -> datetime:
     """မြန်မာစံတော်ချိန် (MMT / +06:30) လက်ရှိအချိန်ကို အမြဲပြန်ပေးသည်။"""
@@ -248,6 +248,42 @@ def _filter_logs_by_mmt_range(logs: list, start_iso: str, end_iso: str) -> list:
     return out
 
 
+def _get_group_report_profile(group_name: str | None = None) -> dict:
+    """group_report_profiles table မှ background situation profile ကို ဆွဲယူသည်။"""
+    global _REPORT_PROFILE_CACHE
+    now_ts = time.time()
+    cached_ts, cached_rows = _REPORT_PROFILE_CACHE
+    rows = cached_rows
+
+    if not cached_rows or (now_ts - cached_ts) > 60:
+        try:
+            res = (
+                supabase.table("group_report_profiles")
+                .select("*")
+                .eq("is_active", True)
+                .execute()
+            )
+            rows = res.data or []
+            _REPORT_PROFILE_CACHE = (now_ts, rows)
+        except Exception as e:
+            print(f"Error loading report profile from group_report_profiles: {e}")
+            rows = cached_rows or []
+
+    if not rows:
+        return {}
+
+    by_scope = {
+        (r.get("scope_key") or "").strip().lower(): r
+        for r in rows
+        if (r.get("scope_key") or "").strip()
+    }
+    if group_name:
+        g_key = group_name.strip().lower()
+        if g_key in by_scope:
+            return by_scope[g_key]
+    return by_scope.get("default") or {}
+
+
 def _detect_report_focus(user_query: str) -> str:
     q = (user_query or "").lower()
     if any(k in q for k in ["ပြဿနာ", "အမှား", "issue", "problem", "error", "false", "complain", "တိုင်ကြား", "နှောင့်နှေး", "delay"]):
@@ -433,13 +469,33 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
         "focused_summary": "မေးခွန်းနှင့် တိုက်ရိုက်သက်ဆိုင်ပြီး မဖြစ်မနေ သိသင့်သော အဓိက အချက်အလက်များကိုသာ လိုရင်းတိုရှင်း ထုတ်ပြပါ။",
     }
     focus_rule = focus_instruction_map.get(focus_mode, focus_instruction_map["focused_summary"])
+    prof = _get_group_report_profile(matched_group)
+    prof_lines = []
+    if (prof.get("situation_summary") or "").strip():
+        prof_lines.append(
+            f"- လက်ရှိ Background Situation (Context အဖြစ်သာ ကိုးကားရန်၊ group chat ထဲ မပါသည့်အချက်ကို လုပ်ကြံမရေးရန်): {prof['situation_summary'].strip()}"
+        )
+    if (prof.get("focus_keywords") or "").strip():
+        prof_lines.append(
+            f"- ဦးစားပေး ရှာဖွေဖော်ပြရမည့် Keywords/Topics: {prof['focus_keywords'].strip()}"
+        )
+    if (prof.get("ignore_topics") or "").strip():
+        prof_lines.append(
+            f"- ချန်ထားရမည့် မလိုအပ်သော အကြောင်းအရာများ: {prof['ignore_topics'].strip()}"
+        )
+    if (prof.get("report_format") or "").strip():
+        prof_lines.append(
+            f"- Report ရေးသားပုံ Style: {prof['report_format'].strip()}"
+        )
+    profile_block = ("\nBackground Situation Profile:\n" + "\n".join(prof_lines) + "\n") if prof_lines else ""
 
     prompt = f"""
 အောက်ပါတို့မှာ Telegram Group များမှ ရရှိထားသော မက်ဆေ့ခ်ျများနှင့် ပုံ/ဖိုင် အနှစ်ချုပ်များ ဖြစ်သည်။
 ({header_info})
 အသုံးပြုသူ၏ မေးခွန်း/လိုအပ်ချက်: "{user_query or 'အဓိက အနှစ်ချုပ်'}"
-
+{profile_block}
 မြန်မာမိန်းကလေးတစ်ယောက်လို သဘာဝကျကျ ရင်းနှီးဖော်ရွေစွာ ပြောပါ။
+
 - {focus_rule}
 - ကဏ္ဍခေါင်းစဉ်ကြီးများ (ဥပမာ ပုံမှန်မဟုတ်သော ပြဿနာများ၊ ဆုံးဖြတ်ချက် အသစ်များ၊ လုပ်ငန်းတာဝန်များ စသည်) လုံးဝ မထည့်ပါနှင့်။
 - [Verified]၊ [Deduced]၊ [Unverified] စသည့် tag များ လုံးဝ မထည့်ပါနှင့်။
