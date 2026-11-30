@@ -559,9 +559,13 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
         logs = _filter_logs_by_mmt_range(logs, start_iso, end_iso)
 
     focus_mode = _detect_report_focus(user_query)
-    matched_group = exact_group_name
-    if exact_group_name:
-        logs = [l for l in logs if l.get("group_name") == exact_group_name]
+    q_low_check = (user_query or "").lower()
+    explicit_group_asked = any(w in q_low_check for w in ["group", "ဂရု", "ရုံး", "branch", "team", "region", "pic", "fleet", "agent", "tp", "tpt"])
+    effective_exact_group = None if (focus_mode == "management_brief" and not explicit_group_asked) else exact_group_name
+
+    matched_group = effective_exact_group
+    if effective_exact_group:
+        logs = [l for l in logs if l.get("group_name") == effective_exact_group]
     elif logs and focus_mode != "management_brief":
         all_groups = list({l.get("group_name") for l in logs if l.get("group_name")})
         matched_group = resolve_group_name_from_text(user_query, all_groups)
@@ -1013,6 +1017,10 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
+
+
+
 
 
 
