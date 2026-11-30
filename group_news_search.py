@@ -284,8 +284,45 @@ def _get_group_report_profile(group_name: str | None = None) -> dict:
     return by_scope.get("default") or {}
 
 
+def build_management_analysis_report(raw_logs_text: str, user_query: str = "", period_label: str = "") -> str:
+    """Raw group logs ကို တိုက်ရိုက်အခြေခံ၍ National Operation Manager ရှုထောင့်မှ ပြည့်ပြည့်စုံစုံ ခြုံငုံသုံးသပ်ချက် ထုတ်ပေးသည်။"""
+    cleaned_raw = (raw_logs_text or "").strip()
+    if not cleaned_raw:
+        return ""
+
+    prof = _get_group_report_profile(None)
+    ctx_note = (prof.get("situation_summary") or "").strip()
+    prompt = f"""
+သင်သည် Beexprss ၏ National Operation Manager အတွက် Management (AGM Ma April နှင့် UMG Management) ထံ ပြန်လည်တင်ပြရန် ပြည့်စုံသော ခြုံငုံသုံးသပ်ချက် (Comprehensive Executive & Operations Analysis Report) ပြင်ဆင်ပေးနေသော လက်ထောက်ဖြစ်သည်။
+Period / Context: {period_label or "Latest"}
+Background Context: {ctx_note or "Beexprss National Operations across Branches, Agents, Fleet, and Third Party (TP/TPT) partners."}
+User Request: "{user_query or 'Comprehensive management analysis report'}"
+
+အောက်ပါ Raw Group Logs များကို တိုက်ရိုက် ဖတ်ရှုလေ့လာပြီး Channel အစုံ (Branch/ရုံး/ရုံးခွဲ၊ Agent/အေးဂျင့် [network နှင့် operational highlights အပါအဝင်]၊ TP/Third party/TPT [summary အချက်များ အပါအဝင်]၊ Fleet/Region) နှင့် Leadership (AGM Ma April၊ Regional Manager၊ Supervisor) ဆွေးနွေးဆုံးဖြတ်ချက်များကို ပေါင်းစပ်၍ စာရှည်လျှင်လည်း ပြည့်ပြည့်စုံစုံ ခြုံငုံသုံးသပ်ချက် ရေးသားပါ။
+
+စည်းမျဉ်းများ:
+1. မြန်မာမိန်းကလေးတစ်ယောက်လို သဘာဝကျကျ ယဉ်ကျေးဖော်ရွေစွာ စတင်/အဆုံးသတ်ပါ ('မောင်' ဟု မသုံးပါနှင့်)။
+2. အောက်ပါ ကဏ္ဍခေါင်းစဉ်များဖြင့် ပြည့်စုံရှင်းလင်းစွာ ခွဲခြားရေးပါ-
+   - Comprehensive National Ops Overview & Cross-Channel Analysis (Branch/ရုံး/ရုံးခွဲ၊ Agent/အေးဂျင့်၊ TP/Third party/TPT နှင့် ဌာန/ဒေသအလိုက် အခြေအနေများကို ခြုံငုံသုံးသပ်ခြင်းနှင့် အရင်းခံ အကြောင်းရင်းများ)
+   - Leadership Decisions, Interventions & Key Escalations (AGM Ma April၊ Regional Manager၊ Supervisor များ၏ ဆွေးနွေး/ဆုံးဖြတ်ချက်များနှင့် ချက်ချင်းဂရုပြုရမည့် ပြဿနာ/Risk များ)
+   - Decisions / Approvals Needed from Management (AGM Ma April / UMG Management ထံ ဆုံးဖြတ်ရန် သို့မဟုတ် ခွင့်ပြုချက်တောင်းခံရန် လိုအပ်ချက်များ)
+   - Action Plan & Follow-up Priorities (National / Regional / Channel အလိုက် ဆက်လက်ဆောင်ရွက်မည့် အစီအမံများ)
+3. Raw logs ထဲတွင် မပါသော အချက်အလက်များကို လုပ်ကြံမရေးပါနှင့်။ သီးသန့် မေးမြန်းတောင်းဆိုခြင်း မရှိပါက routine count/data စာရင်းအသေးစိတ်များကို မလိုအပ်ဘဲ မချဲ့ကားပါနှင့်။
+4. [Verified], [Deduced], [Unverified] tag များနှင့် ** (bold asterisks) များ လုံးဝ မသုံးပါနှင့်။
+
+Raw Group Logs:
+{cleaned_raw[:26000]}
+"""
+    analysis_out = call_ai_with_3tier_fallback(prompt, use_google_search=False)
+    if not analysis_out or "ခဏအလုပ်များနေပါတယ်" in analysis_out:
+        return ""
+    return _strip_verification_tags(analysis_out)
+
+
 def _detect_report_focus(user_query: str) -> str:
     q = (user_query or "").lower()
+    if any(k in q for k in ["management", "umg", "agm", "analysis", "သုံးသပ်", "တင်ပြ"]):
+        return "management_brief"
     if any(k in q for k in ["ပြဿနာ", "အမှား", "issue", "problem", "error", "false", "complain", "တိုင်ကြား", "နှောင့်နှေး", "delay"]):
         return "issues_and_alerts"
     if any(k in q for k in ["လုပ်ရမယ်", "တာဝန်", "action", "task", "todo", "follow up", "ပို့ရန်", "စစ်ရန်"]):
@@ -466,8 +503,8 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
     ]
     other_logs = [l for l in logs if l not in prioritized_logs]
     ordered_logs = prioritized_logs + other_logs
-    char_budget = 24000 if resolved_period in {"this_week", "last_week", "this_month"} else 18000
-    per_g_cap = 70 if resolved_period in {"this_week", "last_week", "this_month"} else 35
+    char_budget = 34000 if resolved_period in {"this_week", "last_week", "this_month"} else 26000
+    per_g_cap = 100 if resolved_period in {"this_week", "last_week", "this_month"} else 65
     raw_text = _sample_logs_fairly_by_group(ordered_logs, max_total_chars=char_budget, per_group_cap=per_g_cap)
     header_info = f"Group: {matched_group or 'All Groups'} | Period: {date_label or 'Unread'} | Focus: {focus_mode}"
 
@@ -476,22 +513,25 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
         "action_items": "လုပ်ဆောင်ရမယ့် အလုပ်များ၊ တာဝန်ပေးချက်များ၊ follow-up လုပ်ရမယ့် အချက်များကိုသာ ရှင်းရှင်းလင်းလင်း ထုတ်ပြပါ။",
         "decisions": "ဆုံးဖြတ်ချက်များ၊ အတည်ပြုချက်များ၊ rule/process ပြောင်းလဲမှုများကိုသာ ဦးစားပေး ထုတ်ပြပါ။",
         "metrics_and_numbers": "ကိန်းဂဏန်းများ၊ ပမာဏများ၊ ငွေကြေး/rate/target/count ဆိုင်ရာ အချက်အလက်များကိုသာ အဓိက ထုတ်ပြပါ။",
-        "focused_summary": "မေးခွန်းနှင့် တိုက်ရိုက်သက်ဆိုင်ပြီး မဖြစ်မနေ သိသင့်သော အဓိက အချက်အလက်များကိုသာ လိုရင်းတိုရှင်း ထုတ်ပြပါ။",
+        "focused_summary": "မေးခွန်းနှင့် သက်ဆိုင်သော အချက်အလက်များကို ချန်မထားဘဲ ပြည့်ပြည့်စုံစုံ ခြုံငုံဖော်ပြပါ (စာရှည်လျှင်လည်း ပြည့်စုံမှုကို ဦးစားပေးပါ)။",
     }
     focus_rule = focus_instruction_map.get(focus_mode, focus_instruction_map["focused_summary"])
     if matched_group:
         role_scope_rule = (
-            "သက်ဆိုင်ရာ group report အနေဖြင့် Branch/ရုံး/ရုံးခွဲ၊ Agent/အေးဂျင့်၊ TP/Third party/TPT (ဥပမာ Pyay agent / ပြည်အေးဂျင့်၊ Third party SDG၊ TKTTP3) "
-            "အခြေအနေနှင့် ထူးခြားဆောင်ရွက်ချက်များအပြင် AGM Ma April၊ Regional Manager နှင့် Supervisor များ ဝင်ရောက်ဆွေးနွေးခဲ့မှုနှင့် ဆုံးဖြတ်ချက်များ၊ "
-            "National level ဆုံးဖြတ်ရန်/ဖြေရှင်းရန် လိုအပ်ချက်နှင့် AGM Ma April / UMG reporting အချက်များကို ဦးစားပေးဖော်ပြပါ။"
+            "သက်ဆိုင်ရာ group report အနေဖြင့် (Agent group ဖြစ်လျှင် network coverage/အခြေအနေနှင့် operational highlights များ၊ "
+            "TP/Third party group ဖြစ်လျှင် summary/operational အချက်အလက်များ အပါအဝင်) Branch/ရုံး/ရုံးခွဲ၊ Agent/အေးဂျင့်၊ TP/Third party/TPT "
+            "(ဥပမာ Pyay agent / ပြည်အေးဂျင့်၊ Third party SDG၊ TKTTP3) အခြေအနေနှင့် ထူးခြားဆောင်ရွက်ချက်များ၊ AGM Ma April၊ Regional Manager နှင့် "
+            "Supervisor များ ဝင်ရောက်ဆွေးနွေးခဲ့မှုနှင့် ဆုံးဖြတ်ချက်များ၊ National level ဆုံးဖြတ်ရန်/ဖြေရှင်းရန် လိုအပ်ချက်နှင့် "
+            "AGM Ma April / UMG reporting အချက်များကို အသေးစိတ် ပြည့်ပြည့်စုံစုံ ဖော်ပြပါ။"
         )
     else:
         role_scope_rule = (
-            "All group summary report အတွက် channel ခွဲရာတွင် အထူးသဖြင့် Branch channel အတွက် All region group နှင့် Yangon branches Operation report group , Fleet management group တို့မှ အချက်အလက်များ, Agent နှင့် Third Party channel အတွက် Agent channel- Agent team group, Third party channel- Third party team group စသည်တို့မှ အချက်အလက်များနှင့် ကျန်သော group များမှ အချက်အလက်များအား ပေါင်းစပ်ယူရန်။"
-            "All groups summary အနေဖြင့် Channel ဆိုသည်မှာ group နာမည်ကို မဆိုလိုဘဲ Branch (ရုံး / ရုံးခွဲ)၊ Agent (အေးဂျင့်)၊ "
-            "TP / Third party / TPT (နာမည်ရှေ့နောက် ကပ်ပါလာသော ဥပမာ Pyay agent / ပြည်အေးဂျင့်၊ Third party SDG၊ TKTTP3 စသည်များ) ကို ဆိုလိုသဖြင့် "
-            "ယင်း Channel အလိုက် ခေါင်းစဉ်ခွဲပြီး အောက်တွင် ထူးခြားဆောင်ရွက်ချက်များ၊ National level ဆုံးဖြတ်ရန်/ဖြေရှင်းရန် လိုအပ်ချက်နှင့် "
-            "AGM Ma April / UMG reporting အချက်များကို ခွဲခြားဖော်ပြပါ။ Branch/Branches/ရုံး/ရုံးခွဲ တို့ကို ရုံး၊ ရုံးခွဲ သို့မဟုတ် မူရင်းအတိုင်း ရေးပါ။"
+            "All group summary report အတွက် channel ခွဲရာတွင် Branch channel အတွက် All region / All region PIC group များ၊ "
+            "Yangon branches Operation report group၊ Fleet management group နှင့် အခြား group များမှ ရုံး/ရုံးခွဲ အချက်အလက်များ၊ "
+            "Agent channel အတွက် Agent team group ၏ network/operational summary အချက်များနှင့် အခြား group များမှ Agent ဆိုင်ရာ အချက်အလက်များ၊ "
+            "TP / Third party / TPT channel အတွက် Third party team group နှင့် အခြား group များမှ TP/Third party/TPT/MDYTP ဆိုင်ရာ summary "
+            "အချက်အလက်များကို ပြည့်ပြည့်စုံစုံ ပေါင်းစပ်ယူပါ။ ထူးခြားဆောင်ရွက်ချက်များ၊ National level ဆုံးဖြတ်ရန်/ဖြေရှင်းရန် လိုအပ်ချက်နှင့် "
+            "AGM Ma April / UMG reporting အချက်များကိုလည်း ခွဲခြားဖော်ပြပြီး Branch/Branches/ရုံး/ရုံးခွဲ တို့ကို ရုံး၊ ရုံးခွဲ သို့မဟုတ် မူရင်းအတိုင်း ရေးပါ။"
         )
     prof = _get_group_report_profile(matched_group)
     prof_lines = []
@@ -540,8 +580,21 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
     if not date_label and not exact_group_name:
         _mark_logs_read_batch([l.get("id") for l in logs])
 
-    return f"{header_info}\n\n{report_text}"
+    base_output = f"{header_info}\n\n{report_text}"
+    want_mgmt_report = (
+        focus_mode == "management_brief"
+        or any(k in q_low for k in ["management", "umg", "agm", "analysis", "သုံးသပ်", "တင်ပြ"])
+    )
+    if want_mgmt_report and raw_text and "ခဏအလုပ်များနေပါတယ်" not in report_text:
+        mgmt_report = build_management_analysis_report(
+            raw_logs_text=raw_text,
+            user_query=user_query,
+            period_label=date_label or "Unread",
+        )
+        if mgmt_report:
+            return f"{base_output}\n\n--- Management Submission Report ---\n\n{mgmt_report}"
 
+    return base_output
 def generate_all_groups_summary(period: str = "today") -> str:
     """Today / Yesterday အလိုက် Group မှတ်တမ်းများကို စုစည်း၍ bullet point summary ထုတ်ပေးသည်။"""
     return get_group_report(f"{period} summary", exact_group_name=None, day_mode=period)
