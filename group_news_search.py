@@ -284,40 +284,113 @@ def _get_group_report_profile(group_name: str | None = None) -> dict:
     return by_scope.get("default") or {}
 
 
-def build_management_analysis_report(raw_logs_text: str, user_query: str = "", period_label: str = "") -> str:
-    """Raw group logs ကို တိုက်ရိုက်အခြေခံ၍ National Operation Manager ရှုထောင့်မှ ပြည့်ပြည့်စုံစုံ ခြုံငုံသုံးသပ်ချက် ထုတ်ပေးသည်။"""
-    cleaned_raw = (raw_logs_text or "").strip()
-    if not cleaned_raw:
+def _collect_per_group_reports_bundle(
+    logs: list,
+    start_iso: str | None = None,
+    end_iso: str | None = None,
+    period_label: str = "",
+) -> str:
+    """Group တစ်ခုချင်းစီ၏ report များကို စုစည်းပေးသည် (daily_reports မှ ဦးစားပေးရှာပြီး မရှိလျှင် group logs မှ ထုတ်ယူသည်။)"""
+    group_names = sorted({
+        (l.get("group_name") or "").strip()
+        for l in (logs or [])
+        if (l.get("group_name") or "").strip()
+    })
+    if not group_names:
+        return ""
+
+    saved_by_group: dict[str, str] = {}
+    try:
+        q = supabase.table("daily_reports").select("report_content, created_at").order("id", desc=True).limit(250)
+        if start_iso:
+            q = q.gte("created_at", start_iso)
+        if end_iso:
+            q = q.lt("created_at", end_iso)
+        rows = q.execute().data or []
+        for r in reversed(rows):
+            rc = (r.get("report_content") or "").strip()
+            if not rc or "Group: All Groups" in rc:
+                continue
+            for g in group_names:
+                if f"Group: {g} |" in rc and g not in saved_by_group:
+                    saved_by_group[g] = rc
+    except Exception as e:
+        print(f"Error reading saved group reports from daily_reports: {e}")
+
+    sections: list[str] = []
+    used_chars = 0
+    max_bundle_chars = 24000
+
+    for g in group_names:
+        g_rep = saved_by_group.get(g)
+        if not g_rep:
+            g_logs = [l for l in (logs or []) if (l.get("group_name") or "").strip() == g]
+            if not g_logs:
+                continue
+            g_raw = _sample_logs_fairly_by_group(g_logs, max_total_chars=6000, per_group_cap=40)
+            if not g_raw:
+                continue
+            g_prompt = f"""
+အောက်ပါ "{g}" group ၏ မှတ်တမ်းများ ({period_label or 'Latest'}) ကို အခြေခံ၍ အချက်အလက် စုံလင်စွာ Group Report ရေးပါ။
+- Branch/ရုံး/ရုံးခွဲ၊ Agent/အေးဂျင့် (network/operational highlights အပါအဝင်)၊ TP/Third party/TPT (summary အချက်များ အပါအဝင်) နှင့် ထူးခြားဆောင်ရွက်ချက်များ ထည့်ပါ။
+- AGM Ma April၊ Regional Manager နှင့် Supervisor များ၏ ဆွေးနွေး/ဆုံးဖြတ်ချက်များ၊ National level ဆုံးဖြတ်ရန်လိုအပ်ချက်နှင့် UMG reporting အချက်များကို ဖော်ပြပါ။
+- သီးသန့် မတောင်းဆိုဘဲ routine count စာရင်းအသေးစိတ်များကို မချဲ့ကားပါနှင့်။
+- [Verified], [Deduced], [Unverified] နှင့် ** မသုံးပါနှင့်။ "• " bullet points ဖြင့် ရေးပါ။
+
+မှတ်တမ်းများ:
+{g_raw}
+"""
+            generated = (call_ai_with_3tier_fallback(g_prompt, use_google_search=False) or "").strip()
+            if generated and "ခဏအလုပ်များနေပါတယ်" not in generated:
+                g_rep = f"Group: {g} | Period: {period_label or 'Latest'}\n{_strip_verification_tags(generated)}"
+
+        if g_rep:
+            block = f"=== {g} ===\n{g_rep}"
+            if used_chars + len(block) + 2 > max_bundle_chars:
+                break
+            sections.append(block)
+            used_chars += len(block) + 2
+
+    return "\n\n".join(sections)
+
+
+def build_management_analysis_report(
+    per_group_reports_text: str,
+    user_query: str = "",
+    period_label: str = "",
+) -> str:
+    """Group တစ်ခုချင်းစီ၏ report များကို အခြေခံ၍ National Operation Manager ရှုထောင့်မှ ခြုံငုံသုံးသပ်ချက် ထုတ်ပေးသည်။"""
+    cleaned_bundle = (per_group_reports_text or "").strip()
+    if not cleaned_bundle:
         return ""
 
     prof = _get_group_report_profile(None)
     ctx_note = (prof.get("situation_summary") or "").strip()
     prompt = f"""
-သင်သည် Beexprss ၏ National Operation Manager အတွက် Management (AGM Ma April နှင့် UMG Management) ထံ ပြန်လည်တင်ပြရန် ပြည့်စုံသော ခြုံငုံသုံးသပ်ချက် (Comprehensive Executive & Operations Analysis Report) ပြင်ဆင်ပေးနေသော လက်ထောက်ဖြစ်သည်။
+သင်သည် Beexprss ၏ National Operation Manager အတွက် Management (AGM Ma April နှင့် UMG Management) ထံ ပြန်လည်တင်ပြရန် ခြုံငုံသုံးသပ်ချက် (National Ops Management Analysis Report) ပြင်ဆင်ပေးနေသော လက်ထောက်ဖြစ်သည်။
 Period / Context: {period_label or "Latest"}
 Background Context: {ctx_note or "Beexprss National Operations across Branches, Agents, Fleet, and Third Party (TP/TPT) partners."}
-User Request: "{user_query or 'Comprehensive management analysis report'}"
+User Request: "{user_query or 'Management analysis report from per-group reports'}"
 
-အောက်ပါ Raw Group Logs များကို တိုက်ရိုက် ဖတ်ရှုလေ့လာပြီး Channel အစုံ (Branch/ရုံး/ရုံးခွဲ၊ Agent/အေးဂျင့် [network နှင့် operational highlights အပါအဝင်]၊ TP/Third party/TPT [summary အချက်များ အပါအဝင်]၊ Fleet/Region) နှင့် Leadership (AGM Ma April၊ Regional Manager၊ Supervisor) ဆွေးနွေးဆုံးဖြတ်ချက်များကို ပေါင်းစပ်၍ စာရှည်လျှင်လည်း ပြည့်ပြည့်စုံစုံ ခြုံငုံသုံးသပ်ချက် ရေးသားပါ။
+အောက်ပါ Group တစ်ခုချင်းစီ၏ Report စုစည်းချက်များကို အခြေခံ၍ National Operation Manager တစ်ယောက်အနေဖြင့် ပြည့်ပြည့်စုံစုံ၊ ရှင်းရှင်းလင်းလင်း ခြုံငုံသုံးသပ်ချက် ရေးသားပါ။
 
 စည်းမျဉ်းများ:
 1. မြန်မာမိန်းကလေးတစ်ယောက်လို သဘာဝကျကျ ယဉ်ကျေးဖော်ရွေစွာ စတင်/အဆုံးသတ်ပါ ('မောင်' ဟု မသုံးပါနှင့်)။
-2. အောက်ပါ ကဏ္ဍခေါင်းစဉ်များဖြင့် ပြည့်စုံရှင်းလင်းစွာ ခွဲခြားရေးပါ-
-   - Comprehensive National Ops Overview & Cross-Channel Analysis (Branch/ရုံး/ရုံးခွဲ၊ Agent/အေးဂျင့်၊ TP/Third party/TPT နှင့် ဌာန/ဒေသအလိုက် အခြေအနေများကို ခြုံငုံသုံးသပ်ခြင်းနှင့် အရင်းခံ အကြောင်းရင်းများ)
-   - Leadership Decisions, Interventions & Key Escalations (AGM Ma April၊ Regional Manager၊ Supervisor များ၏ ဆွေးနွေး/ဆုံးဖြတ်ချက်များနှင့် ချက်ချင်းဂရုပြုရမည့် ပြဿနာ/Risk များ)
-   - Decisions / Approvals Needed from Management (AGM Ma April / UMG Management ထံ ဆုံးဖြတ်ရန် သို့မဟုတ် ခွင့်ပြုချက်တောင်းခံရန် လိုအပ်ချက်များ)
-   - Action Plan & Follow-up Priorities (National / Regional / Channel အလိုက် ဆက်လက်ဆောင်ရွက်မည့် အစီအမံများ)
-3. Raw logs ထဲတွင် မပါသော အချက်အလက်များကို လုပ်ကြံမရေးပါနှင့်။ သီးသန့် မေးမြန်းတောင်းဆိုခြင်း မရှိပါက routine count/data စာရင်းအသေးစိတ်များကို မလိုအပ်ဘဲ မချဲ့ကားပါနှင့်။
+2. Group report များထဲမှ အချက်အလက်များကို ပေါင်းစပ်၍ အောက်ပါ ကဏ္ဍများဖြင့် ခြုံငုံသုံးသပ်ပါ-
+   - Overall National Ops & Channel Synthesis (Branch/ရုံး/ရုံးခွဲ၊ Agent/အေးဂျင့် [network နှင့် operational highlights အပါအဝင်]၊ TP/Third party/TPT [summary အချက်များ အပါအဝင်]၊ Fleet/Region တို့၏ ခြုံငုံအခြေအနေနှင့် အချိတ်အဆက် သုံးသပ်ချက်)
+   - Leadership Decisions, Interventions & Key Escalations (AGM Ma April၊ Regional Manager၊ Supervisor များ၏ ဆွေးနွေး/ဆုံးဖြတ်ချက်များနှင့် အရေးကြီး ပြဿနာ/Risk များ)
+   - Decisions / Approvals Needed for AGM Ma April & UMG Management (အထက် management မှ ဆုံးဖြတ်ရန်/ခွင့်ပြုရန် လိုအပ်သည့် အချက်များ)
+   - Action Priorities & Follow-up (ဆက်လက် ဆောင်ရွက်မည့် ဦးစားပေး အစီအမံများ)
+3. Group report များထဲတွင် မပါသော အချက်အလက်များကို လုပ်ကြံမရေးပါနှင့်။ သီးသန့် မတောင်းဆိုပါက routine count စာရင်းအသေးစိတ်များကို မချဲ့ကားပါနှင့်။
 4. [Verified], [Deduced], [Unverified] tag များနှင့် ** (bold asterisks) များ လုံးဝ မသုံးပါနှင့်။
 
-Raw Group Logs:
-{cleaned_raw[:26000]}
+Per-Group Reports Bundle:
+{cleaned_bundle[:24000]}
 """
     analysis_out = call_ai_with_3tier_fallback(prompt, use_google_search=False)
     if not analysis_out or "ခဏအလုပ်များနေပါတယ်" in analysis_out:
         return ""
     return _strip_verification_tags(analysis_out)
-
 
 def _detect_report_focus(user_query: str) -> str:
     q = (user_query or "").lower()
@@ -585,9 +658,15 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
         focus_mode == "management_brief"
         or any(k in q_low for k in ["management", "umg", "agm", "analysis", "သုံးသပ်", "တင်ပြ"])
     )
-    if want_mgmt_report and raw_text and "ခဏအလုပ်များနေပါတယ်" not in report_text:
+    if want_mgmt_report and report_text and "ခဏအလုပ်များနေပါတယ်" not in report_text:
+        per_group_bundle = _collect_per_group_reports_bundle(
+            logs=logs,
+            start_iso=start_iso,
+            end_iso=end_iso,
+            period_label=date_label or "Unread",
+        )
         mgmt_report = build_management_analysis_report(
-            raw_logs_text=raw_text,
+            per_group_reports_text=per_group_bundle or report_text,
             user_query=user_query,
             period_label=date_label or "Unread",
         )
