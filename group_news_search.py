@@ -514,7 +514,7 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
 - ကဏ္ဍခေါင်းစဉ်ကြီးများ (ဥပမာ ပုံမှန်မဟုတ်သော ပြဿနာများ၊ ဆုံးဖြတ်ချက် အသစ်များ၊ လုပ်ငန်းတာဝန်များ စသည်) လုံးဝ မထည့်ပါနှင့်။
 - [Verified]၊ [Deduced]၊ [Unverified] စသည့် tag များ လုံးဝ မထည့်ပါနှင့်။
 - ရိုးရိုးနှုတ်ဆက်စကားများနှင့် မလိုအပ်သော စကားပိုများကို ဖယ်ထုတ်ပြီး "• " bullet points များဖြင့် ရေးပါ။
-- All groups summary ဖြစ်လျှင် Telegram group နာမည်အလိုက် မခွဲဘဲ Branch ၊ Agent ၊ Third party စသည့် Channel အလိုက် ခွဲခြားပြီး "• " bullet points များဖြင့် ရေးပါ (မသက်ဆိုင်သော group/အချက်ကို အတင်းထည့်မရေးပါနှင့်)။- English စာသား/အချက်အလက်များကို မူရင်း English အတိုင်း ထားပါ။
+- All groups summary ကို daily/weekly/monthly တောင်းတာဖြစ်လျှင် Telegram group နာမည်အလိုက် မခွဲဘဲ Branch / ရုံး / ရုံးခွဲ၊ Agent / အေးဂျင့်၊ TP / Third party / TPT စသည့် Channel အလိုက် ခွဲခြားပြီး "• " bullet points များဖြင့် ရေးပါ (မသက်ဆိုင်သော group/အချက်ကို အတင်းထည့်မရေးပါနှင့်)။- English စာသား/အချက်အလက်များကို မူရင်း English အတိုင်း ထားပါ။
 - ** (bold asterisks) လုံးဝ မသုံးပါနှင့်။
 
 ဒေတာများ:
