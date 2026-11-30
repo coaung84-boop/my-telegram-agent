@@ -558,10 +558,11 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
     if start_iso and end_iso:
         logs = _filter_logs_by_mmt_range(logs, start_iso, end_iso)
 
+    focus_mode = _detect_report_focus(user_query)
     matched_group = exact_group_name
     if exact_group_name:
         logs = [l for l in logs if l.get("group_name") == exact_group_name]
-    elif logs:
+    elif logs and focus_mode != "management_brief":
         all_groups = list({l.get("group_name") for l in logs if l.get("group_name")})
         matched_group = resolve_group_name_from_text(user_query, all_groups)
         if matched_group:
@@ -571,7 +572,6 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
         scope = f" [{matched_group}]" if matched_group else ""
         return f"{date_label or 'လတ်တလော'}{scope} အတွက် မှတ်တမ်း မရှိသေးပါဘူးရှင်"
 
-    focus_mode = _detect_report_focus(user_query)
     priority_terms = ("agent", "network", "အေးဂျင့်", "third party", "tpt", "tp", "fleet", "region", "branch", "ရုံး", "agm")
     prioritized_logs = [
         l for l in logs
@@ -1013,6 +1013,10 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
+
+
+
 
 
 
