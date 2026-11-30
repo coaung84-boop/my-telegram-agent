@@ -184,11 +184,20 @@ def resolve_group_name_from_text(query_text: str, available_groups: list) -> str
         if g_low in q_clean or (g_compact and g_compact in q_compact):
             return g
 
+    stop_tokens = {
+        "report", "reports", "summary", "summaries", "group", "groups", "all",
+        "today", "yesterday", "week", "last", "this", "month", "daily", "weekly", "monthly",
+        "umg", "agm", "management", "analysis", "brief", "operation", "operations", "ops",
+        "အနှစ်ချုပ်", "ခြုံငုံ", "သုံးသပ်", "သုံးသပ်ချက်", "တင်ပြ", "ဒီနေ့", "ယနေ့", "မနေ့", "ဒီအပတ်", "ဒီလ",
+    }
     best_group = None
     best_score = 0
-    q_tokens = [t for t in q_clean.split() if len(t) >= 2]
+    q_tokens = [t for t in q_clean.split() if len(t) >= 2 and t not in stop_tokens]
     for g in available_groups:
-        g_tokens = [t for t in re.sub(r"[^\w\u1000-\u109F]+", " ", g.lower()).split() if len(t) >= 2]
+        g_tokens = [
+            t for t in re.sub(r"[^\w\u1000-\u109F]+", " ", g.lower()).split()
+            if len(t) >= 2 and t not in stop_tokens
+        ]
         score = sum(1 for qt in q_tokens if any(qt in gt or gt in qt for gt in g_tokens))
         if score > best_score:
             best_score = score
@@ -1004,6 +1013,10 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
+
+
+
 
 
 
