@@ -113,6 +113,15 @@ Draft Reply:
     return base_text
 
 
+def cleanup_old_daily_reports(days_keep: int = 90):
+    """daily_reports မှ သတ်မှတ်ရက် (default 90 days / 3 months) ကျော်သော မှတ်တမ်းဟောင်းများကို ဖျက်သည်။"""
+    try:
+        cutoff_dt = _now_mmt() - timedelta(days=days_keep)
+        supabase.table("daily_reports").delete().lt("created_at", cutoff_dt.isoformat()).execute()
+    except Exception as e:
+        print(f"Error cleaning up old daily_reports: {e}")
+
+
 def cleanup_old_group_messages():
     """raw_logs မှ ရက် ၃၀ ကျော်သော record များကို ဖျက်၍ storage ထိန်းညှိသည်။"""
     try:
@@ -120,6 +129,7 @@ def cleanup_old_group_messages():
         supabase.table("raw_logs").delete().lt("created_at", cutoff_dt.isoformat()).execute()
     except Exception as e:
         print(f"Error cleaning up old raw_logs: {e}")
+    cleanup_old_daily_reports(90)
 
 
 def save_group_message(chat_id: int, chat_title: str, sender_name: str, message_text: str):
@@ -786,6 +796,10 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
+
+
+
 
 
 
