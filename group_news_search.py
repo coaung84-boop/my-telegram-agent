@@ -376,13 +376,11 @@ User Request: "{user_query or 'Management analysis report from per-group reports
 
 စည်းမျဉ်းများ:
 1. မြန်မာမိန်းကလေးတစ်ယောက်လို သဘာဝကျကျ ယဉ်ကျေးဖော်ရွေစွာ စတင်/အဆုံးသတ်ပါ ('မောင်' ဟု မသုံးပါနှင့်)။
-2. Group report များထဲမှ အချက်အလက်များကို ပေါင်းစပ်၍ အောက်ပါ ကဏ္ဍများဖြင့် ခြုံငုံသုံးသပ်ပါ-
-   - Overall National Ops & Channel Synthesis (Branch/ရုံး/ရုံးခွဲ၊ Agent/အေးဂျင့် [network နှင့် operational highlights အပါအဝင်]၊ TP/Third party/TPT [summary အချက်များ အပါအဝင်]၊ Fleet/Region တို့၏ ခြုံငုံအခြေအနေနှင့် အချိတ်အဆက် သုံးသပ်ချက်)
-   - Leadership Decisions, Interventions & Key Escalations (AGM Ma April၊ Regional Manager၊ Supervisor များ၏ ဆွေးနွေး/ဆုံးဖြတ်ချက်များနှင့် အရေးကြီး ပြဿနာ/Risk များ)
-   - Decisions / Approvals Needed for AGM Ma April & UMG Management (အထက် management မှ ဆုံးဖြတ်ရန်/ခွင့်ပြုရန် လိုအပ်သည့် အချက်များ)
-   - Action Priorities & Follow-up (ဆက်လက် ဆောင်ရွက်မည့် ဦးစားပေး အစီအမံများ)
+2. Group report များထဲမှ အချက်အလက်များကို ပေါင်းစပ်၍ အောက်ပါ ခေါင်းစဉ်များဖြင့် လိုရင်းတိုရှင်း သုံးသပ်ဖော်ပြပါ-
+   - National Escalations & Decisions Needed (နယ်ရုံး/အေးဂျင့်/TP/Manpower/Delay/Complain ဆိုင်ရာ အရေးကြီး escalation များနှင့် ဆုံးဖြတ်/ကြပ်မတ်ရန် လိုအပ်ချက်များ)
+   - AGM Ma April & UMG Management Highlights (အထက် management သိရှိ/ညွှန်ကြားရန် သင့်တော်သည့် trend သုံးသပ်ချက်များ၊ ထပ်တလဲလဲ ဖြစ်ပွားနေသော ပြဿနာများ [recurring issues] နှင့် ဦးစားပေး action priorities များ)
 3. Group report များထဲတွင် မပါသော အချက်အလက်များကို လုပ်ကြံမရေးပါနှင့်။ သီးသန့် မတောင်းဆိုပါက routine count စာရင်းအသေးစိတ်များကို မချဲ့ကားပါနှင့်။
-4. [Verified], [Deduced], [Unverified] tag များနှင့် ** (bold asterisks) များ လုံးဝ မသုံးပါနှင့်။
+4. [Verified], [Deduced], [Unverified] tag များနှင့် ** (bold asterisks) များ လုံးဝ မသုံးပါနှင့်။ "• " bullet points များဖြင့် ရေးပါ။
 
 Per-Group Reports Bundle:
 {cleaned_bundle[:24000]}
@@ -391,6 +389,7 @@ Per-Group Reports Bundle:
     if not analysis_out or "ခဏအလုပ်များနေပါတယ်" in analysis_out:
         return ""
     return _strip_verification_tags(analysis_out)
+
 
 def _detect_report_focus(user_query: str) -> str:
     q = (user_query or "").lower()
@@ -674,6 +673,8 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
             return f"{base_output}\n\n--- Management Submission Report ---\n\n{mgmt_report}"
 
     return base_output
+
+
 def generate_all_groups_summary(period: str = "today") -> str:
     """Today / Yesterday အလိုက် Group မှတ်တမ်းများကို စုစည်း၍ bullet point summary ထုတ်ပေးသည်။"""
     return get_group_report(f"{period} summary", exact_group_name=None, day_mode=period)
@@ -1008,52 +1009,4 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+            
