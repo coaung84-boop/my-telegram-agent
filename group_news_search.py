@@ -440,7 +440,9 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
     if not start_iso and not end_iso and not exact_group_name:
         query = query.eq("is_read", False)
 
-    logs = list(reversed(query.limit(800).execute().data or []))
+    fetch_cap = 2000 if resolved_period in {"this_week", "last_week", "this_month"} else 800
+    fetch_cap = 2000 if resolved_period in {"this_week", "last_week", "this_month"} else 800
+    logs = list(reversed(query.limit(fetch_cap).execute().data or []))
     if start_iso and end_iso:
         logs = _filter_logs_by_mmt_range(logs, start_iso, end_iso)
 
@@ -465,7 +467,9 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
     ]
     other_logs = [l for l in logs if l not in prioritized_logs]
     ordered_logs = prioritized_logs + other_logs
-    raw_text = _sample_logs_fairly_by_group(ordered_logs, max_total_chars=15000, per_group_cap=50)
+    char_budget = 22000 if resolved_period in {"this_week", "last_week", "this_month"} else 15000
+    per_g_cap = 80 if resolved_period in {"this_week", "last_week", "this_month"} else 50
+    raw_text = _sample_logs_fairly_by_group(ordered_logs, max_total_chars=char_budget, per_group_cap=per_g_cap)
     header_info = f"Group: {matched_group or 'All Groups'} | Period: {date_label or 'Unread'} | Focus: {focus_mode}"
 
     focus_instruction_map = {
@@ -552,7 +556,7 @@ def handle_group_query(user_message: str, route: dict) -> str:
     mode = route.get("group_mode") or "query"
 
     if mode == "summary" or any(w in user_message.lower() for w in ["summary", "အနှစ်ချုပ်", "ခြုံငုံ", "report"]):
-        day_m = period if period in ["today", "yesterday"] else None
+        day_m = period if period in ["today", "yesterday", "this_week", "last_week", "this_month"] else None
         return get_group_report(user_message, exact_group_name=group_name, day_mode=day_m)
 
     rows = fetch_group_messages(group_name=group_name, query_text=user_message, limit=150, period=period)
