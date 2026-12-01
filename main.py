@@ -150,10 +150,37 @@ def _start_port_server():
 
 def _build_groups_keyboard(groups: list[str]) -> InlineKeyboardMarkup:
     rows = [
-        [InlineKeyboardButton(f"📁 {g}", callback_data=f"grpsel:{i}")]
-        for i, g in enumerate(groups)
+        [InlineKeyboardButton("🌐 All Groups", callback_data="grpsel:all")]
     ]
+    for i, g in enumerate(groups):
+        rows.append([InlineKeyboardButton(f"📁 {g}", callback_data=f"grpsel:{i}")])
     return InlineKeyboardMarkup(rows)
+
+
+def _build_period_keyboard(prefix: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("📅 Today", callback_data=f"{prefix}:today"),
+            InlineKeyboardButton("📆 Yesterday", callback_data=f"{prefix}:yesterday"),
+        ],
+        [
+            InlineKeyboardButton("🗓 This Week", callback_data=f"{prefix}:this_week"),
+            InlineKeyboardButton("🗓 Last Week", callback_data=f"{prefix}:last_week"),
+        ],
+        [
+            InlineKeyboardButton("🗃 This Month", callback_data=f"{prefix}:this_month"),
+        ],
+    ])
+
+
+def _build_report_mode_keyboard(mode_prefix: str, back_cb: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("📊 Summary", callback_data=f"{mode_prefix}:summary"),
+            InlineKeyboardButton("👔 Management / UMG", callback_data=f"{mode_prefix}:mgmt"),
+        ],
+        [InlineKeyboardButton("⬅️ Back", callback_data=back_cb)],
+    ])
 
 
 def _build_skills_menu_keyboard() -> InlineKeyboardMarkup:
@@ -767,6 +794,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
