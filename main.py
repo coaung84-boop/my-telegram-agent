@@ -6,7 +6,6 @@ from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from telegram import (
     Update,
-    BotCommand,
     BotCommandScopeAllPrivateChats,
     BotCommandScopeAllGroupChats,
     BotCommandScopeAllChatAdministrators,
@@ -671,25 +670,12 @@ Latest User Message: "{user_text}"
 
 async def post_init(application):
     try:
-        await application.bot.set_my_commands([], scope=BotCommandScopeDefault())
-        await application.bot.set_my_commands([], scope=BotCommandScopeAllGroupChats())
-        await application.bot.set_my_commands([], scope=BotCommandScopeAllChatAdministrators())
-        await application.bot.set_my_commands(
-            [
-                BotCommand("start", "စတင်ရန်"),
-                BotCommand("menu", "Menu စာရင်းကြည့်ရန်"),
-                BotCommand("tasks", "လက်ရှိ Task စာရင်း"),
-                BotCommand("groups", "Group ရွေးပြီး Report ထုတ်ရန်"),
-                BotCommand("groupsummary", "Group Summary (Today/Yesterday)"),
-                BotCommand("news", "သတင်းအနှစ်ချုပ်"),
-                BotCommand("skills", "Core Rules (ကြည့်/ပြင်/ထည့်)"),
-                BotCommand("patch", "GitHub ဖိုင် patch လုပ်ရန်"),
-                BotCommand("getfile", "GitHub ဖိုင်ဆွဲချရန်"),
-            ],
-            scope=BotCommandScopeAllPrivateChats(),
-        )
+        await application.bot.delete_my_commands(scope=BotCommandScopeDefault())
+        await application.bot.delete_my_commands(scope=BotCommandScopeAllPrivateChats())
+        await application.bot.delete_my_commands(scope=BotCommandScopeAllGroupChats())
+        await application.bot.delete_my_commands(scope=BotCommandScopeAllChatAdministrators())
     except Exception as e:
-        print(f"set_my_commands error: {e}")
+        print(f"delete_my_commands error: {e}")
 
     try:
         await notify_render_deploy_if_pending(application)
@@ -781,6 +767,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
