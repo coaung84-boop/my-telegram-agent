@@ -351,9 +351,6 @@ async def groups_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
         return
     groups = get_available_group_names()
-    if not groups:
-        await update.message.reply_text("လက်ရှိ မှတ်တမ်းရှိတဲ့ Group စာရင်း မတွေ့သေးပါဘူးရှင်။")
-        return
     await update.message.reply_text(
         "📌 ကြည့်လိုသည့် Group ကို ရွေးပါရှင်:",
         reply_markup=_build_groups_keyboard(groups),
@@ -363,13 +360,42 @@ async def groups_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def groupsummary_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
         return
-    kb = InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton("📅 Today", callback_data="gsummary:today"),
-            InlineKeyboardButton("📆 Yesterday", callback_data="gsummary:yesterday"),
-        ]
-    ])
-    await update.message.reply_text("📊 Group Summary ကြည့်လိုသည့် ရက်ကို ရွေးပါရှင်:", reply_markup=kb)
+    await update.message.reply_text(
+        "📊 Group Summary ကြည့်လိုသည့် Period ကို ရွေးပါရှင်:",
+        reply_markup=_build_period_keyboard("gsper"),
+    )
+
+
+def _run_group_report_selection(group_key: str, period: str, report_mode: str) -> str:
+    groups = get_available_group_names()
+    if group_key == "all":
+        group_label = "All Groups"
+        exact_name = None
+    else:
+        try:
+            idx = int(group_key)
+        except ValueError:
+            return "Group ရွေးချယ်မှု မမှန်ကန်ပါရှင်။"
+        if not (0 <= idx < len(groups)):
+            return "Group စာရင်းကို မတွေ့ပါရှင်။ ပြန်ရွေးကြည့်ပါရှင်။"
+        group_label = groups[idx]
+        exact_name = groups[idx]
+
+    period_q = {
+        "today": "today",
+        "yesterday": "yesterday",
+        "this_week": "this week",
+        "last_week": "last week",
+        "this_month": "this month",
+    }.get(period, "today")
+
+    if report_mode == "mgmt":
+        q_text = f"{group_label} {period_q} management report for AGM and UMG"
+        return get_group_report(exact_group_name=exact_name, day_mode=period_q, user_query=q_text)
+
+    if group_key == "all":
+        return generate_all_groups_summary(period_q)
+    return get_group_report(exact_group_name=exact_name, day_mode=period_q, user_query=f"{group_label} {period_q} summary")
 
 
 async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -383,58 +409,82 @@ async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEF
     await query.answer()
 
     if data.startswith("grpsel:"):
-        try:
-            idx = int(data.split(":", 1)[1])
-        except ValueError:
-            return
+        grp_key = data.split(":", 1)[1].strip()
         groups = get_available_group_names()
-        if 0 <= idx < len(groups):
-            kb = InlineKeyboardMarkup([
-                [
-                    InlineKeyboardButton("📅 Today", callback_data=f"grpday:{idx}:today"),
-                    InlineKeyboardButton("📆 Yesterday", callback_data=f"grpday:{idx}:yesterday"),
-                ],
-                [InlineKeyboardButton("⬅️ Back to Groups", callback_data="grpback")],
-            ])
-            await query.message.edit_text(
-                f"📁 Group: {groups[idx]}\nကြည့်လိုသည့် ရက်ကို ရွေးပါရှင်:",
-                reply_markup=kb,
-            )
+        if grp_key == "all":
+            title_txt = "🌐 Group: All Groups"
+        else:
+            try:
+                idx = int(grp_key)
+            except ValueError:
+                return
+            if not (0 <= idx < len(groups)):
+                return
+            title_txt = f"📁 Group: {groups[idx]}"
+
+        kb_rows = _build_period_keyboard(f"grpper:{grp_key}").inline_keyboard + [
+            [InlineKeyboardButton("⬅️ Back to Groups", callback_data="grpback")]
+        ]
+        await query.message.edit_text(
+            f"{title_txt}\nကြည့်လိုသည့် Period ကို ရွေးပါရှင်:",
+            reply_markup=InlineKeyboardMarkup(kb_rows),
+        )
         return
 
     if data == "grpback":
         groups = get_available_group_names()
-        if not groups:
-            await query.message.edit_text("လက်ရှိ မှတ်တမ်းရှိတဲ့ Group စာရင်း မတွေ့သေးပါဘူးရှင်။")
-            return
         await query.message.edit_text(
             "📌 ကြည့်လိုသည့် Group ကို ရွေးပါရှင်:",
             reply_markup=_build_groups_keyboard(groups),
         )
         return
 
-    if data.startswith("grpday:"):
+    if data.startswith("grpper:"):
         parts = data.split(":", 2)
         if len(parts) != 3:
             return
-        _, idx_s, period = parts
-        try:
-            idx = int(idx_s)
-        except ValueError:
-            return
-        groups = get_available_group_names()
-        if 0 <= idx < len(groups):
-            await context.bot.send_chat_action(chat_id=query.message.chat.id, action="typing")
-            rep = get_group_report(exact_group_name=groups[idx], day_mode=period)
-            await query.message.reply_text(rep)
+        _, grp_key, period = parts
+        kb = _build_report_mode_keyboard(f"grpmode:{grp_key}:{period}", f"grpsel:{grp_key}")
+        await query.message.edit_text(
+            f"🗓 Period: {period.replace('_', ' ').title()}\nReport အမျိုးအစားကို ရွေးပါရှင်:",
+            reply_markup=kb,
+        )
         return
 
-    if data.startswith("gsummary:"):
-        period = data.split(":", 1)[1].strip().lower()
+    if data.startswith("grpmode:"):
+        parts = data.split(":", 3)
+        if len(parts) != 4:
+            return
+        _, grp_key, period, report_mode = parts
         await context.bot.send_chat_action(chat_id=query.message.chat.id, action="typing")
-        summary_text = generate_all_groups_summary(period)
-        await query.message.reply_text(summary_text)
+        rep = await asyncio.to_thread(_run_group_report_selection, grp_key, period, report_mode)
+        await query.message.reply_text(rep)
+        return
 
+    if data.startswith("gsper:"):
+        period = data.split(":", 1)[1].strip().lower()
+        kb = _build_report_mode_keyboard(f"gsmode:{period}", "gsback")
+        await query.message.edit_text(
+            f"🗓 Period: {period.replace('_', ' ').title()}\nReport အမျိုးအစားကို ရွေးပါရှင်:",
+            reply_markup=kb,
+        )
+        return
+
+    if data == "gsback":
+        await query.message.edit_text(
+            "📊 Group Summary ကြည့်လိုသည့် Period ကို ရွေးပါရှင်:",
+            reply_markup=_build_period_keyboard("gsper"),
+        )
+        return
+
+    if data.startswith("gsmode:"):
+        parts = data.split(":", 2)
+        if len(parts) != 3:
+            return
+        _, period, report_mode = parts
+        await context.bot.send_chat_action(chat_id=query.message.chat.id, action="typing")
+        summary_text = await asyncio.to_thread(_run_group_report_selection, "all", period, report_mode)
+        await query.message.reply_text(summary_text)
 
 async def menu_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
@@ -794,6 +844,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
