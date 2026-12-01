@@ -11,6 +11,7 @@ from database import supabase
 
 # Inline callback state caches
 _TASK_LIST_VIEW_STATE: dict[str, dict] = {}
+_TASK_PAGE_SIZE = 5
 _PENDING_TASK_EDITS: dict[int, dict] = {}
 
 
@@ -422,7 +423,7 @@ Rules:
     return {"intent": "GENERAL"}
 
 
-def _build_task_list_payload(show_done: bool = False) -> tuple[str, InlineKeyboardMarkup]:
+def _build_task_list_payload(show_done: bool = False, page: int = 0) -> tuple[str, InlineKeyboardMarkup]:
     """Pending စာရင်းကို ဦးစားပေးပြပြီး ခလုတ်နှိပ်မှ Done စာရင်းကို ကြည့်နိုင်အောင် တည်ဆောက်သည်။"""
     pending_rows = list_tasks(status="pending") or []
     done_rows = list_tasks(status="done") or []
@@ -731,6 +732,10 @@ async def consume_pending_task_input(update: Update, context: ContextTypes.DEFAU
     list_txt, markup = _build_task_list_payload(show_done=cur_show_done)
     await msg.reply_text(list_txt, reply_markup=markup)
     return True
+
+
+
+
 
 
 
