@@ -163,10 +163,9 @@ async def _send_long_message(target_msg, text: str, edit_first: bool = False):
 
 def _build_groups_keyboard(groups: list[str]) -> InlineKeyboardMarkup:
     rows = [
-        [InlineKeyboardButton("🌐 All Groups", callback_data="grpsel:all")]
+        [InlineKeyboardButton(f"📁 {g}", callback_data=f"grpsel:{i}")]
+        for i, g in enumerate(groups)
     ]
-    for i, g in enumerate(groups):
-        rows.append([InlineKeyboardButton(f"📁 {g}", callback_data=f"grpsel:{i}")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -364,6 +363,9 @@ async def groups_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
         return
     groups = get_available_group_names()
+    if not groups:
+        await update.message.reply_text("လက်ရှိ မှတ်တမ်းရှိတဲ့ Group စာရင်း မတွေ့သေးပါဘူးရှင်။")
+        return
     await update.message.reply_text(
         "📌 ကြည့်လိုသည့် Group ကို ရွေးပါရှင်:",
         reply_markup=_build_groups_keyboard(groups),
@@ -895,6 +897,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
