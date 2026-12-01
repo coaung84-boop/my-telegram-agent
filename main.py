@@ -851,7 +851,7 @@ def _build_application():
     app.add_handler(CallbackQueryHandler(handle_task_callback, pattern=r"^(tskview|tskact|tskquick):"))
     app.add_handler(CallbackQueryHandler(
         handle_groupsummary_callback,
-        pattern=r"^(gsper:|gsmode:|gsback|grpsel:|grpper:|grpmode:|grpback)",
+        pattern=r"^(gsper:|gsmode:|gsback|grpsel:|grpallper|grpper:|grpmode:|grpback)",
     ))
 
     app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, handle_voice_message))
@@ -895,6 +895,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
