@@ -871,7 +871,7 @@ def _build_application():
     app.add_handler(CallbackQueryHandler(handle_getfile_callback, pattern=r"^getfile:"))
     app.add_handler(CallbackQueryHandler(handle_patch_callback, pattern=r"^patch(ok|no):"))
     app.add_handler(CallbackQueryHandler(handle_rule_callback, pattern=r"^rule:"))
-    app.add_handler(CallbackQueryHandler(handle_task_callback, pattern=r"^(tskview|tskact|tskquick):"))
+    app.add_handler(CallbackQueryHandler(handle_task_callback, pattern=r"^(tskview|tskact|tskquick|tskpage:|tsknoop)"))
     app.add_handler(CallbackQueryHandler(
         handle_groupsummary_callback,
         pattern=r"^(gsper:|gsmode:|gsback|grpsel:|grpallper|grpper:|grpmode:|grpback)",
@@ -918,6 +918,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
