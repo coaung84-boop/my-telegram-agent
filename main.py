@@ -148,6 +148,19 @@ def _start_port_server():
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
+async def _send_long_message(target_msg, text: str, edit_first: bool = False):
+    clean = (text or "").strip() or "မှတ်တမ်း မတွေ့ပါရှင်။"
+    chunks = [clean[i:i + 3900] for i in range(0, len(clean), 3900)]
+    for idx, chunk in enumerate(chunks):
+        if idx == 0 and edit_first:
+            try:
+                await target_msg.edit_text(chunk)
+                continue
+            except Exception:
+                pass
+        await target_msg.reply_text(chunk)
+
+
 def _build_groups_keyboard(groups: list[str]) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton("🌐 All Groups", callback_data="grpsel:all")]
@@ -853,6 +866,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
