@@ -264,8 +264,16 @@ def add_task(
     if note:
         payload["notes"] = note
         payload["reason"] = note
-    res = supabase.table("tasks").insert(payload).execute()
-    return res.data
+    try:
+        res = supabase.table("tasks").insert(payload).execute()
+        return res.data
+    except Exception:
+        safe_payload = {
+            k: v for k, v in payload.items()
+            if k in {"title", "status", "priority", "repeat_type", "category", "due_at", "notes", "created_at", "updated_at"}
+        }
+        res = supabase.table("tasks").insert(safe_payload).execute()
+        return res.data
 
 
 def list_tasks(status: str = "pending"):
@@ -539,7 +547,7 @@ def handle_task_intent(user_text: str, route: dict) -> str:
     due_line = f"\n⏰ `{due_short}`" if due_short else ""
     rep_line = f"\n🔁 {rep_lbl}" if rep_lbl else ""
     return f"“{title}” မှတ်ထားလိုက်ပါပြီရှင်\n[{cat_badge}]{due_line}{rep_line}"
-    
+
 
 async def send_smart_task_list(update: Update, context: ContextTypes.DEFAULT_TYPE, show_done: bool = False):
     """Task စာရင်းကို inline buttons နှင့်အတူ ပို့ပေးသည်။"""
@@ -723,3 +731,7 @@ async def consume_pending_task_input(update: Update, context: ContextTypes.DEFAU
     list_txt, markup = _build_task_list_payload(show_done=cur_show_done)
     await msg.reply_text(list_txt, reply_markup=markup)
     return True
+
+
+
+
