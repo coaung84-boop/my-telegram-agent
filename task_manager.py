@@ -109,10 +109,10 @@ def _unpack_task_meta(task_row: dict) -> tuple[str | None, str, str]:
 
     m = re.search(r"\[meta:cat=([a-z_]+),prio=([a-z_]+)\]", raw_reason)
     if m:
-            if not task_row.get("category"):
-                cat = m.group(1)
-            if not task_row.get("priority"):
-                prio = m.group(2)
+        if not task_row.get("category"):
+            cat = m.group(1)
+        if not task_row.get("priority"):
+            prio = m.group(2)
 
     return clean_reason, cat, prio
 
@@ -132,6 +132,7 @@ def format_repeat_label_mm(repeat_type: str | None) -> str:
     if rt == "school_days":
         return "ကျောင်းဖွင့်ရက်တိုင်း"
     return ""
+
 
 def _is_health_or_family_task(text: str, reason: str | None = None) -> bool:
     """ဆေးသောက်ရန် သို့မဟုတ် မိသားစု/ကလေးများနှင့် ပတ်သက်သော task ဟုတ်မဟုတ် စစ်သည်။"""
@@ -424,80 +425,67 @@ Rules:
 
 
 def _build_task_list_payload(show_done: bool = False, page: int = 0) -> tuple[str, InlineKeyboardMarkup]:
-    """Pending စာရင်းကို ဦးစားပေးပြပြီး ခလုတ်နှိပ်မှ Done စာရင်းကို ကြည့်နိုင်အောင် တည်ဆောက်သည်။"""
+    """Pending/Done စာရင်းကို page ခွဲပြပြီး အကုန် ကြည့်နိုင်/Edit လုပ်နိုင်အောင် တည်ဆောက်သည်။"""
     pending_rows = list_tasks(status="pending") or []
     done_rows = list_tasks(status="done") or []
+    active_rows = done_rows if show_done else pending_rows
+
+    total_pages = max(1, (len(active_rows) + _TASK_PAGE_SIZE - 1) // _TASK_PAGE_SIZE)
+    cur_page = max(0, min(page, total_pages - 1))
+    start_idx = cur_page * _TASK_PAGE_SIZE
+    page_rows = active_rows[start_idx:start_idx + _TASK_PAGE_SIZE]
+    pg_lbl = f" ({cur_page + 1}/{total_pages})"
 
     if not show_done:
-        lines = [f"📋 **Task စာရင်း** · Pending **{len(pending_rows)}** ခု", ""]
-        if not pending_rows:
-            lines.append("• လက်ရှိ လုပ်စရာ Pending task မရှိသေးပါဘူးရှင်။")
-        else:
-            for idx, t in enumerate(pending_rows[:10], start=1):
-                tid = t.get("id")
-                title = _clean_task_title(t.get("title") or "")
-                due_txt = _format_short_due(t.get("due_at"))
-                clean_reason, cat, prio = _unpack_task_meta(t)
-                cat_badge = _category_label_mm(cat)
-                prio_badge = _priority_badge_mm(prio)
-                time_str = f"⏰ `{due_txt}`" if due_txt else "⏰ အချိန်မသတ်မှတ်ရသေး"
-                prio_str = f" · {prio_badge}" if prio_badge else ""
-                lines.append(f"• **{idx}. {title}** (#{tid}){prio_str}")
-                lines.append(f"  {time_str} · {cat_badge}")
-                if clean_reason:
-                    lines.append(f"  📝 {clean_reason}")
-            if len(pending_rows) > 10:
-                lines.append(f"• … နောက်ထပ် **{len(pending_rows) - 10}** ခု ကျန်ပါသေးတယ်။")
-
-        lines.append("")
-        lines.append("💡 ပြီးစီးစာရင်း ကြည့်ရန် အောက်က **✅ ပြီးစီးပြီး** ကို နှိပ်ပါ။")
+        lines = [f"📋 **Task စာရင်း** · Pending **{len(pending_rows)}** ခု{pg_lbl}", ""]
+        if not page_rows:
+            lines.append("• Pending task မရှိသေးပါဘူးရှင်။")
+        for off, t in enumerate(page_rows, start=start_idx + 1):
+            due_txt = _format_short_due(t.get("due_at"))
+            clean_reason, cat, prio = _unpack_task_meta(t)
+            t_str = f"⏰ `{due_txt}`" if due_txt else "⏰ အချိန်မရှိ"
+            p_str = f" · {_priority_badge_mm(prio)}" if _priority_badge_mm(prio) else ""
+            lines.append(f"• **{off}. {_clean_task_title(t.get('title') or '')}** (#{t.get('id')}){p_str}")
+            lines.append(f"  {t_str} · {_category_label_mm(cat)}")
+            if clean_reason:
+                lines.append(f"  📝 {clean_reason}")
     else:
-        lines = [f"✅ **ပြီးစီးပြီး Task စာရင်း** ({len(done_rows)} ခု)", ""]
-        if not done_rows:
+        lines = [f"✅ **ပြီးစီးပြီး Task စာရင်း** ({len(done_rows)} ခု{pg_lbl})", ""]
+        if not page_rows:
             lines.append("• ပြီးစီးထားတဲ့ task မရှိသေးပါဘူးရှင်။")
-        else:
-            for t in done_rows[:12]:
-                title = _clean_task_title(t.get("title") or "")
-                _, cat, _ = _unpack_task_meta(t)
-                cat_badge = _category_label_mm(cat)
-                lines.append(f"• ✓ **{title}** · {cat_badge}")
-            if len(done_rows) > 15:
-                lines.append(f"• … နောက်ထပ် **{len(done_rows) - 15}** ခု ကျန်ပါသေးတယ်။")
+        for t in page_rows:
+            _, cat, _ = _unpack_task_meta(t)
+            lines.append(f"• ✓ **{_clean_task_title(t.get('title') or '')}** · {_category_label_mm(cat)}")
 
     view_id = uuid.uuid4().hex[:8]
-    _TASK_LIST_VIEW_STATE[view_id] = {"show_done": show_done}
-
-    rows: list[list[InlineKeyboardButton]] = [
-        [
-            InlineKeyboardButton(
-                f"{'▸ ' if not show_done else ''}⏳ Pending ({len(pending_rows)})",
-                callback_data=f"tskview:{view_id}:pending",
-            ),
-            InlineKeyboardButton(
-                f"{'▸ ' if show_done else ''}✅ ပြီးစီးပြီး ({len(done_rows)})",
-                callback_data=f"tskview:{view_id}:done",
-            ),
-        ]
-    ]
-
-    if not show_done and pending_rows:
-        for t in pending_rows[:5]:
+    _TASK_LIST_VIEW_STATE[view_id] = {"show_done": show_done, "page": cur_page}
+    rows: list[list[InlineKeyboardButton]] = [[
+        InlineKeyboardButton(f"{'▸ ' if not show_done else ''}⏳ Pending ({len(pending_rows)})", callback_data=f"tskview:{view_id}:pending:0"),
+        InlineKeyboardButton(f"{'▸ ' if show_done else ''}✅ ပြီးစီးပြီး ({len(done_rows)})", callback_data=f"tskview:{view_id}:done:0"),
+    ]]
+    if not show_done and page_rows:
+        for t in page_rows:
             tid = t.get("id")
-            short_lbl = _clean_task_title(t.get("title") or "")[:16]
+            lbl = _clean_task_title(t.get("title") or "")[:16]
             rows.append([
-                InlineKeyboardButton(f"✓ {short_lbl}", callback_data=f"tskact:done:{tid}:{view_id}"),
+                InlineKeyboardButton(f"✓ {lbl}", callback_data=f"tskact:done:{tid}:{view_id}"),
                 InlineKeyboardButton("✏️ Edit", callback_data=f"tskact:edit:{tid}:{view_id}"),
                 InlineKeyboardButton("⏰ ချိန်း", callback_data=f"tskact:sched:{tid}:{view_id}"),
                 InlineKeyboardButton("🔔 သတိပေး", callback_data=f"tskact:remind:{tid}:{view_id}"),
             ])
-
+    if total_pages > 1:
+        nav: list[InlineKeyboardButton] = []
+        if cur_page > 0:
+            nav.append(InlineKeyboardButton("◀️ ရှေ့", callback_data=f"tskpage:{view_id}:{cur_page - 1}"))
+        nav.append(InlineKeyboardButton(f"📄 {cur_page + 1}/{total_pages}", callback_data="tsknoop"))
+        if cur_page < total_pages - 1:
+            nav.append(InlineKeyboardButton("နောက် ▶️", callback_data=f"tskpage:{view_id}:{cur_page + 1}"))
+        rows.append(nav)
     rows.append([
         InlineKeyboardButton("➕ Task ထပ်ထည့်မယ်", callback_data=f"tskact:add:0:{view_id}"),
         InlineKeyboardButton("🔄 Refresh", callback_data=f"tskact:refresh:0:{view_id}"),
     ])
-
     return "\n".join(lines), InlineKeyboardMarkup(rows)
-
 
 def handle_task_intent(user_text: str, route: dict) -> str:
     """Non-list task intents (ADD / DONE / DELETE / UPDATE / REMIND) ကို လုပ်ဆောင်သည်။"""
@@ -557,7 +545,7 @@ async def send_smart_task_list(update: Update, context: ContextTypes.DEFAULT_TYP
 
 
 async def handle_task_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Pending/Done toggle နှင့် Task တစ်ခုချင်းစီ၏ Done / Edit / Reschedule / Remind action များကို ကိုင်တွယ်သည်။"""
+    """Pending/Done/Page toggle နှင့် Task တစ်ခုချင်းစီ၏ Done / Edit / Reschedule / Remind action များကို ကိုင်တွယ်သည်။"""
     query = update.callback_query
     if not query or not query.from_user:
         return
@@ -569,12 +557,26 @@ async def handle_task_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     data = query.data or ""
     parts = data.split(":")
 
-    # tskview:<view_id>:<pending|done>
-    if parts[0] == "tskview" and len(parts) == 3:
-        _, view_id, mode = parts
-        show_done = mode == "done"
-        _TASK_LIST_VIEW_STATE[view_id] = {"show_done": show_done}
-        text, markup = _build_task_list_payload(show_done=show_done)
+    if parts[0] == "tsknoop":
+        return
+
+    # tskview:<view_id>:<pending|done>[:<page>]
+    if parts[0] == "tskview" and len(parts) in (3, 4):
+        _, view_id, mode = parts[:3]
+        req_page = int(parts[3]) if len(parts) == 4 and parts[3].isdigit() else 0
+        text, markup = _build_task_list_payload(show_done=(mode == "done"), page=req_page)
+        try:
+            await query.edit_message_text(text=text, reply_markup=markup)
+        except Exception:
+            await query.message.reply_text(text=text, reply_markup=markup)
+        return
+
+    # tskpage:<view_id>:<page>
+    if parts[0] == "tskpage" and len(parts) == 3:
+        _, view_id, page_str = parts
+        st = _TASK_LIST_VIEW_STATE.get(view_id) or {}
+        req_page = int(page_str) if page_str.isdigit() else 0
+        text, markup = _build_task_list_payload(show_done=bool(st.get("show_done", False)), page=req_page)
         try:
             await query.edit_message_text(text=text, reply_markup=markup)
         except Exception:
@@ -584,12 +586,14 @@ async def handle_task_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     # tskact:<action>:<tid>:<view_id>
     if parts[0] == "tskact" and len(parts) == 4:
         _, act, tid_str, view_id = parts
-        cur_show_done = bool((_TASK_LIST_VIEW_STATE.get(view_id) or {}).get("show_done", False))
+        st = _TASK_LIST_VIEW_STATE.get(view_id) or {}
+        cur_show_done = bool(st.get("show_done", False))
+        cur_page = int(st.get("page", 0) or 0)
         tid = int(tid_str) if tid_str.isdigit() else 0
 
         if act == "done" and tid > 0:
             mark_task_done(tid)
-            text, markup = _build_task_list_payload(show_done=cur_show_done)
+            text, markup = _build_task_list_payload(show_done=cur_show_done, page=cur_page)
             try:
                 await query.edit_message_text(text=text, reply_markup=markup)
             except Exception:
@@ -597,7 +601,7 @@ async def handle_task_callback(update: Update, context: ContextTypes.DEFAULT_TYP
             return
 
         if act == "refresh":
-            text, markup = _build_task_list_payload(show_done=cur_show_done)
+            text, markup = _build_task_list_payload(show_done=cur_show_done, page=cur_page)
             try:
                 await query.edit_message_text(text=text, reply_markup=markup)
             except Exception:
@@ -670,8 +674,8 @@ async def handle_task_callback(update: Update, context: ContextTypes.DEFAULT_TYP
                 new_due = (now + timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M")
 
             update_task_fields(tid, due_at=new_due)
-            cur_show_done = bool((_TASK_LIST_VIEW_STATE.get(view_id) or {}).get("show_done", False))
-            text, markup = _build_task_list_payload(show_done=cur_show_done)
+            st = _TASK_LIST_VIEW_STATE.get(view_id) or {}
+            text, markup = _build_task_list_payload(show_done=bool(st.get("show_done", False)), page=int(st.get("page", 0) or 0))
             await query.message.reply_text(f"⏰ Task #{tid} အတွက် အချိန်ကို `{_format_short_due(new_due)}` သို့ ညှိပြီးပါပြီရှင်။")
             await query.message.reply_text(text=text, reply_markup=markup)
 
@@ -728,15 +732,8 @@ async def consume_pending_task_input(update: Update, context: ContextTypes.DEFAU
         else:
             await msg.reply_text("အချိန်ပုံစံကို မရှင်းလင်းသေးပါရှင် (ဥပမာ `နောက် ၂၀ မိနစ်` သို့မဟုတ် `2026-11-28 10:00`)။")
 
-    cur_show_done = bool((_TASK_LIST_VIEW_STATE.get(view_id) or {}).get("show_done", False))
-    list_txt, markup = _build_task_list_payload(show_done=cur_show_done)
+    st = _TASK_LIST_VIEW_STATE.get(view_id) or {}
+    list_txt, markup = _build_task_list_payload(show_done=bool(st.get("show_done", False)), page=int(st.get("page", 0) or 0))
     await msg.reply_text(list_txt, reply_markup=markup)
     return True
-
-
-
-
-
-
-
-
+    
