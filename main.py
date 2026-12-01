@@ -421,33 +421,30 @@ async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEF
         await query.answer()
         return
     data = query.data or ""
-    await query.answer()
+    try:
+        await query.answer()
+    except Exception:
+        pass
 
     if data.startswith("grpsel:"):
+        raw_idx = data.split(":", 1)[1].strip()
         try:
-            idx = int(data.split(":", 1)[1].strip())
+            idx = int(raw_idx)
         except ValueError:
-            await query.message.reply_text("⚠️ Group index မမှန်ကန်ပါရှင်။ /groups ကို ပြန်နှိပ်ကြည့်ပါရှင်။")
+            await query.message.reply_text("⚠️ Group index မှားနေပါတယ်ရှင်။")
             return
         groups = get_available_group_names()
         if not (0 <= idx < len(groups)):
-            await query.message.reply_text("⚠️ Group စာရင်း ပြောင်းလဲသွားပါတယ်ရှင်။ /groups ကို ပြန်နှိပ်ပြီး ရွေးကြည့်ပါရှင်။")
+            await query.message.reply_text("⚠️ Group list ပြောင်းသွားပါတယ်၊ /groups ကို ပြန်ခေါ်ပါရှင်။")
             return
-        grp_name = groups[idx]
         kb_rows = _build_period_keyboard(f"grpper:{idx}").inline_keyboard + [
             [InlineKeyboardButton("⬅️ Back to Groups", callback_data="grpback")]
         ]
-        period_text = f"📁 Group: {grp_name}\nကြည့်လိုသည့် Period ကို ရွေးပါရှင်:"
+        txt = f"📁 Group: {groups[idx]}\nကြည့်လိုသည့် Period ကို ရွေးပါရှင်:"
         try:
-            await query.message.edit_text(
-                period_text,
-                reply_markup=InlineKeyboardMarkup(kb_rows),
-            )
+            await query.message.edit_text(txt, reply_markup=InlineKeyboardMarkup(kb_rows))
         except Exception:
-            await query.message.reply_text(
-                period_text,
-                reply_markup=InlineKeyboardMarkup(kb_rows),
-            )
+            await query.message.reply_text(txt, reply_markup=InlineKeyboardMarkup(kb_rows))
         return
 
     if data == "grpallper":
@@ -907,6 +904,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
