@@ -515,10 +515,25 @@ async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEF
         if len(parts) != 3:
             return
         _, period, report_mode = parts
+        period_q = {
+            "today": "today",
+            "yesterday": "yesterday",
+            "this_week": "this week",
+            "last_week": "last week",
+            "this_month": "this month",
+        }.get(period, "today")
         await context.bot.send_chat_action(chat_id=query.message.chat.id, action="typing")
         wait_msg = await query.message.reply_text("⏳ Group Summary ပြင်ဆင်နေပါတယ်ရှင်...")
         try:
-            summary_text = await asyncio.to_thread(_run_group_report_selection, "all", period, report_mode)
+            if report_mode == "mgmt":
+                summary_text = await asyncio.to_thread(
+                    get_group_report,
+                    exact_group_name=None,
+                    day_mode=period_q,
+                    user_query=f"All groups {period_q} management report for AGM and UMG",
+                )
+            else:
+                summary_text = await asyncio.to_thread(generate_all_groups_summary, period_q)
         except Exception as e:
             summary_text = f"⚠️ Summary ထုတ်ရာမှာ အမှားတစ်ခု ဖြစ်သွားပါတယ်: {e}"
         await _send_long_message(wait_msg, summary_text, edit_first=True)
@@ -882,6 +897,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
