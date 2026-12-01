@@ -457,8 +457,12 @@ async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEF
             return
         _, grp_key, period, report_mode = parts
         await context.bot.send_chat_action(chat_id=query.message.chat.id, action="typing")
+        wait_msg = await query.message.reply_text("⏳ Report ပြင်ဆင်နေပါတယ်ရှင်...")
         rep = await asyncio.to_thread(_run_group_report_selection, grp_key, period, report_mode)
-        await query.message.reply_text(rep)
+        try:
+            await wait_msg.edit_text(rep)
+        except Exception:
+            await query.message.reply_text(rep)
         return
 
     if data.startswith("gsper:"):
@@ -483,8 +487,13 @@ async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEF
             return
         _, period, report_mode = parts
         await context.bot.send_chat_action(chat_id=query.message.chat.id, action="typing")
+        wait_msg = await query.message.reply_text("⏳ Group Summary ပြင်ဆင်နေပါတယ်ရှင်...")
         summary_text = await asyncio.to_thread(_run_group_report_selection, "all", period, report_mode)
-        await query.message.reply_text(summary_text)
+        try:
+            await wait_msg.edit_text(summary_text)
+        except Exception:
+            await query.message.reply_text(summary_text)
+        return
 
 async def menu_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
@@ -844,6 +853,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
