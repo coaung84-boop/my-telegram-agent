@@ -437,14 +437,26 @@ async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEF
         if not (0 <= idx < len(groups)):
             await query.message.reply_text("⚠️ Group list ပြောင်းသွားပါတယ်၊ /groups ကို ပြန်ခေါ်ပါရှင်။")
             return
-        kb_rows = _build_period_keyboard(f"grpper:{idx}").inline_keyboard + [
-            [InlineKeyboardButton("⬅️ Back to Groups", callback_data="grpback")]
-        ]
-        txt = f"📁 Group: {groups[idx]}\nကြည့်လိုသည့် Period ကို ရွေးပါရှင်:"
-        try:
-            await query.message.edit_text(txt, reply_markup=InlineKeyboardMarkup(kb_rows))
-        except Exception:
-            await query.message.reply_text(txt, reply_markup=InlineKeyboardMarkup(kb_rows))
+        kb = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("📅 Today", callback_data=f"grpper:{idx}:today"),
+                InlineKeyboardButton("📆 Yesterday", callback_data=f"grpper:{idx}:yesterday"),
+            ],
+            [
+                InlineKeyboardButton("🗓 This Week", callback_data=f"grpper:{idx}:this_week"),
+                InlineKeyboardButton("🗓 Last Week", callback_data=f"grpper:{idx}:last_week"),
+            ],
+            [
+                InlineKeyboardButton("🗃 This Month", callback_data=f"grpper:{idx}:this_month"),
+            ],
+            [
+                InlineKeyboardButton("⬅️ Back to Groups", callback_data="grpback"),
+            ],
+        ])
+        await query.message.reply_text(
+            f"📁 Group: {groups[idx]}\nကြည့်လိုသည့် Period ကို ရွေးပါရှင်:",
+            reply_markup=kb,
+        )
         return
 
     if data == "grpallper":
@@ -904,6 +916,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
