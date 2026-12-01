@@ -4,7 +4,7 @@ import asyncio
 import threading
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from telegram import Update, BotCommand, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import Update, BotCommand, BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     ApplicationBuilder,
     CommandHandler,
@@ -662,17 +662,22 @@ Latest User Message: "{user_text}"
 
 async def post_init(application):
     try:
-        await application.bot.set_my_commands([
-            BotCommand("start", "စတင်ရန်"),
-            BotCommand("menu", "Menu စာရင်းကြည့်ရန်"),
-            BotCommand("tasks", "လက်ရှိ Task စာရင်း"),
-            BotCommand("groups", "Group ရွေးပြီး Report ထုတ်ရန်"),
-            BotCommand("groupsummary", "Group Summary (Today/Yesterday)"),
-            BotCommand("news", "သတင်းအနှစ်ချုပ်"),
-            BotCommand("skills", "Core Rules (ကြည့်/ပြင်/ထည့်)"),
-            BotCommand("patch", "GitHub ဖိုင် patch လုပ်ရန်"),
-            BotCommand("getfile", "GitHub ဖိုင်ဆွဲချရန်"),
-        ])
+        await application.bot.delete_my_commands()
+        await application.bot.delete_my_commands(scope=BotCommandScopeAllGroupChats())
+        await application.bot.set_my_commands(
+            [
+                BotCommand("start", "စတင်ရန်"),
+                BotCommand("menu", "Menu စာရင်းကြည့်ရန်"),
+                BotCommand("tasks", "လက်ရှိ Task စာရင်း"),
+                BotCommand("groups", "Group ရွေးပြီး Report ထုတ်ရန်"),
+                BotCommand("groupsummary", "Group Summary (Today/Yesterday)"),
+                BotCommand("news", "သတင်းအနှစ်ချုပ်"),
+                BotCommand("skills", "Core Rules (ကြည့်/ပြင်/ထည့်)"),
+                BotCommand("patch", "GitHub ဖိုင် patch လုပ်ရန်"),
+                BotCommand("getfile", "GitHub ဖိုင်ဆွဲချရန်"),
+            ],
+            scope=BotCommandScopeAllPrivateChats(),
+        )
     except Exception as e:
         print(f"set_my_commands error: {e}")
 
@@ -766,6 +771,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
