@@ -336,29 +336,16 @@ def _collect_per_group_reports_bundle(
             g_logs = [l for l in (logs or []) if (l.get("group_name") or "").strip() == g]
             if not g_logs:
                 continue
-            g_raw = _sample_logs_fairly_by_group(g_logs, max_total_chars=6000, per_group_cap=40)
+            g_raw = _sample_logs_fairly_by_group(g_logs, max_total_chars=3500, per_group_cap=25)
             if not g_raw:
                 continue
-            g_prompt = f"""
-အောက်ပါ "{g}" group ၏ မှတ်တမ်းများ ({period_label or 'Latest'}) ကို အခြေခံ၍ အချက်အလက် စုံလင်စွာ Group Report ရေးပါ။
-- Branch/ရုံး/ရုံးခွဲ၊ Agent/အေးဂျင့် (network/operational highlights အပါအဝင်)၊ TP/Third party/TPT (summary အချက်များ အပါအဝင်) နှင့် ထူးခြားဆောင်ရွက်ချက်များ ထည့်ပါ။
-- AGM Ma April၊ Regional Manager နှင့် Supervisor များ၏ ဆွေးနွေး/ဆုံးဖြတ်ချက်များ၊ National level ဆုံးဖြတ်ရန်လိုအပ်ချက်နှင့် UMG reporting အချက်များကို ဖော်ပြပါ။
-- သီးသန့် မတောင်းဆိုဘဲ routine count စာရင်းအသေးစိတ်များကို မချဲ့ကားပါနှင့်။
-- [Verified], [Deduced], [Unverified] နှင့် ** မသုံးပါနှင့်။ "• " bullet points ဖြင့် ရေးပါ။
+            g_rep = g_raw
 
-မှတ်တမ်းများ:
-{g_raw}
-"""
-            generated = (call_ai_with_3tier_fallback(g_prompt, use_google_search=False) or "").strip()
-            if generated and "ခဏအလုပ်များနေပါတယ်" not in generated:
-                g_rep = f"Group: {g} | Period: {period_label or 'Latest'}\n{_strip_verification_tags(generated)}"
-
-        if g_rep:
-            block = f"=== {g} ===\n{g_rep}"
-            if used_chars + len(block) + 2 > max_bundle_chars:
-                break
-            sections.append(block)
-            used_chars += len(block) + 2
+        block = f"=== {g} ===\n{g_rep}"
+        if used_chars + len(block) + 2 > max_bundle_chars:
+            break
+        sections.append(block)
+        used_chars += len(block) + 2
 
     return "\n\n".join(sections)
 
@@ -651,7 +638,10 @@ def get_group_report(user_query: str = "", exact_group_name: str = None, day_mod
 ဒေတာများ:
 {raw_text}
 """
-    report_text = call_ai_with_3tier_fallback(prompt, use_google_search=False)
+    report_text = (call_ai_with_3tier_fallback(prompt, use_google_search=False) or "").strip()
+    if not report_text or "ခဏအလုပ်များနေပါတယ်" in report_text:
+        fallback_raw = _sample_logs_fairly_by_group(logs, max_total_chars=5000, per_group_cap=20)
+        report_text = fallback_raw or "လောလောဆယ် AI မှ report ပြန်ထုတ်ရာမှာ ခဏကြန့်ကြာနေပါတယ်ရှင်၊ ခဏနေ ထပ်စမ်းကြည့်ပေးပါ။"
     try:
         supabase.table("daily_reports").insert({"report_content": f"[{header_info}]\n{report_text}"}).execute()
     except Exception:
@@ -1017,6 +1007,10 @@ def perform_hybrid_web_search(user_query: str, english_query: str | None = None,
 """
     raw_reply = call_ai_with_3tier_fallback(prompt, use_google_search=True)
     return smart_polish_reply(user_query, raw_reply)
+
+
+
+
 
 
 
