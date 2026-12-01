@@ -4,7 +4,16 @@ import asyncio
 import threading
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from telegram import Update, BotCommand, BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import (
+    Update,
+    BotCommand,
+    BotCommandScopeAllPrivateChats,
+    BotCommandScopeAllGroupChats,
+    BotCommandScopeAllChatAdministrators,
+    BotCommandScopeDefault,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+)
 from telegram.ext import (
     ApplicationBuilder,
     CommandHandler,
@@ -662,8 +671,9 @@ Latest User Message: "{user_text}"
 
 async def post_init(application):
     try:
-        await application.bot.delete_my_commands()
-        await application.bot.delete_my_commands(scope=BotCommandScopeAllGroupChats())
+        await application.bot.set_my_commands([], scope=BotCommandScopeDefault())
+        await application.bot.set_my_commands([], scope=BotCommandScopeAllGroupChats())
+        await application.bot.set_my_commands([], scope=BotCommandScopeAllChatAdministrators())
         await application.bot.set_my_commands(
             [
                 BotCommand("start", "စတင်ရန်"),
@@ -771,6 +781,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
