@@ -424,43 +424,18 @@ async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEF
     await query.answer()
 
     if data.startswith("grpsel:"):
-        grp_key = data.split(":", 1)[1].strip()
-        groups = get_available_group_names()
-        if grp_key == "all":
-            if not groups:
-                await query.message.edit_text(
-                    "🌐 လက်ရှိ မှတ်တမ်းရှိတဲ့ Group စာရင်း မတွေ့သေးပါဘူးရှင်။\n"
-                    "Group အသစ်များကို Bot Admin ပေးပြီး စာပို့စမ်းကြည့်ပါရှင်။",
-                    reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("⬅️ Back", callback_data="grpback")]
-                    ]),
-                )
-                return
-            rows = [
-                [InlineKeyboardButton("🌐 All Groups (Report ထုတ်ရန်)", callback_data="grpallper")]
-            ]
-            for i, g in enumerate(groups):
-                rows.append([InlineKeyboardButton(f"📁 {g}", callback_data=f"grpsel:{i}")])
-            rows.append([InlineKeyboardButton("⬅️ Back", callback_data="grpback")])
-            await query.message.edit_text(
-                f"🌐 Bot မှတ်တမ်းရှိ Group စာရင်း ({len(groups)} ခု):",
-                reply_markup=InlineKeyboardMarkup(rows),
-            )
-            return
-
         try:
-            idx = int(grp_key)
+            idx = int(data.split(":", 1)[1].strip())
         except ValueError:
             return
+        groups = get_available_group_names()
         if not (0 <= idx < len(groups)):
             return
-        title_txt = f"📁 Group: {groups[idx]}"
-
-        kb_rows = _build_period_keyboard(f"grpper:{grp_key}").inline_keyboard + [
+        kb_rows = _build_period_keyboard(f"grpper:{idx}").inline_keyboard + [
             [InlineKeyboardButton("⬅️ Back to Groups", callback_data="grpback")]
         ]
         await query.message.edit_text(
-            f"{title_txt}\nကြည့်လိုသည့် Period ကို ရွေးပါရှင်:",
+            f"📁 Group: {groups[idx]}\nကြည့်လိုသည့် Period ကို ရွေးပါရှင်:",
             reply_markup=InlineKeyboardMarkup(kb_rows),
         )
         return
@@ -897,6 +872,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
