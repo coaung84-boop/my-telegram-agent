@@ -452,6 +452,9 @@ async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEF
 
     if data == "grpback":
         groups = get_available_group_names()
+        if not groups:
+            await query.message.edit_text("လက်ရှိ မှတ်တမ်းရှိတဲ့ Group စာရင်း မတွေ့သေးပါဘူးရှင်။")
+            return
         await query.message.edit_text(
             "📌 ကြည့်လိုသည့် Group ကို ရွေးပါရှင်:",
             reply_markup=_build_groups_keyboard(groups),
@@ -462,23 +465,30 @@ async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEF
         parts = data.split(":", 2)
         if len(parts) != 3:
             return
-        _, grp_key, period = parts
-        kb = _build_report_mode_keyboard(f"grpmode:{grp_key}:{period}", f"grpsel:{grp_key}")
-        await query.message.edit_text(
-            f"🗓 Period: {period.replace('_', ' ').title()}\nReport အမျိုးအစားကို ရွေးပါရှင်:",
-            reply_markup=kb,
-        )
-        return
-
-    if data.startswith("grpmode:"):
-        parts = data.split(":", 3)
-        if len(parts) != 4:
+        _, idx_s, period = parts
+        try:
+            idx = int(idx_s)
+        except ValueError:
             return
-        _, grp_key, period, report_mode = parts
+        groups = get_available_group_names()
+        if not (0 <= idx < len(groups)):
+            return
+        period_q = {
+            "today": "today",
+            "yesterday": "yesterday",
+            "this_week": "this week",
+            "last_week": "last week",
+            "this_month": "this month",
+        }.get(period, "today")
         await context.bot.send_chat_action(chat_id=query.message.chat.id, action="typing")
         wait_msg = await query.message.reply_text("⏳ Report ပြင်ဆင်နေပါတယ်ရှင်...")
         try:
-            rep = await asyncio.to_thread(_run_group_report_selection, grp_key, period, report_mode)
+            rep = await asyncio.to_thread(
+                get_group_report,
+                exact_group_name=groups[idx],
+                day_mode=period_q,
+                user_query=f"{groups[idx]} {period_q} report",
+            )
         except Exception as e:
             rep = f"⚠️ Report ထုတ်ရာမှာ အမှားတစ်ခု ဖြစ်သွားပါတယ်: {e}"
         await _send_long_message(wait_msg, rep, edit_first=True)
@@ -872,6 +882,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
