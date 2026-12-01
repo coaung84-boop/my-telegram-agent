@@ -500,11 +500,11 @@ async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEF
         _, grp_key, period, report_mode = parts
         await context.bot.send_chat_action(chat_id=query.message.chat.id, action="typing")
         wait_msg = await query.message.reply_text("⏳ Report ပြင်ဆင်နေပါတယ်ရှင်...")
-        rep = await asyncio.to_thread(_run_group_report_selection, grp_key, period, report_mode)
         try:
-            await wait_msg.edit_text(rep)
-        except Exception:
-            await query.message.reply_text(rep)
+            rep = await asyncio.to_thread(_run_group_report_selection, grp_key, period, report_mode)
+        except Exception as e:
+            rep = f"⚠️ Report ထုတ်ရာမှာ အမှားတစ်ခု ဖြစ်သွားပါတယ်: {e}"
+        await _send_long_message(wait_msg, rep, edit_first=True)
         return
 
     if data.startswith("gsper:"):
@@ -530,11 +530,11 @@ async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEF
         _, period, report_mode = parts
         await context.bot.send_chat_action(chat_id=query.message.chat.id, action="typing")
         wait_msg = await query.message.reply_text("⏳ Group Summary ပြင်ဆင်နေပါတယ်ရှင်...")
-        summary_text = await asyncio.to_thread(_run_group_report_selection, "all", period, report_mode)
         try:
-            await wait_msg.edit_text(summary_text)
-        except Exception:
-            await query.message.reply_text(summary_text)
+            summary_text = await asyncio.to_thread(_run_group_report_selection, "all", period, report_mode)
+        except Exception as e:
+            summary_text = f"⚠️ Summary ထုတ်ရာမှာ အမှားတစ်ခု ဖြစ်သွားပါတယ်: {e}"
+        await _send_long_message(wait_msg, summary_text, edit_first=True)
         return
 
 async def menu_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -895,6 +895,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
