@@ -633,7 +633,8 @@ async def reminder_loop(app):
                             elif rep_type == "daily":
                                 msg += f"\n🔁 နေ့စဉ် ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_rem_dt.strftime('%m-%d %H:%M')} · {next_mm_cal})"
 
-                            await app.bot.send_message(chat_id=ADMIN_USER_ID, text=msg)
+                            for idx_c in range(0, len(msg), 3900):
+                                await app.bot.send_message(chat_id=ADMIN_USER_ID, text=msg[idx_c:idx_c + 3900])
                             try:
                                 supabase.table("tasks").update({
                                     "remind_at": next_rem_dt.isoformat(),
@@ -647,7 +648,8 @@ async def reminder_loop(app):
                                 }).eq("id", t["id"]).execute()
                         else:
                             msg += f"\n\nပြီးသွားရင် \"ပြီးပြီ\" လို့ ပြောလိုက်ပါ{ending}"
-                            await app.bot.send_message(chat_id=ADMIN_USER_ID, text=msg)
+                            for idx_c in range(0, len(msg), 3900):
+                                await app.bot.send_message(chat_id=ADMIN_USER_ID, text=msg[idx_c:idx_c + 3900])
                             try:
                                 supabase.table("tasks").update({
                                     "reminded": True,
@@ -916,6 +918,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
