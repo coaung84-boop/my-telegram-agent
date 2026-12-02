@@ -341,13 +341,18 @@ def _format_short_due(due_at: str | None) -> str:
     if not due_at:
         return ""
     s = str(due_at).strip()
-    m = re.match(r"^\d{4}-(\d{2}-\d{2})[T\s](\d{2}:\d{2})", s)
-    if m:
-        return f"{m.group(1)} {m.group(2)}"
-    m2 = re.match(r"^(\d{2}-\d{2})\s+(\d{2}:\d{2})", s)
+    m2 = re.match(r"^(\d{2}-\d{2})\s+(\d{2}:\d{2})$", s)
     if m2:
         return f"{m2.group(1)} {m2.group(2)}"
-    return s[:16]
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        dt_mm = dt.replace(tzinfo=MM_TZ) if dt.tzinfo is None else dt.astimezone(MM_TZ)
+        return dt_mm.strftime("%m-%d %H:%M")
+    except Exception:
+        m = re.match(r"^\d{4}-(\d{2}-\d{2})[T\s](\d{2}:\d{2})", s)
+        if m:
+            return f"{m.group(1)} {m.group(2)}"
+        return s[:16]
 
 
 def _clean_task_title(raw_title: str) -> str:
@@ -736,4 +741,8 @@ async def consume_pending_task_input(update: Update, context: ContextTypes.DEFAU
     list_txt, markup = _build_task_list_payload(show_done=bool(st.get("show_done", False)), page=int(st.get("page", 0) or 0))
     await msg.reply_text(list_txt, reply_markup=markup)
     return True
-    
+
+
+
+
+
