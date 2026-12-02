@@ -623,6 +623,7 @@ async def reminder_loop(app):
                         elif is_single_or_any_report:
                             try:
                                 q_grp = f"{query_text} today report".strip()
+                                print(f"[Reminder Calling get_group_report] q_grp={q_grp!r}")
                                 sum_txt = await asyncio.wait_for(
                                     asyncio.to_thread(
                                         get_group_report,
@@ -632,10 +633,11 @@ async def reminder_loop(app):
                                     ),
                                     timeout=90,
                                 )
+                                print(f"[Reminder get_group_report Done] len={len(sum_txt or '')}")
                                 msg += f"\n\n📊 Group Report\n{sum_txt or 'မှတ်တမ်း မတွေ့ပါရှင်။'}"
                             except Exception as e:
-                                print(f"[Reminder Group Report Error]: {e}")
-                                msg += f"\n\n⚠️ Group report ထုတ်ရာမှာ အဆင်မပြေပါ: {e}"
+                                print(f"[Reminder Group Report Error]: {type(e).name}: {e}")
+                                msg += f"\n\n⚠️ Group report ထုတ်ရာမှာ အဆင်မပြေပါ ({type(e).name}): {e}"
 
                         rep_type = (t.get("repeat_type") or "once").strip().lower()
                         next_rem_dt = _compute_next_repeat_datetime(rem_mm, rep_type, now_mm)
@@ -931,3 +933,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
