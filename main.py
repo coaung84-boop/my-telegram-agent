@@ -161,6 +161,12 @@ async def _send_long_message(target_msg, text: str, edit_first: bool = False):
         await target_msg.reply_text(chunk)
 
 
+async def _send_bot_long_message(bot, chat_id: int, text: str):
+    clean = (text or "").strip() or "မှတ်တမ်း မတွေ့ပါရှင်။"
+    for idx_c in range(0, len(clean), 3900):
+        await bot.send_message(chat_id=chat_id, text=clean[idx_c:idx_c + 3900])
+
+
 def _build_groups_keyboard(groups: list[str]) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(f"📁 {g}", callback_data=f"grpsel:{i}")]
@@ -381,38 +387,6 @@ async def groupsummary_command(update: Update, context: ContextTypes.DEFAULT_TYP
     )
 
 
-def _run_group_report_selection(group_key: str, period: str, report_mode: str) -> str:
-    groups = get_available_group_names()
-    if group_key == "all":
-        group_label = "All Groups"
-        exact_name = None
-    else:
-        try:
-            idx = int(group_key)
-        except ValueError:
-            return "Group ရွေးချယ်မှု မမှန်ကန်ပါရှင်။"
-        if not (0 <= idx < len(groups)):
-            return "Group စာရင်းကို မတွေ့ပါရှင်။ ပြန်ရွေးကြည့်ပါရှင်။"
-        group_label = groups[idx]
-        exact_name = groups[idx]
-
-    period_q = {
-        "today": "today",
-        "yesterday": "yesterday",
-        "this_week": "this week",
-        "last_week": "last week",
-        "this_month": "this month",
-    }.get(period, "today")
-
-    if report_mode == "mgmt":
-        q_text = f"{group_label} {period_q} management report for AGM and UMG"
-        return get_group_report(exact_group_name=exact_name, day_mode=period_q, user_query=q_text)
-
-    if group_key == "all":
-        return generate_all_groups_summary(period_q)
-    return get_group_report(exact_group_name=exact_name, day_mode=period_q, user_query=f"{group_label} {period_q} summary")
-
-
 async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     if not query or not query.from_user:
@@ -558,6 +532,7 @@ async def handle_groupsummary_callback(update: Update, context: ContextTypes.DEF
         await _send_long_message(wait_msg, summary_text, edit_first=True)
         return
 
+
 async def menu_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
         return
@@ -613,16 +588,22 @@ async def reminder_loop(app):
                             msg += f"\n📝 အကြောင်းရင်း — {clean_reason}"
 
                         low_title = f"{title} {clean_reason or ''}".lower()
-                        if "all groups summary" in low_title or "group summary" in low_title:
+                        if any(k in low_title for k in ("all groups summary", "group summary", "group report", "groups summary")):
                             try:
-                                sum_txt = await asyncio.wait_for(
-                                    asyncio.to_thread(generate_all_groups_summary, "today"),
-                                    timeout=90,
-                                )
+                                if "agent" in low_title:
+                                    sum_txt = await asyncio.wait_for(
+                                        asyncio.to_thread(get_group_report, None, "today", f"{title} today report"),
+                                        timeout=90,
+                                    )
+                                else:
+                                    sum_txt = await asyncio.wait_for(
+                                        asyncio.to_thread(generate_all_groups_summary, "today"),
+                                        timeout=90,
+                                    )
                                 if sum_txt:
-                                    msg += f"\n\n📊 All Groups Summary\n{sum_txt}"
+                                    msg += f"\n\n📊 Group Report / Summary\n{sum_txt}"
                             except Exception as e:
-                                msg += f"\n\n⚠️ Group summary ထုတ်ရာမှာ အဆင်မပြေပါ: {e}"
+                                msg += f"\n\n⚠️ Group report ထုတ်ရာမှာ အဆင်မပြေပါ: {e}"
 
                         rep_type = (t.get("repeat_type") or "once").strip().lower()
                         next_rem_dt = _compute_next_repeat_datetime(rem_mm, rep_type, now_mm)
@@ -636,11 +617,11 @@ async def reminder_loop(app):
                             elif rep_type == "daily":
                                 msg += f"\n🔁 နေ့စဉ် ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_rem_dt.strftime('%m-%d %H:%M')} · {next_mm_cal})"
 
-                            for idx_c in range(0, len(msg), 3900):
-                                await app.bot.send_message(chat_id=ADMIN_USER_ID, text=msg[idx_c:idx_c + 3900])
+                            await _send_bot_long_message(app.bot, ADMIN_USER_ID, msg)
                             try:
                                 supabase.table("tasks").update({
                                     "remind_at": next_rem_dt.isoformat(),
+                                    "due_at": next_rem_dt.isoformat(),
                                     "reminded": False,
                                     "updated_at": now_mm.isoformat(),
                                 }).eq("id", t["id"]).execute()
@@ -651,8 +632,7 @@ async def reminder_loop(app):
                                 }).eq("id", t["id"]).execute()
                         else:
                             msg += f"\n\nပြီးသွားရင် \"ပြီးပြီ\" လို့ ပြောလိုက်ပါ{ending}"
-                            for idx_c in range(0, len(msg), 3900):
-                                await app.bot.send_message(chat_id=ADMIN_USER_ID, text=msg[idx_c:idx_c + 3900])
+                            await _send_bot_long_message(app.bot, ADMIN_USER_ID, msg)
                             try:
                                 supabase.table("tasks").update({
                                     "reminded": True,
@@ -874,7 +854,7 @@ def _build_application():
     app.add_handler(CallbackQueryHandler(handle_getfile_callback, pattern=r"^getfile:"))
     app.add_handler(CallbackQueryHandler(handle_patch_callback, pattern=r"^patch(ok|no):"))
     app.add_handler(CallbackQueryHandler(handle_rule_callback, pattern=r"^rule:"))
-    app.add_handler(CallbackQueryHandler(handle_task_callback, pattern=r"^(tskview|tskact|tskquick|tskpage:|tsknoop)"))
+    app.add_handler(CallbackQueryHandler(handle_task_callback, pattern=r"^(tskview:|tskact:|tskquick:|tskpage:|tsknoop)"))
     app.add_handler(CallbackQueryHandler(
         handle_groupsummary_callback,
         pattern=r"^(gsper:|gsmode:|gsback|grpsel:|grpallper|grpper:|grpmode:|grpback)",
@@ -921,104 +901,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
