@@ -587,16 +587,22 @@ async def reminder_loop(app):
                         badge_line = f"{cat_lbl}" + (f" · {prio_badge}" if prio_badge else "")
                         mm_cal_short = format_myanmar_date_short(rem_mm)
 
-                        msg = f"⏰ {prefix}\"{title}\" အချိန်ရောက်ပါပြီ{ending}\n{badge_line}\n🗓 {mm_cal_short}"
-                        if clean_reason:
-                            msg += f"\n📝 အကြောင်းရင်း — {clean_reason}"
-
                         print(f"[Reminder Trigger] id={t.get('id')} title={title!r} rem_mm={rem_mm.isoformat()} now_mm={now_mm.isoformat()}")
                         low_title = f"{title} {clean_reason or ''}".lower()
                         query_text = f"{title} {clean_reason or ''}".strip()
                         is_all_summary = any(k in low_title for k in ("all groups summary", "all group summary", "groups summary"))
                         is_mgmt_report = any(k in low_title for k in ("management report", "umg report", "agm report", "management", "umg"))
                         is_single_or_any_report = ("group report" in low_title) or ("report" in low_title and "group" in low_title)
+                        is_report_task = is_mgmt_report or is_all_summary or ("group summary" in low_title) or is_single_or_any_report
+
+                        if is_report_task:
+                            msg = f"📊 \"{title}\" အတွက် မှတ်တမ်းကို ပြင်ဆင်ပြီး ပို့ပေးလိုက်ပါပြီ{ending}\n🗓 {mm_cal_short}"
+                            if clean_reason:
+                                msg += f"\n📝 အကြောင်းရင်း — {clean_reason}"
+                        else:
+                            msg = f"⏰ {prefix}\"{title}\" အချိန်ရောက်ပါပြီ{ending}\n{badge_line}\n🗓 {mm_cal_short}"
+                            if clean_reason:
+                                msg += f"\n📝 အကြောင်းရင်း — {clean_reason}"
 
                         if is_mgmt_report:
                             try:
@@ -954,6 +960,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
