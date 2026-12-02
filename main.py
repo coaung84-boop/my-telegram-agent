@@ -588,23 +588,42 @@ async def reminder_loop(app):
                             msg += f"\n📝 အကြောင်းရင်း — {clean_reason}"
 
                         low_title = f"{title} {clean_reason or ''}".lower()
-                        if any(k in low_title for k in ("all groups summary", "group summary", "group report", "groups summary")):
+                        is_all_summary = any(k in low_title for k in ("all groups summary", "groups summary"))
+                        is_mgmt_report = any(k in low_title for k in ("management report", "umg report", "agm report", "management", "umg"))
+                        is_single_or_any_report = ("group report" in low_title) or ("report" in low_title and "group" in low_title)
+
+                        if is_mgmt_report:
                             try:
-                                if "agent" in low_title:
-                                    sum_txt = await asyncio.wait_for(
-                                        asyncio.to_thread(get_group_report, None, "today", f"{title} today report"),
-                                        timeout=90,
-                                    )
-                                else:
-                                    sum_txt = await asyncio.wait_for(
-                                        asyncio.to_thread(generate_all_groups_summary, "today"),
-                                        timeout=90,
-                                    )
+                                q_mgmt = f"{title} {clean_reason or ''} management report for AGM and UMG".strip()
+                                sum_txt = await asyncio.wait_for(
+                                    asyncio.to_thread(get_group_report, None, "today", q_mgmt),
+                                    timeout=90,
+                                )
                                 if sum_txt:
-                                    msg += f"\n\n📊 Group Report / Summary\n{sum_txt}"
+                                    msg += f"\n\n👔 Management / UMG Report\n{sum_txt}"
+                            except Exception as e:
+                                msg += f"\n\n⚠️ Management / UMG report ထုတ်ရာမှာ အဆင်မပြေပါ: {e}"
+                        elif is_all_summary or "group summary" in low_title:
+                            try:
+                                sum_txt = await asyncio.wait_for(
+                                    asyncio.to_thread(generate_all_groups_summary, "today"),
+                                    timeout=90,
+                                )
+                                if sum_txt:
+                                    msg += f"\n\n📊 All Groups Summary\n{sum_txt}"
+                            except Exception as e:
+                                msg += f"\n\n⚠️ Group summary ထုတ်ရာမှာ အဆင်မပြေပါ: {e}"
+                        elif is_single_or_any_report:
+                            try:
+                                sum_txt = await asyncio.wait_for(
+                                    asyncio.to_thread(get_group_report, None, "today", f"{title} {clean_reason or ''}".strip()),
+                                    timeout=90,
+                                )
+                                if sum_txt:
+                                    msg += f"\n\n📊 Group Report\n{sum_txt}"
                             except Exception as e:
                                 msg += f"\n\n⚠️ Group report ထုတ်ရာမှာ အဆင်မပြေပါ: {e}"
-
+                                
                         rep_type = (t.get("repeat_type") or "once").strip().lower()
                         next_rem_dt = _compute_next_repeat_datetime(rem_mm, rep_type, now_mm)
 
