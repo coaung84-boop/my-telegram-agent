@@ -550,15 +550,19 @@ async def menu_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # --- Background Reminder Loop ---
 async def reminder_loop(app):
+    print("[reminder_loop] started", flush=True)
     while True:
         try:
             if ADMIN_USER_ID:
                 now_mm = datetime.now(MM_TZ)
-                cleanup_old_done_tasks()
-                cleanup_old_group_messages()
+                await asyncio.to_thread(cleanup_old_done_tasks)
+                await asyncio.to_thread(cleanup_old_group_messages)
 
-                res = supabase.table("tasks").select("*").eq("status", "pending").execute()
+                res = await asyncio.to_thread(
+                    lambda: supabase.table("tasks").select("*").eq("status", "pending").execute()
+                )
                 tasks = res.data or []
+                print(f"[reminder_loop] now_mm={now_mm.strftime('%H:%M:%S')} pending_count={len(tasks)}", flush=True)
                 for t in tasks:
                     rem_raw = t.get("due_at") or t.get("remind_at") or t.get("reminder_at")
                     if not rem_raw:
@@ -673,12 +677,14 @@ async def reminder_loop(app):
                                     await asyncio.sleep(2)
                             if sent_ok:
                                 try:
-                                    supabase.table("tasks").update({
-                                        "reminded": True,
-                                        "updated_at": now_mm.isoformat(),
-                                    }).eq("id", t["id"]).execute()
+                                    await asyncio.to_thread(
+                                        lambda tid=t["id"], upd_ts=now_mm.isoformat(): supabase.table("tasks").update({
+                                            "reminded": True,
+                                            "updated_at": upd_ts,
+                                        }).eq("id", tid).execute()
+                                    )
                                 except Exception as e_done_upd:
-                                    print(f"[Reminder Mark Reminded Error]: {e_done_upd}")
+                                    print(f"[Reminder Mark Reminded Error]: {e_done_upd}", flush=True)
 
         except Exception as e:
             print(f"Reminder loop error: {e}")
@@ -945,6 +951,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
