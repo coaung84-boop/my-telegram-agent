@@ -587,21 +587,28 @@ async def reminder_loop(app):
                         if clean_reason:
                             msg += f"\n📝 အကြောင်းရင်း — {clean_reason}"
 
+                        print(f"[Reminder Trigger] id={t.get('id')} title={title!r} rem_mm={rem_mm.isoformat()} now_mm={now_mm.isoformat()}")
                         low_title = f"{title} {clean_reason or ''}".lower()
+                        query_text = f"{title} {clean_reason or ''}".strip()
                         is_all_summary = any(k in low_title for k in ("all groups summary", "groups summary"))
                         is_mgmt_report = any(k in low_title for k in ("management report", "umg report", "agm report", "management", "umg"))
                         is_single_or_any_report = ("group report" in low_title) or ("report" in low_title and "group" in low_title)
 
                         if is_mgmt_report:
                             try:
-                                q_mgmt = f"{title} {clean_reason or ''} management report for AGM and UMG".strip()
+                                q_mgmt = f"{query_text} management report for AGM and UMG".strip()
                                 sum_txt = await asyncio.wait_for(
-                                    asyncio.to_thread(get_group_report, None, "today", q_mgmt),
+                                    asyncio.to_thread(
+                                        get_group_report,
+                                        exact_group_name=None,
+                                        day_mode="today",
+                                        user_query=q_mgmt,
+                                    ),
                                     timeout=90,
                                 )
-                                if sum_txt:
-                                    msg += f"\n\n👔 Management / UMG Report\n{sum_txt}"
+                                msg += f"\n\n👔 Management / UMG Report\n{sum_txt or 'မှတ်တမ်း မတွေ့ပါရှင်။'}"
                             except Exception as e:
+                                print(f"[Reminder Mgmt Report Error]: {e}")
                                 msg += f"\n\n⚠️ Management / UMG report ထုတ်ရာမှာ အဆင်မပြေပါ: {e}"
                         elif is_all_summary or "group summary" in low_title:
                             try:
@@ -609,19 +616,24 @@ async def reminder_loop(app):
                                     asyncio.to_thread(generate_all_groups_summary, "today"),
                                     timeout=90,
                                 )
-                                if sum_txt:
-                                    msg += f"\n\n📊 All Groups Summary\n{sum_txt}"
+                                msg += f"\n\n📊 All Groups Summary\n{sum_txt or 'မှတ်တမ်း မတွေ့ပါရှင်။'}"
                             except Exception as e:
+                                print(f"[Reminder All Summary Error]: {e}")
                                 msg += f"\n\n⚠️ Group summary ထုတ်ရာမှာ အဆင်မပြေပါ: {e}"
                         elif is_single_or_any_report:
                             try:
                                 sum_txt = await asyncio.wait_for(
-                                    asyncio.to_thread(get_group_report, None, "today", f"{title} {clean_reason or ''}".strip()),
+                                    asyncio.to_thread(
+                                        get_group_report,
+                                        exact_group_name=None,
+                                        day_mode="today",
+                                        user_query=query_text,
+                                    ),
                                     timeout=90,
                                 )
-                                if sum_txt:
-                                    msg += f"\n\n📊 Group Report\n{sum_txt}"
+                                msg += f"\n\n📊 Group Report\n{sum_txt or 'မှတ်တမ်း မတွေ့ပါရှင်။'}"
                             except Exception as e:
+                                print(f"[Reminder Group Report Error]: {e}")
                                 msg += f"\n\n⚠️ Group report ထုတ်ရာမှာ အဆင်မပြေပါ: {e}"
                                 
                         rep_type = (t.get("repeat_type") or "once").strip().lower()
