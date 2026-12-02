@@ -51,10 +51,14 @@ def format_myanmar_date_short(dt_obj: datetime | None = None) -> str:
     return f"{now.strftime('%m-%d %H:%M')} · {info['day_type']}"
 
 
-def cleanup_old_done_tasks(days_old: int = 14) -> int:
-    """သတ်မှတ်ရက်ထက် ကျော်သွားသော done task ဟောင်းများကို ရှင်းလင်းသည်။"""
+def cleanup_old_done_tasks(days_old: int = 0) -> int:
+    """ပြီးစီးပြီး task များကို ပြီးစီးသည့်နေ့ တစ်ရက်သာ ထားပြီး ယခင်နေ့ဟောင်းများကို ရှင်းလင်းသည်။"""
     try:
-        cutoff = (datetime.now(MM_TZ) - timedelta(days=days_old)).isoformat()
+        now_mm = datetime.now(MM_TZ)
+        if days_old and days_old > 0:
+            cutoff = (now_mm - timedelta(days=days_old)).isoformat()
+        else:
+            cutoff = datetime(now_mm.year, now_mm.month, now_mm.day, 0, 0, 0, tzinfo=MM_TZ).isoformat()
         res = supabase.table("tasks").delete().eq("status", "done").lt("completed_at", cutoff).execute()
         return len(res.data or [])
     except Exception:
@@ -741,6 +745,10 @@ async def consume_pending_task_input(update: Update, context: ContextTypes.DEFAU
     list_txt, markup = _build_task_list_payload(show_done=bool(st.get("show_done", False)), page=int(st.get("page", 0) or 0))
     await msg.reply_text(list_txt, reply_markup=markup)
     return True
+
+
+
+
 
 
 
