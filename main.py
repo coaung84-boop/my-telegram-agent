@@ -861,7 +861,7 @@ async def post_init(application):
     except Exception as e:
         print(f"notify_render_deploy_if_pending error: {e}")
 
-    application.create_task(reminder_loop(application))
+    pass
 
 
 _LAST_CONFLICT_EXIT_TS = 0.0
@@ -920,6 +920,7 @@ async def _run_bot_async():
         print(f"delete_webhook error: {e}")
     await asyncio.sleep(3)
     await app.start()
+    asyncio.create_task(reminder_loop(app))
     await app.updater.start_polling(drop_pending_updates=True)
     if ADMIN_USER_ID:
         try:
@@ -951,6 +952,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
