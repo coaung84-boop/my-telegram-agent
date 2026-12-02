@@ -863,10 +863,10 @@ async def _on_error(update, context):
     if err and "Conflict" in err_str:
         import time
         now = time.monotonic()
-        if now - _LAST_CONFLICT_EXIT_TS > 20.0:
+        if now - _LAST_CONFLICT_EXIT_TS > 45.0:
             _LAST_CONFLICT_EXIT_TS = now
-            print("Telegram Conflict detected; waiting 5s before clean restart...")
-            await asyncio.sleep(5)
+            print("Telegram Conflict detected; waiting 12s before clean restart...")
+            await asyncio.sleep(12)
             os._exit(1)
 
 
@@ -901,6 +901,11 @@ def _build_application():
 async def _run_bot_async():
     app = _build_application()
     await app.initialize()
+    try:
+        await app.bot.delete_webhook(drop_pending_updates=True)
+    except Exception as e:
+        print(f"delete_webhook error: {e}")
+    await asyncio.sleep(3)
     await app.start()
     await app.updater.start_polling(drop_pending_updates=True)
     if ADMIN_USER_ID:
@@ -933,6 +938,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
