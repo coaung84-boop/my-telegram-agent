@@ -462,6 +462,8 @@ def _build_task_list_payload(show_done: bool = False, page: int = 0) -> tuple[st
         lines = [f"✅ **ပြီးစီးပြီး Task စာရင်း** ({len(done_rows)} ခု{pg_lbl})", ""]
         if not page_rows:
             lines.append("• ပြီးစီးထားတဲ့ task မရှိသေးပါဘူးရှင်။")
+        for _idx, _t in enumerate(page_rows, start=start_idx + 1):
+            _t["title"] = f"{_idx}. {_clean_task_title(_t.get('title') or '')}"
         for t in page_rows:
             _, cat, _ = _unpack_task_meta(t)
             lines.append(f"• ✓ **{_clean_task_title(t.get('title') or '')}** · {_category_label_mm(cat)}")
@@ -745,6 +747,10 @@ async def consume_pending_task_input(update: Update, context: ContextTypes.DEFAU
     list_txt, markup = _build_task_list_payload(show_done=bool(st.get("show_done", False)), page=int(st.get("page", 0) or 0))
     await msg.reply_text(list_txt, reply_markup=markup)
     return True
+
+
+
+
 
 
 
