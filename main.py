@@ -587,7 +587,7 @@ async def reminder_loop(app):
                         badge_line = f"{cat_lbl}" + (f" · {prio_badge}" if prio_badge else "")
                         mm_cal_short = format_myanmar_date_short(rem_mm)
 
-                        msg = f"⏰ {prefix}\"{title}\" လုပ်ရမယ့် အချိန်ရောက်ပါပြီ{ending}\n{badge_line}\n🗓 {mm_cal_short}"
+                        msg = f"⏰ {prefix}\"{title}\" အချိန်ရောက်ပါပြီ{ending}\n{badge_line}\n🗓 {mm_cal_short}"
                         if clean_reason:
                             msg += f"\n📝 အကြောင်းရင်း — {clean_reason}"
 
@@ -649,11 +649,13 @@ async def reminder_loop(app):
                         if next_rem_dt:
                             next_mm_cal = format_myanmar_date_short(next_rem_dt)
                             if rep_type == "school_days":
-                                msg += f"\n🔁 ကျောင်းဖွင့်ရက်တိုင်း ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_rem_dt.strftime('%m-%d %H:%M')} · {next_mm_cal})"
+                                msg += f"\n🔁 ကျောင်းဖွင့်ရက်တိုင်း ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_mm_cal})"
                             elif rep_type == "weekly":
-                                msg += f"\n🔁 အပတ်စဉ် {MYANMAR_WEEKDAYS[next_rem_dt.weekday()]} ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_rem_dt.strftime('%m-%d %H:%M')} · {next_mm_cal})"
+                                msg += f"\n🔁 အပတ်စဉ် {MYANMAR_WEEKDAYS[next_rem_dt.weekday()]} ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_mm_cal})"
                             elif rep_type == "daily":
-                                msg += f"\n🔁 နေ့စဉ် ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_rem_dt.strftime('%m-%d %H:%M')} · {next_mm_cal})"
+                                msg += f"\n🔁 နေ့စဉ် ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_mm_cal})"
+                            else:
+                                msg += f"\n🔁 ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_mm_cal})"
 
                             await _send_bot_long_message(app.bot, ADMIN_USER_ID, msg)
                             try:
@@ -665,7 +667,7 @@ async def reminder_loop(app):
                             except Exception as e_upd:
                                 print(f"[Reminder Next Repeat Update Error]: {e_upd}")
                         else:
-                            msg += f"\n\nပြီးသွားရင် \"ပြီးပြီ\" လို့ ပြောလိုက်ပါ{ending}"
+                            pass
                             sent_ok = False
                             for _attempt in range(3):
                                 try:
@@ -952,6 +954,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
