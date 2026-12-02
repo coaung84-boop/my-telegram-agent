@@ -560,7 +560,7 @@ async def reminder_loop(app):
                 res = supabase.table("tasks").select("*").eq("status", "pending").execute()
                 tasks = res.data or []
                 for t in tasks:
-                    rem_raw = t.get("remind_at") or t.get("due_at") or t.get("reminder_at")
+                    rem_raw = t.get("due_at") or t.get("remind_at") or t.get("reminder_at")
                     if not rem_raw:
                         continue
                     if t.get("reminded") is True:
@@ -590,13 +590,13 @@ async def reminder_loop(app):
                         print(f"[Reminder Trigger] id={t.get('id')} title={title!r} rem_mm={rem_mm.isoformat()} now_mm={now_mm.isoformat()}")
                         low_title = f"{title} {clean_reason or ''}".lower()
                         query_text = f"{title} {clean_reason or ''}".strip()
-                        is_all_summary = any(k in low_title for k in ("all groups summary", "groups summary"))
+                        is_all_summary = any(k in low_title for k in ("all groups summary", "all group summary", "groups summary"))
                         is_mgmt_report = any(k in low_title for k in ("management report", "umg report", "agm report", "management", "umg"))
                         is_single_or_any_report = ("group report" in low_title) or ("report" in low_title and "group" in low_title)
 
                         if is_mgmt_report:
                             try:
-                                q_mgmt = f"{query_text} management report for AGM and UMG".strip()
+                                q_mgmt = f"{query_text} today management report for AGM and UMG".strip()
                                 sum_txt = await asyncio.wait_for(
                                     asyncio.to_thread(
                                         get_group_report,
@@ -622,12 +622,13 @@ async def reminder_loop(app):
                                 msg += f"\n\n⚠️ Group summary ထုတ်ရာမှာ အဆင်မပြေပါ: {e}"
                         elif is_single_or_any_report:
                             try:
+                                q_grp = f"{query_text} today report".strip()
                                 sum_txt = await asyncio.wait_for(
                                     asyncio.to_thread(
                                         get_group_report,
                                         exact_group_name=None,
                                         day_mode="today",
-                                        user_query=query_text,
+                                        user_query=q_grp,
                                     ),
                                     timeout=90,
                                 )
@@ -635,7 +636,7 @@ async def reminder_loop(app):
                             except Exception as e:
                                 print(f"[Reminder Group Report Error]: {e}")
                                 msg += f"\n\n⚠️ Group report ထုတ်ရာမှာ အဆင်မပြေပါ: {e}"
-                                
+
                         rep_type = (t.get("repeat_type") or "once").strip().lower()
                         next_rem_dt = _compute_next_repeat_datetime(rem_mm, rep_type, now_mm)
 
@@ -651,16 +652,12 @@ async def reminder_loop(app):
                             await _send_bot_long_message(app.bot, ADMIN_USER_ID, msg)
                             try:
                                 supabase.table("tasks").update({
-                                    "remind_at": next_rem_dt.isoformat(),
                                     "due_at": next_rem_dt.isoformat(),
                                     "reminded": False,
                                     "updated_at": now_mm.isoformat(),
                                 }).eq("id", t["id"]).execute()
-                            except Exception:
-                                supabase.table("tasks").update({
-                                    "remind_at": next_rem_dt.isoformat(),
-                                    "reminded": False,
-                                }).eq("id", t["id"]).execute()
+                            except Exception as e_upd:
+                                print(f"[Reminder Next Repeat Update Error]: {e_upd}")
                         else:
                             msg += f"\n\nပြီးသွားရင် \"ပြီးပြီ\" လို့ ပြောလိုက်ပါ{ending}"
                             await _send_bot_long_message(app.bot, ADMIN_USER_ID, msg)
@@ -669,6 +666,8 @@ async def reminder_loop(app):
                                     "reminded": True,
                                     "updated_at": now_mm.isoformat(),
                                 }).eq("id", t["id"]).execute()
+                            except Exception as e_done_upd:
+                                print(f"[Reminder Mark Reminded Error]: {e_done_upd}")
                             except Exception:
                                 supabase.table("tasks").update({"reminded": True}).eq("id", t["id"]).execute()
 
