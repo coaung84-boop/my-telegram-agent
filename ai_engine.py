@@ -169,7 +169,7 @@ def call_ai_with_3tier_fallback(
                 errors.append(err_msg)
 
     # Tier 3B: Groq Fallback
-    groq_models = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"]
+    groq_models = ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
     for g_model in groq_models:
         try:
             completion = groq_client.with_options(timeout=12.0).chat.completions.create(
@@ -191,6 +191,10 @@ def call_ai_with_3tier_fallback(
 
     debug_tail = "\n".join(errors[-3:])
     return f"လောလောဆယ် AI ဆာဗာ ခဏအလုပ်များနေပါတယ်ရှင်၊ ခဏနေပြီး ထပ်စမ်းကြည့်ပေးပါ:\n{debug_tail}"
+
+
+
+
 
 
 
