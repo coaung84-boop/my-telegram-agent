@@ -585,7 +585,7 @@ async def reminder_loop(app):
                 res = supabase.table("tasks").select("*").eq("status", "pending").execute()
                 tasks = res.data or []
                 for t in tasks:
-                    rem_raw = t.get("remind_at")
+                    rem_raw = t.get("remind_at") or t.get("due_at") or t.get("reminder_at")
                     if not rem_raw:
                         continue
                     if t.get("reminded") is True:
@@ -615,7 +615,10 @@ async def reminder_loop(app):
                         low_title = f"{title} {clean_reason or ''}".lower()
                         if "all groups summary" in low_title or "group summary" in low_title:
                             try:
-                                sum_txt = await asyncio.to_thread(generate_all_groups_summary, "today")
+                                sum_txt = await asyncio.wait_for(
+                                    asyncio.to_thread(generate_all_groups_summary, "today"),
+                                    timeout=90,
+                                )
                                 if sum_txt:
                                     msg += f"\n\n📊 All Groups Summary\n{sum_txt}"
                             except Exception as e:
@@ -918,6 +921,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
