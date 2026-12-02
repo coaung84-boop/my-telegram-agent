@@ -662,16 +662,23 @@ async def reminder_loop(app):
                                 print(f"[Reminder Next Repeat Update Error]: {e_upd}")
                         else:
                             msg += f"\n\nပြီးသွားရင် \"ပြီးပြီ\" လို့ ပြောလိုက်ပါ{ending}"
-                            await _send_bot_long_message(app.bot, ADMIN_USER_ID, msg)
-                            try:
-                                supabase.table("tasks").update({
-                                    "reminded": True,
-                                    "updated_at": now_mm.isoformat(),
-                                }).eq("id", t["id"]).execute()
-                            except Exception as e_done_upd:
-                                print(f"[Reminder Mark Reminded Error]: {e_done_upd}")
-                            except Exception:
-                                supabase.table("tasks").update({"reminded": True}).eq("id", t["id"]).execute()
+                            sent_ok = False
+                            for _attempt in range(3):
+                                try:
+                                    await _send_bot_long_message(app.bot, ADMIN_USER_ID, msg)
+                                    sent_ok = True
+                                    break
+                                except Exception as e_send:
+                                    print(f"[Reminder Send Retry {_attempt + 1} Error] id={t.get('id')}: {e_send}")
+                                    await asyncio.sleep(2)
+                            if sent_ok:
+                                try:
+                                    supabase.table("tasks").update({
+                                        "reminded": True,
+                                        "updated_at": now_mm.isoformat(),
+                                    }).eq("id", t["id"]).execute()
+                                except Exception as e_done_upd:
+                                    print(f"[Reminder Mark Reminded Error]: {e_done_upd}")
 
         except Exception as e:
             print(f"Reminder loop error: {e}")
@@ -938,6 +945,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
