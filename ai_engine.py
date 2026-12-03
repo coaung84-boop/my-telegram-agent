@@ -110,7 +110,7 @@ def call_ai_with_3tier_fallback(
                     time.sleep(1.0)
 
     # Tier 2: Extra Gemini Models (3.8 Flash, 3.6 Flash, 4.0 Hydrogen) across keys
-    for tier_idx, gem_model in enumerate(["gemini-3.8-flash", "gemini-3.6-flash", "gemini-4.0-hydrogen"], start=2):
+    for tier_idx, gem_model in enumerate(["gemini-3.8-flash", "gemini-3.6-flash", "gemini-4-hydrogen"], start=2):
         for key_idx, g_client in enumerate(clients_to_try):
             try:
                 response = g_client.models.generate_content(
