@@ -109,28 +109,50 @@ def call_ai_with_3tier_fallback(
                 if attempt == 0:
                     time.sleep(1.0)
 
-    # Tier 2: Gemini 3.8 Flash (round-robin across keys)
-    for key_idx, g_client in enumerate(clients_to_try):
-        try:
-            response = g_client.models.generate_content(
-                model="gemini-3.8-flash",
-                contents=contents,
-                config=config,
-            )
-            if response and response.text and response.text.strip():
-                return _clean_thinzar_voice(response.text.strip())
-        except Exception as e:
-            err_msg = f"T2(K{key_idx+1}): {type(e).__name__} - {str(e)[:90]}"
-            print(err_msg)
-            errors.append(err_msg)
-
+    # Tier 2: Extra Gemini Models (3.8 Flash, 3.6 Flash, 4.0 Hydrogen) across keys
+    for tier_idx, gem_model in enumerate(["gemini-3.8-flash", "gemini-3.6-flash", "gemini-4.0-hydrogen"], start=2):
+        for key_idx, g_client in enumerate(clients_to_try):
+            try:
+                response = g_client.models.generate_content(
+                    model=gem_model,
+                    contents=contents,
+                    config=config,
+                )
+                if response and response.text and response.text.strip():
+                    return _clean_thinzar_voice(response.text.strip())
+            except Exception as e:
+                err_msg = f"T{tier_idx}({gem_model},K{key_idx+1}): {type(e).__name__} - {str(e)[:90]}"
+                print(err_msg)
+                errors.append(err_msg)
+                
     if audio_bytes:
         debug_tail = "\n".join(errors[-3:])
         return f"လောလောဆယ် AI ဆာဗာ ခဏအလုပ်များနေပါတယ်ရှင်၊ ခဏနေပြီး ထပ်စမ်းကြည့်ပေးပါ:\n{debug_tail}"
 
     safe_fallback_prompt = _trim_fallback_prompt(prompt_text, max_chars=4000)
 
-    # Tier 3A: OpenRouter Fallback
+    # Tier 3B: Groq Fallback (before OpenRouter)
+    groq_models = ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
+    for g_model in groq_models:
+        try:
+            completion = groq_client.with_options(timeout=12.0).chat.completions.create(
+                model=g_model,
+                messages=[
+                    {"role": "system", "content": STRICT_MYANMAR_SYSTEM},
+                    {"role": "user", "content": safe_fallback_prompt},
+                ],
+                temperature=0.4,
+            )
+            if completion and completion.choices and completion.choices[0].message.content:
+                txt = completion.choices[0].message.content.strip()
+                if txt:
+                    return _clean_thinzar_voice(txt)
+        except Exception as e:
+            err_msg = f"T3B({g_model}): {type(e).__name__} - {str(e)[:90]}"
+            print(err_msg)
+            errors.append(err_msg)
+
+    # Tier 3A (Last): OpenRouter Fallback
     if OPENROUTER_API_KEY:
         openrouter_models = [
             "openrouter/free",
@@ -167,27 +189,6 @@ def call_ai_with_3tier_fallback(
                 err_msg = f"T3A({or_model}): {type(e).__name__} - {str(e)[:90]}"
                 print(err_msg)
                 errors.append(err_msg)
-
-    # Tier 3B: Groq Fallback
-    groq_models = ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
-    for g_model in groq_models:
-        try:
-            completion = groq_client.with_options(timeout=12.0).chat.completions.create(
-                model=g_model,
-                messages=[
-                    {"role": "system", "content": STRICT_MYANMAR_SYSTEM},
-                    {"role": "user", "content": safe_fallback_prompt},
-                ],
-                temperature=0.4,
-            )
-            if completion and completion.choices and completion.choices[0].message.content:
-                txt = completion.choices[0].message.content.strip()
-                if txt:
-                    return _clean_thinzar_voice(txt)
-        except Exception as e:
-            err_msg = f"T3B({g_model}): {type(e).__name__} - {str(e)[:90]}"
-            print(err_msg)
-            errors.append(err_msg)
 
     debug_tail = "\n".join(errors[-3:])
     return f"လောလောဆယ် AI ဆာဗာ ခဏအလုပ်များနေပါတယ်ရှင်၊ ခဏနေပြီး ထပ်စမ်းကြည့်ပေးပါ:\n{debug_tail}"
