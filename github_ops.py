@@ -32,6 +32,7 @@ ALLOWED_GITHUB_FILES = {
 }
 
 _PENDING_PATCHES: dict[str, dict] = {}
+_PENDING_FILE_UPLOADS: dict[str, dict] = {}
 _PENDING_GETFILES: dict[str, str] = {}
 _PENDING_DEPLOY_FILE = "/tmp/thinzar_pending_deploy.json"
 _DEPLOY_WATCHDOG_TASK: asyncio.Task | None = None
@@ -568,6 +569,10 @@ async def handle_py_file_upload(update: Update, context: ContextTypes.DEFAULT_TY
     else:
         await msg.reply_text(f"❌ GitHub တင်ရာမှာ မအောင်မြင်ပါရှင်:\n{res.get('error')}")
     return True
+
+
+
+
 
 
 
