@@ -26,6 +26,7 @@ ALLOWED_GITHUB_FILES = {
     "memory_manager.py",
     "task_manager.py",
     "group_news_search.py",
+    "livescore_tracker.py",
     "voice_handler.py",
     "github_ops.py",
 }
@@ -35,6 +36,10 @@ MM_TZ = timezone(timedelta(hours=6, minutes=30))
 RETENTION_DAYS = 30
 NEWS_CACHE_TTL_SECONDS = 1800  # 30 minutes cache for /news & text summary
 MAX_GROUP_MEDIA_AI_PER_HOUR = 15
+
+# LiveScore Tracker Settings
+LIVESCORE_DOMAIN = "livescore.com"
+LIVESCORE_CACHE_TTL_SECONDS = 900  # 15 minutes cache
 
 MYANMAR_WEEKDAYS = [
     "တနင်္လာနေ့",
@@ -101,4 +106,8 @@ STRICT_MYANMAR_SYSTEM = (
     "အသုံးပြုသူ၏ Locked Core Rules၊ Profile၊ Style Preferences၊ အတိတ်မှတ်တမ်းနှင့် မြန်မာပြက္ခဒိန်အချက်အလက်များကို "
     "သေချာမှတ်မိပြီး အလိုက်သိသိနှင့် ဖြေပါ။"
 )
+
+
+
+
 
