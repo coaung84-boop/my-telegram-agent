@@ -51,6 +51,7 @@ from group_news_search import (
     handle_news_command,
     perform_hybrid_web_search,
 )
+from livescore_tracker import analyze_livescore_query
 from voice_handler import handle_voice_message
 from github_ops import (
     handle_patch_command,
@@ -960,6 +961,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
