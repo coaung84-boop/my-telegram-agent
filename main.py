@@ -816,6 +816,16 @@ User Prompt: {user_text}
         await update.message.reply_text(reply)
         return
 
+    if re.search(r"\blivescore\b|လိုက်စကော", user_text, flags=re.IGNORECASE):
+        reply = await asyncio.to_thread(analyze_livescore_query, user_text)
+        cleaned_reply = re.sub(r"\s*\[(?:Verified|Deduced|Unverified)\]\s*", " ", reply or "", flags=re.IGNORECASE)
+        cleaned_reply = re.sub(r"[ \t]+([။၊,.!?])", r"\1", cleaned_reply)
+        cleaned_reply = re.sub(r"[ \t]{2,}", " ", cleaned_reply).strip()
+        save_chat_message(user_id, "assistant", cleaned_reply)
+        evolve_user_profile(user_id, user_text, cleaned_reply)
+        await update.message.reply_text(cleaned_reply)
+        return
+
     history_ctx = recall_relevant_history(user_id, user_text, recent_limit=8, search_limit=10)
     available_groups = get_available_group_names()
     route = smart_route_and_parse(
@@ -970,6 +980,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
