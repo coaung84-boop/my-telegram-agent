@@ -245,6 +245,15 @@ async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(summary_text)
 
 
+async def livescore_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
+        return
+    await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+    q = update.message.text or "/livescore"
+    res_txt = await asyncio.to_thread(analyze_livescore_query, q)
+    await _send_long_message(update.message, res_txt)
+
+
 async def skills_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
         return
@@ -961,6 +970,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
