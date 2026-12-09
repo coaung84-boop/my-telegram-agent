@@ -920,6 +920,7 @@ def _build_application():
     app.add_handler(CommandHandler("groups", groups_command))
     app.add_handler(CommandHandler("groupsummary", groupsummary_command))
     app.add_handler(CommandHandler("news", news_command))
+    app.add_handler(CommandHandler("livescore", livescore_command))
     app.add_handler(CommandHandler("skills", skills_command))
     app.add_handler(CommandHandler("setrule", setrule_command))
     app.add_handler(CommandHandler("patch", handle_patch_command))
@@ -980,6 +981,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
