@@ -26,6 +26,7 @@ ALLOWED_GITHUB_FILES = {
     "memory_manager.py",
     "task_manager.py",
     "group_news_search.py",
+    "livescore_tracker.py",
     "voice_handler.py",
     "github_ops.py",
 }
@@ -567,6 +568,10 @@ async def handle_py_file_upload(update: Update, context: ContextTypes.DEFAULT_TY
     else:
         await msg.reply_text(f"❌ GitHub တင်ရာမှာ မအောင်မြင်ပါရှင်:\n{res.get('error')}")
     return True
+
+
+
+
 
 
 
