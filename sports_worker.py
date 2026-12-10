@@ -218,16 +218,16 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
 
     mode_queries = {
         "preview": (
-            f"{topic} match preview fixtures schedule lineup injury form standings {cur_date}",
-            f"{topic} head to head team news tactics stats key players prediction {cur_date}",
+            f"{topic} match preview head to head h2h fixtures venue kickoff injury team news {cur_date}",
+            f"{topic} prediction pundit tactics lineup form stats standings {cur_date}",
         ),
         "post": (
-            f"{topic} match result score report analysis stats goalscorers player ratings {cur_date}",
-            f"{topic} post match reaction turning point tactics performance standings {cur_date}",
+            f"{topic} match result full time score stats possession shots goalscorers report {cur_date}",
+            f"{topic} post match analysis turning point pundit reaction player ratings standings {cur_date}",
         ),
         "news": (
-            f"{topic} latest news team update squad injury suspension fixtures results {cur_date}",
-            f"{topic} club news manager update upcoming match stats standings {cur_date}",
+            f"{topic} latest news injury squad update fixtures results standings {cur_date}",
+            f"{topic} club news manager update stats transfer context {cur_date}",
         ),
         "transfers": (
             f"{topic} transfer news rumors deal signed bid target window {cur_date}",
@@ -238,8 +238,8 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             f"{topic} top stories standings match reports stats news {cur_date}",
         ),
         "debate": (
-            f"{topic} match form debate strengths weaknesses stats comparison {cur_date}",
-            f"{topic} results fixtures head to head team news verdict {cur_date}",
+            f"{topic} head to head form stats strengths weaknesses prediction {cur_date}",
+            f"{topic} pundit verdict match preview analysis comparison {cur_date}",
         ),
     }
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
@@ -269,58 +269,57 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
     mode_instructions = {
         "preview": (
             "ပွဲကြို (Match Preview) ကဏ္ဍအတွက် အချက်အလက်စုံစုံနဲ့ ထိထိမိမိ ရေးပါ။ "
-            "ပွဲရက်/အချိန်/ကွင်း/ပြိုင်ပွဲ၊ လက်ရှိ ဖောင်နှင့် မကြာသေးမီက ပွဲရလဒ်များ၊ "
-            "H2H ရလဒ်များနှင့် အရင် ထိပ်တိုက်တွေ့ဆုံမှု သမိုင်းအချက်အလက်များ၊ "
-            "ကစားကွက်နှင့် နည်းဗျူဟာ သုံးသပ်ချက် (တိုက်စစ်/ခံစစ်/ကွင်းလယ် နှိုင်းယှဉ်ချက်၊ သတင်း/ဒဏ်ရာ အခြေအနေ) "
-            "နှင့် ခန့်မှန်းရလဒ် (Prediction) တို့ကို ရှင်းလင်းပြတ်သားစွာ ဖော်ပြပါ။ "
-            "နိဒါန်း/နိဂုံး စကားပိုတွေကို တိုတိုတုတ်တုတ် ထားပါ။"
+            "ပွဲရက်/အချိန်/ကွင်း/ပြိုင်ပွဲ (ရှိသည့် data အတိုင်း)၊ နှိုင်းယှဉ်ချက် bullet များ (ရပ်တည်မှု၊ ဂိုးသွင်း/ပေးဂိုး၊ လတ်တလော ရလဒ်များ)၊ "
+            "H2H ရလဒ်များနှင့် ထိပ်တိုက်တွေ့ဆုံမှု သမိုင်းအချက်အလက်များ၊ "
+            "ကစားဟန်နှင့် နည်းဗျူဟာ သုံးသပ်ချက် (တိုက်စစ်/ခံစစ်/ကွင်းလယ် နှိုင်းယှဉ်ချက်၊ သတင်း/ဒဏ်ရာ/လူစာရင်း အခြေအနေ၊ "
+            "data ထဲပါ ကျွမ်းကျင်သူ/သုံးသပ်ချက်အမြင်များ ရှိလျှင် ထည့်သွင်းခြင်း) နှင့် "
+            "ခန့်မှန်းရလဒ် (Prediction) တို့ကို ရှင်းလင်းပြတ်သားစွာ ခွဲခြားဖော်ပြပါ။"
         ),
         "post": (
-            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ကဏ္ဍအတွက် အသေးစိတ် ဝေဝေဆာဆာ ရေးပါ။ "
-            "ပွဲရလဒ်၊ ဂိုးသွင်းသူ/အဓိက ဖြစ်ရပ်များ၊ ပွဲအတွင်း အလှည့်အပြောင်းများ (Turning Points)၊ "
-            "စွမ်းဆောင်ရည်/ကိန်းဂဏန်း သုံးသပ်ချက်၊ အသင်းနှစ်သင်း၏ အားသာချက်/အားနည်းချက် နှင့် "
-            "နောက်ဆက်တွဲ သက်ရောက်မှုများကို ခေါင်းစဉ်ခွဲများဖြင့် စုံလင်စွာ ရေးပါ။"
+            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ကဏ္ဍအတွက် အသေးစိတ် ခွဲခြမ်းစိတ်ဖြာ ရေးပါ။ "
+            "ပွဲပြီးရလဒ်၊ ဂိုးသွင်းသူ/အဓိက ဖြစ်ရပ်များ၊ stats/ကိန်းဂဏန်း နှိုင်းယှဉ်ချက်များ၊ "
+            "ပွဲအတွင်း အလှည့်အပြောင်းများ၊ အသင်းနှစ်သင်း၏ အားသာချက်/အားနည်းချက်၊ "
+            "ကျွမ်းကျင်သူ/သုံးသပ်ချက်အမြင်များ (data ထဲပါလျှင်) နှင့် နောက်ဆက်တွဲ သုံးသပ်ချက်ကို "
+            "ကဏ္ဍခွဲများဖြင့် ပြည့်စုံစွာ ဖော်ပြပါ။"
         ),
         "news": (
-            "အသင်း/ခေါင်းစဉ် နောက်ဆုံးရ သတင်းစုံ (Latest News) ကဏ္ဍအတွက် အသေးစိတ် ဝေဝေဆာဆာ ရေးပါ။ "
-            "သက်ဆိုင်ရာ အသင်း/ခေါင်းစဉ်နှင့် တိုက်ရိုက်သက်ဆိုင်သော နောက်ဆုံးရ သတင်းအချက်အလက်များ၊ "
-            "လတ်တလော ပွဲရလဒ်/ပွဲစဉ်များ၊ ကစားသမား/နည်းပြ/အသင်း အခြေအနေများ နှင့် "
-            "သုံးသပ်ချက်များကို ကဏ္ဍခွဲများဖြင့် အပြည့်အစုံ စုစည်းဖော်ပြပါ။"
+            "အသင်း/ခေါင်းစဉ် နောက်ဆုံးရ သတင်းစုံ (Latest News) ကဏ္ဍအတွက် ကဏ္ဍခွဲများဖြင့် အသေးစိတ် ရေးပါ။ "
+            "လတ်တလော သတင်းအချက်အလက်များ၊ ပွဲရလဒ်/ပွဲစဉ် အခြေအနေများ၊ ဒဏ်ရာ/လူစာရင်း/အသင်း အခြေအနေများ၊ "
+            "stats/context နှင့် သုံးသပ်ချက်များကို စုံစုံစိစိ ဖော်ပြပါ။"
         ),
         "transfers": (
-            "အပြောင်းအရွှေ့ သတင်း (Transfer News) ကဏ္ဍအတွက် အသေးစိတ် ဝေဝေဆာဆာ ရေးပါ။ "
-            "လက်ရှိ ထွက်ပေါ်နေသော အပြောင်းအရွှေ့ သတင်းများ၊ ပစ်မှတ်/စိတ်ဝင်စားခံနေရသည့် ကစားသမားများ၊ "
-            "သတင်းရင်းမြစ်/အခြေအနေ၊ အသင်း၏ လိုအပ်ချက်နှင့် ကိုက်ညီမှု/ဖြစ်နိုင်ခြေ သုံးသပ်ချက်ကို "
-            "အချက်အလက်စုံစွာ ဖော်ပြပါ။"
+            "အပြောင်းအရွှေ့ သတင်း (Transfer News) ကဏ္ဍအတွက် အချက်အလက်စုံစွာ ရေးပါ။ "
+            "လက်ရှိ ထွက်ပေါ်နေသော အပြောင်းအရွှေ့ သတင်းများ၊ ကစားသမားများ၊ သတင်းအခြေအနေ/အချက်အလက်များ နှင့် "
+            "အသင်း၏ လိုအပ်ချက်/ဖြစ်နိုင်ခြေ သုံးသပ်ချက်ကို ရှင်းလင်းစွာ ဖော်ပြပါ။"
         ),
         "daily": (
-            "နေ့စဉ် ထူးခြားသတင်းများ (Daily Highlights) ကဏ္ဍအတွက် အသေးစိတ် ဝေဝေဆာဆာ ရေးပါ။ "
-            "ယနေ့/မကြာသေးမီက ထူးခြားသော ဘောလုံးသတင်းများ၊ အဓိက ပွဲရလဒ်များ၊ "
-            "အချက်အလက်/ကိန်းဂဏန်းများ နှင့် သုံးသပ်ချက်များကို ကဏ္ဍခွဲများဖြင့် စုံလင်စွာ ဖော်ပြပါ။"
+            "နေ့စဉ် ထူးခြားသတင်းများ (Daily Highlights) ကဏ္ဍအတွက် အချက်အလက်စုံစွာ ရေးပါ။ "
+            "ထူးခြားသတင်းများ၊ အဓိက ပွဲရလဒ်များ၊ stats/ကိန်းဂဏန်းများ နှင့် သုံးသပ်ချက်များကို "
+            "ကဏ္ဍခွဲများဖြင့် ဖတ်ရလွယ်အောင် စုစည်းဖော်ပြပါ။"
         ),
         "debate": (
-            "နှစ်ဖက် အမြင်ဆွေးနွေးခန်း (Debate) ကဏ္ဍအတွက် အသေးစိတ် ဝေဝေဆာဆာ ရေးပါ။ "
-            "ပေးထားသော data၊ ဖောင်၊ ရလဒ်နှင့် ကိန်းဂဏန်းများကို အခြေခံ၍ "
-            "နှစ်ဖက် အမြင်/အကြောင်းပြချက်များ၊ အချက်အလက် နှိုင်းယှဉ်ချက်များ နှင့် "
-            "သုံးသပ်ချက်ကို ရှင်းလင်းပြတ်သားစွာ ဖော်ပြပါ။"
+            "နှစ်ဖက် အမြင်ဆွေးနွေးခန်း (Debate) ကဏ္ဍအတွက် အချက်အလက်အခြေခံ သုံးသပ်ချက် ရေးပါ။ "
+            "ပေးထားသော data၊ ဖောင်၊ ရလဒ်နှင့် ကိန်းဂဏန်းများကို အခြေခံ၍ နှစ်ဖက် အမြင်/အကြောင်းပြချက်များ၊ "
+            "နှိုင်းယှဉ်ချက်များ နှင့် ခန့်မှန်း/သုံးသပ်ချက်ကို ပြတ်သားစွာ ဖော်ပြပါ။"
         ),
     }
 
     platform_instructions = {
         "facebook": (
             "Platform က Facebook သီးသန့်ဖြစ်သည်။ "
-            "ဆွဲဆောင်မှုရှိသော ခေါင်းစဉ်၊ ကဏ္ဍခွဲများ၊ data/stats/form/analysis အချက်အလက် အပြည့်အစုံ နှင့် "
-            "စာဖတ်သူများ ဆွေးနွေးနိုင်မည့် မေးခွန်း/နိဂုံး ပါဝင်သော ရှည်လျားပြည့်စုံသည့် Facebook post တစ်ခုတည်းကို မြန်မာဘာသာဖြင့် ရေးပါ။"
+            "ရှင်းလင်းသော ခေါင်းစဉ်၊ ခေါင်းစဉ်ခွဲများ (Section headings)၊ bullet point များ၊ "
+            "data/stats/H2H/tactics/prediction အချက်အလက် အပြည့်အစုံ နှင့် တိုတိုတုတ်တုတ် comment မေးခွန်း/နိဂုံး ပါဝင်သော "
+            "Facebook post တစ်ခုတည်းကို မြန်မာဘာသာဖြင့် ရေးပါ။"
         ),
         "tiktok": (
             "Platform က TikTok သီးသန့်ဖြစ်သည်။ "
-            "Short video script ပုံစံ (Hook + data/stats/analysis အချက်အလက် ပြည့်စုံသော အပိုင်းများ + CTA) ဖြင့် "
+            "Short video script ပုံစံ (Hook + data/stats/H2H/prediction အချက်အလက် ပြည့်စုံသော အပိုင်းများ + တိုတိုတုတ်တုတ် CTA) ဖြင့် "
             "သွက်လက်ပြည့်စုံစွာ မြန်မာဘာသာဖြင့် ရေးပါ။"
         ),
         "youtube": (
             "Platform က YouTube သီးသန့်ဖြစ်သည်။ "
-            "Video script / detailed outline ပုံစံ (Intro + အပိုင်းခွဲ အသေးစိတ် data/stats/analysis ဆွေးနွေးချက်များ + Conclusion) ဖြင့် "
-            "ပြည့်စုံဝေဝေဆာဆာ မြန်မာဘာသာဖြင့် ရေးပါ။"
+            "Video script / detailed outline ပုံစံ (Intro + အပိုင်းခွဲ အသေးစိတ် data/stats/H2H/tactics/prediction ဆွေးနွေးချက်များ + Conclusion) ဖြင့် "
+            "ပြည့်စုံစွာ မြန်မာဘာသာဖြင့် ရေးပါ။"
         ),
     }
 
@@ -347,7 +346,7 @@ Platform ညွှန်ကြားချက်:
 1. အခြား platform များအတွက် script/draft များ မရေးပါနှင့်။ "{target_platform}" တစ်ခုတည်းအတွက်သာ ထုတ်ပေးပါ။
 2. Topic / အသင်း / ပွဲစဉ်နှင့် တိုက်ရိုက်မသက်ဆိုင်သော အခြားအသင်း/ပွဲစဉ်/ကစားသမား သတင်းများကို ရောမထည့်ပါနှင့်။
 3. Data ထဲတွင် ပါဝင်သော ရလဒ်၊ ဖောင်၊ အချက်အလက်၊ ကိန်းဂဏန်းနှင့် အကြောင်းအရာများကို အခြေခံ၍ အသေးစိတ် ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ။ Data ထဲတွင် မပါသော ရလဒ်/ကိန်းဂဏန်းကို လုပ်ကြံမရေးပါနှင့်။
-4. အတိုချုပ် မရေးပါနှင့် — ကဏ္ဍခွဲများ၊ အချက်အလက်များ၊ နှိုင်းယှဉ်ချက်များနှင့် သုံးသပ်ချက်များကို ဝေဝေဆာဆာ ပြည့်စုံစွာ ရေးပါ။
+4. နိဒါန်း/နိဂုံး စကားပိုများ (အပိုပြောစကားများ) ကို လျှော့ချပြီး ကဏ္ဍခွဲများ၊ bullet points များ၊ data/stats/H2H/analysis နှင့် ခန့်မှန်းချက်များကို လိုရင်းထိမိစွာ ဝေဝေဆာဆာ ရေးပါ။
 5. ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ 'မောင်' ဟု မသုံးပါနှင့်။
 6. JSON format တစ်ခုတည်းဖြင့် အောက်ပါ key နှစ်ခုသာ ပြန်ဖြေပါ:
 {{
@@ -505,9 +504,5 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
-
-
 
 
