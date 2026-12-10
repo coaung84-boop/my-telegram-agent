@@ -313,8 +313,8 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             lambda: supabase.table("sports_media_jobs").insert({
                 "requested_by": update.effective_user.id,
                 "topic": topic,
-                "platforms": platforms,
-                "job_type": "script",
+                "platforms": [single_platform],
+                "job_type": mode,
                 "status": "queued",
                 "updated_at": datetime.now(MM_TZ).isoformat(),
             }).execute()
@@ -1059,6 +1059,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
