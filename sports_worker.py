@@ -132,7 +132,7 @@ def _normalize_single_platform(platforms: list | None) -> str:
 _ROTATION_CURSOR = 0
 
 
-def _call_sports_ai(prompt: str) -> tuple[str, str]:
+def _call_sports_ai(prompt: str, max_tokens: int = 4096) -> tuple[str, str]:
     global _ROTATION_CURSOR
     if not GEMINI_KEYS:
         return "", "Gemini keys not set"
@@ -150,11 +150,14 @@ def _call_sports_ai(prompt: str) -> tuple[str, str]:
     for step, (model, k_idx, key_val) in enumerate(ordered):
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key_val}"
-            r = requests.post(
-                url,
-                json={"contents": [{"parts": [{"text": prompt}]}]},
-                timeout=45,
-            )
+            payload = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "temperature": 0.65,
+                    "maxOutputTokens": max_tokens,
+                },
+            }
+            r = requests.post(url, json=payload, timeout=60)
             if r.status_code == 200:
                 parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
                 txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
@@ -181,9 +184,9 @@ def _search_bucket_rich(
     query: str,
     domains: list[str],
     time_range: str = "week",
-    max_results: int = 5,
+    max_results: int = 6,
     label: str = "Src",
-    snippet_len: int = 450,
+    snippet_len: int = 750,
 ) -> str:
     if not tavily_client or not domains:
         return ""
@@ -215,38 +218,39 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
 
     mode_queries = {
         "preview": (
-            f"{topic} match preview fixtures schedule lineup injury form {cur_date}",
-            f"{topic} head to head team news tactics prediction {cur_date}",
+            f"{topic} match preview fixtures schedule lineup injury form standings {cur_date}",
+            f"{topic} head to head team news tactics stats key players prediction {cur_date}",
         ),
         "post": (
-            f"{topic} match result score report analysis player ratings {cur_date}",
-            f"{topic} post match reaction stats turning point {cur_date}",
+            f"{topic} match result score report analysis stats goalscorers player ratings {cur_date}",
+            f"{topic} post match reaction turning point tactics performance standings {cur_date}",
         ),
         "news": (
-            f"{topic} latest news team update squad injury fixtures results {cur_date}",
-            f"{topic} club news manager update upcoming match {cur_date}",
+            f"{topic} latest news team update squad injury suspension fixtures results {cur_date}",
+            f"{topic} club news manager update upcoming match stats standings {cur_date}",
         ),
         "transfers": (
-            f"{topic} transfer news rumors deal signed target window {cur_date}",
-            f"{topic} transfer update contract loan fee speculation {cur_date}",
+            f"{topic} transfer news rumors deal signed bid target window {cur_date}",
+            f"{topic} transfer update contract loan fee player news {cur_date}",
         ),
         "daily": (
-            f"{topic} football news results scores headlines today {cur_date}",
-            f"{topic} top stories fixtures standings news {cur_date}",
+            f"{topic} football news results scores headlines fixtures today {cur_date}",
+            f"{topic} top stories standings match reports stats news {cur_date}",
         ),
         "debate": (
-            f"{topic} match form debate strengths weaknesses comparison {cur_date}",
-            f"{topic} results fixtures team news verdict {cur_date}",
+            f"{topic} match form debate strengths weaknesses stats comparison {cur_date}",
+            f"{topic} results fixtures head to head team news verdict {cur_date}",
         ),
     }
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
 
-    ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 6, "LiveScore", 450)
-    ls_2 = _search_bucket_rich(f"{topic} scores fixtures results {cur_date}", [LIVESCORE_DOMAIN], "month", 5, "LiveScore-Archive", 400)
-    livescore_txt = "\n".join([x for x in (ls_1, ls_2) if x])
+    ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 7, "LiveScore-Main", 750)
+    ls_2 = _search_bucket_rich(f"{topic} scores fixtures results news {cur_date}", [LIVESCORE_DOMAIN], "month", 6, "LiveScore-ScoresNews", 650)
+    ls_3 = _search_bucket_rich(f"{topic} predictions standings form stats {cur_date}", [LIVESCORE_DOMAIN], "month", 5, "LiveScore-StatsForm", 650)
+    livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3) if x])
 
-    ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 6, f"Sports-{mode_norm.upper()}", 450)
-    ex_2 = _search_bucket_rich(f"{topic} news update {cur_date}", EXTRA_SPORTS_DOMAINS, "month", 4, "Sports-Context", 380)
+    ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 7, f"Sports-{mode_norm.upper()}", 750)
+    ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "month", 6, "Sports-DeepStats", 650)
     extra_txt = "\n".join([x for x in (ex_1, ex_2) if x])
 
     return {
@@ -264,33 +268,39 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
 
     mode_instructions = {
         "preview": (
-            "ပွဲကြို (Match Preview) ကဏ္ဍအတွက် သီးသန့် ရေးပါ။ "
-            "ပွဲစဉ်/အချိန် (ရှိလျှင်)၊ အသင်းနှစ်သင်း၏ လက်ရှိ ဖောင်နှင့် ရလဒ်များ၊ "
-            "ထိပ်တိုက်တွေ့ဆုံမှု/အခြေအနေ၊ ဒဏ်ရာ/ကစားသမား သတင်းများ နှင့် ပွဲကြို သုံးသပ်ချက်ကို စုံစုံစိစိ ဖော်ပြပါ။"
+            "ပွဲကြို (Match Preview) ကဏ္ဍအတွက် အသေးစိတ် ဝေဝေဆာဆာ ရေးပါ။ "
+            "ပွဲစဉ်/အချိန်/ကွင်း/ပြိုင်ပွဲ (ရှိလျှင်)၊ နှစ်သင်း၏ လက်ရှိ ဖောင်နှင့် မကြာသေးမီက ပွဲရလဒ်များ၊ "
+            "ထိပ်တိုက်တွေ့ဆုံမှု/အမှတ်ပေးဇယား အခြေအနေ၊ ဒဏ်ရာ/ပွဲပယ်/လူစာရင်း သတင်းများ၊ "
+            "တိုက်စစ်-ခံစစ်/ကိန်းဂဏန်း အချက်အလက်များ နှင့် နက်ရှိုင်းသော ပွဲကြို သုံးသပ်ချက်ကို "
+            "ခေါင်းစဉ်ခွဲများဖြင့် ပြည့်စုံစွာ ဖော်ပြပါ။"
         ),
         "post": (
-            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ကဏ္ဍအတွက် သီးသန့် ရေးပါ။ "
-            "ပွဲရလဒ်၊ ပွဲအတွင်း အဓိက အလှည့်အပြောင်းများ၊ တိုက်စစ်/ခံစစ် စွမ်းဆောင်ရည် နှင့် "
-            "နောက်ဆက်တွဲ သက်ရောက်မှုများကို သေချာ ခွဲခြမ်းစိတ်ဖြာ ဖော်ပြပါ။"
+            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ကဏ္ဍအတွက် အသေးစိတ် ဝေဝေဆာဆာ ရေးပါ။ "
+            "ပွဲရလဒ်၊ ဂိုးသွင်းသူ/အဓိက ဖြစ်ရပ်များ၊ ပွဲအတွင်း အလှည့်အပြောင်းများ (Turning Points)၊ "
+            "စွမ်းဆောင်ရည်/ကိန်းဂဏန်း သုံးသပ်ချက်၊ အသင်းနှစ်သင်း၏ အားသာချက်/အားနည်းချက် နှင့် "
+            "နောက်ဆက်တွဲ သက်ရောက်မှုများကို ခေါင်းစဉ်ခွဲများဖြင့် စုံလင်စွာ ရေးပါ။"
         ),
         "news": (
-            "အသင်း/ခေါင်းစဉ် နောက်ဆုံးရ သတင်းစုံ (Latest News) ကဏ္ဍအတွက် သီးသန့် ရေးပါ။ "
-            "သက်ဆိုင်ရာ အသင်း/ခေါင်းစဉ်နှင့် တိုက်ရိုက်သက်ဆိုင်သော နောက်ဆုံးရ သတင်းအချက်အလက်များကို "
-            "ကဏ္ဍခွဲ/အချက်အလက်အလိုက် ရှင်းလင်းစုံလင်စွာ စုစည်းဖော်ပြပါ။"
+            "အသင်း/ခေါင်းစဉ် နောက်ဆုံးရ သတင်းစုံ (Latest News) ကဏ္ဍအတွက် အသေးစိတ် ဝေဝေဆာဆာ ရေးပါ။ "
+            "သက်ဆိုင်ရာ အသင်း/ခေါင်းစဉ်နှင့် တိုက်ရိုက်သက်ဆိုင်သော နောက်ဆုံးရ သတင်းအချက်အလက်များ၊ "
+            "လတ်တလော ပွဲရလဒ်/ပွဲစဉ်များ၊ ကစားသမား/နည်းပြ/အသင်း အခြေအနေများ နှင့် "
+            "သုံးသပ်ချက်များကို ကဏ္ဍခွဲများဖြင့် အပြည့်အစုံ စုစည်းဖော်ပြပါ။"
         ),
         "transfers": (
-            "အပြောင်းအရွှေ့ သတင်း (Transfer News) ကဏ္ဍအတွက် သီးသန့် ရေးပါ။ "
-            "လက်ရှိ ထွက်ပေါ်နေသော အပြောင်းအရွှေ့ သတင်းများ၊ စိတ်ဝင်စားနေသည့် ကစားသမားများ၊ "
-            "အသင်း၏ လိုအပ်ချက်နှင့် ကိုက်ညီမှု/ဖြစ်နိုင်ခြေ သုံးသပ်ချက်ကို ဖော်ပြပါ။"
+            "အပြောင်းအရွှေ့ သတင်း (Transfer News) ကဏ္ဍအတွက် အသေးစိတ် ဝေဝေဆာဆာ ရေးပါ။ "
+            "လက်ရှိ ထွက်ပေါ်နေသော အပြောင်းအရွှေ့ သတင်းများ၊ ပစ်မှတ်/စိတ်ဝင်စားခံနေရသည့် ကစားသမားများ၊ "
+            "သတင်းရင်းမြစ်/အခြေအနေ၊ အသင်း၏ လိုအပ်ချက်နှင့် ကိုက်ညီမှု/ဖြစ်နိုင်ခြေ သုံးသပ်ချက်ကို "
+            "အချက်အလက်စုံစွာ ဖော်ပြပါ။"
         ),
         "daily": (
-            "နေ့စဉ် ထူးခြားသတင်းများ (Daily Highlights) ကဏ္ဍအတွက် သီးသန့် ရေးပါ။ "
-            "ယနေ့/မကြာသေးမီက ထူးခြားသော ဘောလုံးသတင်းနှင့် ပွဲရလဒ် အချက်အလက်များကို "
-            "ဖတ်ရလွယ်အောင် အချက်အလက်စုံစွာ စုစည်းဖော်ပြပါ။"
+            "နေ့စဉ် ထူးခြားသတင်းများ (Daily Highlights) ကဏ္ဍအတွက် အသေးစိတ် ဝေဝေဆာဆာ ရေးပါ။ "
+            "ယနေ့/မကြာသေးမီက ထူးခြားသော ဘောလုံးသတင်းများ၊ အဓိက ပွဲရလဒ်များ၊ "
+            "အချက်အလက်/ကိန်းဂဏန်းများ နှင့် သုံးသပ်ချက်များကို ကဏ္ဍခွဲများဖြင့် စုံလင်စွာ ဖော်ပြပါ။"
         ),
         "debate": (
-            "နှစ်ဖက် အမြင်ဆွေးနွေးခန်း (Debate) ကဏ္ဍအတွက် သီးသန့် ရေးပါ။ "
-            "ပေးထားသော data ကို အခြေခံ၍ နှစ်ဖက် အမြင်/အကြောင်းပြချက်များ နှင့် "
+            "နှစ်ဖက် အမြင်ဆွေးနွေးခန်း (Debate) ကဏ္ဍအတွက် အသေးစိတ် ဝေဝေဆာဆာ ရေးပါ။ "
+            "ပေးထားသော data၊ ဖောင်၊ ရလဒ်နှင့် ကိန်းဂဏန်းများကို အခြေခံ၍ "
+            "နှစ်ဖက် အမြင်/အကြောင်းပြချက်များ၊ အချက်အလက် နှိုင်းယှဉ်ချက်များ နှင့် "
             "သုံးသပ်ချက်ကို ရှင်းလင်းပြတ်သားစွာ ဖော်ပြပါ။"
         ),
     }
@@ -298,18 +308,18 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
     platform_instructions = {
         "facebook": (
             "Platform က Facebook သီးသန့်ဖြစ်သည်။ "
-            "ဆွဲဆောင်မှုရှိသော ခေါင်းစဉ်၊ အချက်အလက်စုံလင်သော ကဏ္ဍအလိုက် သုံးသပ်ချက် နှင့် "
-            "စာဖတ်သူများ ဆွေးနွေးနိုင်မည့် မေးခွန်း/နိဂုံး ပါဝင်သော Facebook post တစ်ခုတည်းကို မြန်မာဘာသာဖြင့် ရေးပါ။"
+            "ဆွဲဆောင်မှုရှိသော ခေါင်းစဉ်၊ ကဏ္ဍခွဲများ၊ data/stats/form/analysis အချက်အလက် အပြည့်အစုံ နှင့် "
+            "စာဖတ်သူများ ဆွေးနွေးနိုင်မည့် မေးခွန်း/နိဂုံး ပါဝင်သော ရှည်လျားပြည့်စုံသည့် Facebook post တစ်ခုတည်းကို မြန်မာဘာသာဖြင့် ရေးပါ။"
         ),
         "tiktok": (
             "Platform က TikTok သီးသန့်ဖြစ်သည်။ "
-            "Short video script ပုံစံ (Hook + အချက်အလက်/သုံးသပ်ချက် အဓိကအချက်များ + CTA) ဖြင့် "
-            "သွက်လက်ရှင်းလင်းစွာ မြန်မာဘာသာဖြင့် ရေးပါ။"
+            "Short video script ပုံစံ (Hook + data/stats/analysis အချက်အလက် ပြည့်စုံသော အပိုင်းများ + CTA) ဖြင့် "
+            "သွက်လက်ပြည့်စုံစွာ မြန်မာဘာသာဖြင့် ရေးပါ။"
         ),
         "youtube": (
             "Platform က YouTube သီးသန့်ဖြစ်သည်။ "
-            "Video script / outline ပုံစံ (Intro + အပိုင်းခွဲ အသေးစိတ် ဆွေးနွေးချက်များ + Conclusion) ဖြင့် "
-            "ပြည့်စုံစွာ မြန်မာဘာသာဖြင့် ရေးပါ။"
+            "Video script / detailed outline ပုံစံ (Intro + အပိုင်းခွဲ အသေးစိတ် data/stats/analysis ဆွေးနွေးချက်များ + Conclusion) ဖြင့် "
+            "ပြည့်စုံဝေဝေဆာဆာ မြန်မာဘာသာဖြင့် ရေးပါ။"
         ),
     }
 
@@ -335,15 +345,16 @@ Platform ညွှန်ကြားချက်:
 စည်းမျဉ်းများ:
 1. အခြား platform များအတွက် script/draft များ မရေးပါနှင့်။ "{target_platform}" တစ်ခုတည်းအတွက်သာ ထုတ်ပေးပါ။
 2. Topic / အသင်း / ပွဲစဉ်နှင့် တိုက်ရိုက်မသက်ဆိုင်သော အခြားအသင်း/ပွဲစဉ်/ကစားသမား သတင်းများကို ရောမထည့်ပါနှင့်။
-3. Data ထဲတွင် မပါသော ရလဒ်၊ ကိန်းဂဏန်း၊ အပြောင်းအရွှေ့ကြေး သို့မဟုတ် ဖြစ်ရပ်များကို လုပ်ကြံမရေးပါနှင့်။
-4. ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ 'မောင်' ဟု မသုံးပါနှင့်။
-5. JSON format တစ်ခုတည်းဖြင့် အောက်ပါ key နှစ်ခုသာ ပြန်ဖြေပါ:
+3. Data ထဲတွင် ပါဝင်သော ရလဒ်၊ ဖောင်၊ အချက်အလက်၊ ကိန်းဂဏန်းနှင့် အကြောင်းအရာများကို အခြေခံ၍ အသေးစိတ် ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ။ Data ထဲတွင် မပါသော ရလဒ်/ကိန်းဂဏန်းကို လုပ်ကြံမရေးပါနှင့်။
+4. အတိုချုပ် မရေးပါနှင့် — ကဏ္ဍခွဲများ၊ အချက်အလက်များ၊ နှိုင်းယှဉ်ချက်များနှင့် သုံးသပ်ချက်များကို ဝေဝေဆာဆာ ပြည့်စုံစွာ ရေးပါ။
+5. ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ 'မောင်' ဟု မသုံးပါနှင့်။
+6. JSON format တစ်ခုတည်းဖြင့် အောက်ပါ key နှစ်ခုသာ ပြန်ဖြေပါ:
 {{
   "content": "...",
   "media_prompts": ["..."]
 }}
 """
-    raw, ai_err = _call_sports_ai(prompt)
+    raw, ai_err = _call_sports_ai(prompt, max_tokens=4096)
     if not raw.strip():
         raise RuntimeError(ai_err or "All AI providers returned empty response")
 
