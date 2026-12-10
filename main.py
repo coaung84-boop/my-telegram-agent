@@ -323,11 +323,11 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             f"⚽ Sports Media Job #{job_id} ကို Queue ထဲ ထည့်ပေးလိုက်ပါပြီရှင်\n"
             f"• Topic: `{topic}`\n"
-            f"• Platforms: `{', '.join(platforms)}`"
+            f"• Mode: `{mode}`\n"
+            f"• Platform: `{single_platform}`"
         )
     except Exception as e:
         await update.message.reply_text(f"❌ Job ထည့်ရာမှာ အဆင်မပြေပါရှင်: {e}")
-
 
 async def skills_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
