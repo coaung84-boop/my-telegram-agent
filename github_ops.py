@@ -465,27 +465,25 @@ async def handle_patch_command(update: Update, context: ContextTypes.DEFAULT_TYP
         await update.message.reply_text(f"❌ {cur_file.get('error')}")
         return
 
-    ok_apply, preview_full, apply_err = apply_hunks_to_source(cur_file.get("content") or "", hunks)
+    orig_content = cur_file.get("content") or ""
+    orig_lines_cnt = max(1, len(orig_content.splitlines()))
+    ok_apply, preview_full, apply_err = apply_hunks_to_source(orig_content, hunks)
     if not ok_apply:
-        status_msg = await _update_status_msg(
-            status_msg,
-            f"⚠️ Hunk match error: {apply_err}\n🔧 AI နဲ့ ညှိပြီး ပြန်ပြင်နေပါတယ်...",
+        await _safe_delete_message(status_msg)
+        await update.message.reply_text(
+            f"❌ {apply_err}\n"
+            "`SEARCH` စာသားကို မူရင်းဖိုင်နဲ့ တိုက်စစ်ပြီး ထပ်ပို့ပေးပါနော်။"
         )
-        fix_prompt = (
-            f"Apply the requested patch intent cleanly to `{target_file}`.\n"
-            f"Reason/Error: {apply_err}\n"
-            f"Patch instructions:\n{patch_body[:3000]}\n\n"
-            f"Current `{target_file}` code:\n{cur_file.get('content') or ''}"
-        )
-        ai_patched = (await asyncio.to_thread(call_ai_with_3tier_fallback, fix_prompt) or "").strip()
-        ai_patched = re.sub(r"^```(?:python)?\s*\n?", "", ai_patched)
-        ai_patched = re.sub(r"\n?```\s*$", "", ai_patched)
-        if not ai_patched or "ခဏအလုပ်များနေပါတယ်" in ai_patched:
-            await _safe_delete_message(status_msg)
-            await update.message.reply_text(f"❌ {apply_err}")
-            return
-        preview_full = _normalize_python_whitespace(ai_patched)
+        return
 
+    new_lines_cnt = len(preview_full.splitlines())
+    if orig_lines_cnt >= 20 and new_lines_cnt < int(orig_lines_cnt * 0.5):
+        await _safe_delete_message(status_msg)
+        await update.message.reply_text(
+            f"❌ Safety guard: Line count လျော့နည်းလွန်းနေပါတယ် ({orig_lines_cnt} → {new_lines_cnt} lines)။ "
+            "ဖိုင်ပျက်စီးမှု မဖြစ်စေရန် patch ကို ရပ်လိုက်ပါတယ်ရှင်။"
+        )
+        return
     if target_file.endswith(".py"):
         async def _progress_cb(step_no: int, err_txt: str):
             nonlocal status_msg
