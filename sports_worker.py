@@ -3,6 +3,7 @@ import re
 import json
 import time
 import asyncio
+import threading
 from datetime import datetime, timezone, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from supabase import create_client
@@ -23,6 +24,11 @@ SPORTS_BOT_TOKEN = os.getenv("SPORTS_BOT_TOKEN", "").strip()
 MAIN_BOT_TOKEN = os.getenv("MAIN_BOT_TOKEN", "").strip()
 ADMIN_USER_ID = os.getenv("ADMIN_USER_ID", "").strip()
 
+TAVILY_API_KEY = (
+    os.getenv("SPORTS_TAVILY_API_KEY", "").strip()
+    or os.getenv("TAVILY_API_KEY", "").strip()
+)
+
 GEMINI_KEYS = [
     k.strip()
     for k in [
@@ -40,11 +46,6 @@ GEMINI_MODELS = [
     "gemini-3.8-flash",
     "gemini-4-hydrogen",
 ]
-
-TAVILY_API_KEY = (
-    os.getenv("SPORTS_TAVILY_API_KEY", "").strip()
-    or os.getenv("TAVILY_API_KEY", "").strip()
-)
 
 LIVESCORE_DOMAIN = (os.getenv("LIVESCORE_DOMAIN") or "livescore.com").strip()
 EXTRA_SPORTS_DOMAINS = [
@@ -81,7 +82,6 @@ class _HealthHandler(BaseHTTPRequestHandler):
 def _start_health_server():
     port = int(os.environ.get("PORT", "10000"))
     server = ThreadingHTTPServer(("0.0.0.0", port), _HealthHandler)
-    import threading
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
@@ -94,6 +94,41 @@ def _now_mm_str() -> str:
     return now_mm.strftime(f"%Y-%m-%d ({MYANMAR_WEEKDAYS[now_mm.weekday()]}) %H:%M MMT (+06:30)")
 
 
+def _normalize_mode(raw_mode: str | None) -> str:
+    m = (raw_mode or "preview").strip().lower()
+    mapping = {
+        "preview": "preview",
+        "pre": "preview",
+        "post": "post",
+        "after": "post",
+        "analysis": "post",
+        "news": "news",
+        "team": "news",
+        "update": "news",
+        "transfer": "transfers",
+        "transfers": "transfers",
+        "daily": "daily",
+        "highlights": "daily",
+        "debate": "debate",
+    }
+    return mapping.get(m, "preview")
+
+
+def _normalize_single_platform(platforms: list | None) -> str:
+    plat_map = {
+        "fb": "facebook",
+        "facebook": "facebook",
+        "tt": "tiktok",
+        "tiktok": "tiktok",
+        "yt": "youtube",
+        "youtube": "youtube",
+    }
+    if isinstance(platforms, list) and platforms:
+        first = str(platforms[0] or "").strip().lower()
+        return plat_map.get(first, first or "facebook")
+    return "facebook"
+
+
 _ROTATION_CURSOR = 0
 
 
@@ -103,7 +138,6 @@ def _call_sports_ai(prompt: str) -> tuple[str, str]:
         return "", "Gemini keys not set"
 
     errors = []
-    # Build ordered list of (model, key_idx, key_val) starting from rotation cursor
     combos = [
         (model, k_idx, key_val)
         for model in GEMINI_MODELS
@@ -142,7 +176,15 @@ def _call_sports_ai(prompt: str) -> tuple[str, str]:
     _ROTATION_CURSOR = (_ROTATION_CURSOR + 1) % n
     return "", " | ".join(errors)
 
-def _search_bucket(query: str, domains: list[str], time_range: str = "week", max_results: int = 5, label: str = "Src") -> str:
+
+def _search_bucket_rich(
+    query: str,
+    domains: list[str],
+    time_range: str = "week",
+    max_results: int = 5,
+    label: str = "Src",
+    snippet_len: int = 450,
+) -> str:
     if not tavily_client or not domains:
         return ""
     try:
@@ -160,42 +202,129 @@ def _search_bucket(query: str, domains: list[str], time_range: str = "week", max
             content = re.sub(r"\s+", " ", (r.get("content") or "").strip())
             url = (r.get("url") or "").strip()
             if title or content:
-                lines.append(f"{idx}. [{label}] {title}: {content[:320]} ({url})")
+                lines.append(f"{idx}. [{label}] {title}: {content[:snippet_len]} ({url})")
         return "\n".join(lines)
     except Exception as e:
         print(f"[sports_worker] Tavily search error ({label}): {e}", flush=True)
         return ""
 
 
-def _collect_sports_bundle(topic: str) -> dict:
+def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     cur_date = _now_mm_dt().strftime("%Y-%m-%d")
-    ls_1 = _search_bucket(f"{topic} {cur_date} results scores form match", [LIVESCORE_DOMAIN], "month", 5, "LiveScore-Past")
-    ls_2 = _search_bucket(f"{topic} {cur_date} fixtures preview live score", [LIVESCORE_DOMAIN], "week", 5, "LiveScore-Live")
+    mode_norm = _normalize_mode(mode)
+
+    mode_queries = {
+        "preview": (
+            f"{topic} match preview fixtures schedule lineup injury form {cur_date}",
+            f"{topic} head to head team news tactics prediction {cur_date}",
+        ),
+        "post": (
+            f"{topic} match result score report analysis player ratings {cur_date}",
+            f"{topic} post match reaction stats turning point {cur_date}",
+        ),
+        "news": (
+            f"{topic} latest news team update squad injury fixtures results {cur_date}",
+            f"{topic} club news manager update upcoming match {cur_date}",
+        ),
+        "transfers": (
+            f"{topic} transfer news rumors deal signed target window {cur_date}",
+            f"{topic} transfer update contract loan fee speculation {cur_date}",
+        ),
+        "daily": (
+            f"{topic} football news results scores headlines today {cur_date}",
+            f"{topic} top stories fixtures standings news {cur_date}",
+        ),
+        "debate": (
+            f"{topic} match form debate strengths weaknesses comparison {cur_date}",
+            f"{topic} results fixtures team news verdict {cur_date}",
+        ),
+    }
+    q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
+
+    ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 6, "LiveScore", 450)
+    ls_2 = _search_bucket_rich(f"{topic} scores fixtures results {cur_date}", [LIVESCORE_DOMAIN], "month", 5, "LiveScore-Archive", 400)
     livescore_txt = "\n".join([x for x in (ls_1, ls_2) if x])
 
-    extra_txt = ""
-    if len(livescore_txt.strip()) < 220:
-        ex_1 = _search_bucket(f"{topic} {cur_date} match preview injury team news", EXTRA_SPORTS_DOMAINS, "week", 6, "Sports-News")
-        ex_2 = _search_bucket(f"{topic} head to head form rumor lineup", EXTRA_SPORTS_DOMAINS, "month", 4, "Sports-Buzz")
-        extra_txt = "\n".join([x for x in (ex_1, ex_2) if x])
+    ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 6, f"Sports-{mode_norm.upper()}", 450)
+    ex_2 = _search_bucket_rich(f"{topic} news update {cur_date}", EXTRA_SPORTS_DOMAINS, "month", 4, "Sports-Context", 380)
+    extra_txt = "\n".join([x for x in (ex_1, ex_2) if x])
 
     return {
         "date": cur_date,
-        "livescore": livescore_txt or "LiveScore data မလုံလောက်ပါ။",
-        "extra": extra_txt or "အပို sports source data မလိုအပ်ပါ သို့မဟုတ် မတွေ့ပါ။",
+        "mode": mode_norm,
+        "livescore": livescore_txt or "LiveScore data မတွေ့ပါ။",
+        "extra": extra_txt or "အပို sports source data မတွေ့ပါ။",
     }
 
-def _build_media_package(topic: str, platforms: list[str], bundle: dict) -> dict:
+
+def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: str = "preview") -> dict:
     now_str = _now_mm_str()
-    plat_list = ", ".join(platforms or ["facebook", "tiktok", "youtube"])
+    mode_norm = _normalize_mode(mode)
+    target_platform = _normalize_single_platform(platforms)
+
+    mode_instructions = {
+        "preview": (
+            "ပွဲကြို (Match Preview) ကဏ္ဍအတွက် သီးသန့် ရေးပါ။ "
+            "ပွဲစဉ်/အချိန် (ရှိလျှင်)၊ အသင်းနှစ်သင်း၏ လက်ရှိ ဖောင်နှင့် ရလဒ်များ၊ "
+            "ထိပ်တိုက်တွေ့ဆုံမှု/အခြေအနေ၊ ဒဏ်ရာ/ကစားသမား သတင်းများ နှင့် ပွဲကြို သုံးသပ်ချက်ကို စုံစုံစိစိ ဖော်ပြပါ။"
+        ),
+        "post": (
+            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ကဏ္ဍအတွက် သီးသန့် ရေးပါ။ "
+            "ပွဲရလဒ်၊ ပွဲအတွင်း အဓိက အလှည့်အပြောင်းများ၊ တိုက်စစ်/ခံစစ် စွမ်းဆောင်ရည် နှင့် "
+            "နောက်ဆက်တွဲ သက်ရောက်မှုများကို သေချာ ခွဲခြမ်းစိတ်ဖြာ ဖော်ပြပါ။"
+        ),
+        "news": (
+            "အသင်း/ခေါင်းစဉ် နောက်ဆုံးရ သတင်းစုံ (Latest News) ကဏ္ဍအတွက် သီးသန့် ရေးပါ။ "
+            "သက်ဆိုင်ရာ အသင်း/ခေါင်းစဉ်နှင့် တိုက်ရိုက်သက်ဆိုင်သော နောက်ဆုံးရ သတင်းအချက်အလက်များကို "
+            "ကဏ္ဍခွဲ/အချက်အလက်အလိုက် ရှင်းလင်းစုံလင်စွာ စုစည်းဖော်ပြပါ။"
+        ),
+        "transfers": (
+            "အပြောင်းအရွှေ့ သတင်း (Transfer News) ကဏ္ဍအတွက် သီးသန့် ရေးပါ။ "
+            "လက်ရှိ ထွက်ပေါ်နေသော အပြောင်းအရွှေ့ သတင်းများ၊ စိတ်ဝင်စားနေသည့် ကစားသမားများ၊ "
+            "အသင်း၏ လိုအပ်ချက်နှင့် ကိုက်ညီမှု/ဖြစ်နိုင်ခြေ သုံးသပ်ချက်ကို ဖော်ပြပါ။"
+        ),
+        "daily": (
+            "နေ့စဉ် ထူးခြားသတင်းများ (Daily Highlights) ကဏ္ဍအတွက် သီးသန့် ရေးပါ။ "
+            "ယနေ့/မကြာသေးမီက ထူးခြားသော ဘောလုံးသတင်းနှင့် ပွဲရလဒ် အချက်အလက်များကို "
+            "ဖတ်ရလွယ်အောင် အချက်အလက်စုံစွာ စုစည်းဖော်ပြပါ။"
+        ),
+        "debate": (
+            "နှစ်ဖက် အမြင်ဆွေးနွေးခန်း (Debate) ကဏ္ဍအတွက် သီးသန့် ရေးပါ။ "
+            "ပေးထားသော data ကို အခြေခံ၍ နှစ်ဖက် အမြင်/အကြောင်းပြချက်များ နှင့် "
+            "သုံးသပ်ချက်ကို ရှင်းလင်းပြတ်သားစွာ ဖော်ပြပါ။"
+        ),
+    }
+
+    platform_instructions = {
+        "facebook": (
+            "Platform က Facebook သီးသန့်ဖြစ်သည်။ "
+            "ဆွဲဆောင်မှုရှိသော ခေါင်းစဉ်၊ အချက်အလက်စုံလင်သော ကဏ္ဍအလိုက် သုံးသပ်ချက် နှင့် "
+            "စာဖတ်သူများ ဆွေးနွေးနိုင်မည့် မေးခွန်း/နိဂုံး ပါဝင်သော Facebook post တစ်ခုတည်းကို မြန်မာဘာသာဖြင့် ရေးပါ။"
+        ),
+        "tiktok": (
+            "Platform က TikTok သီးသန့်ဖြစ်သည်။ "
+            "Short video script ပုံစံ (Hook + အချက်အလက်/သုံးသပ်ချက် အဓိကအချက်များ + CTA) ဖြင့် "
+            "သွက်လက်ရှင်းလင်းစွာ မြန်မာဘာသာဖြင့် ရေးပါ။"
+        ),
+        "youtube": (
+            "Platform က YouTube သီးသန့်ဖြစ်သည်။ "
+            "Video script / outline ပုံစံ (Intro + အပိုင်းခွဲ အသေးစိတ် ဆွေးနွေးချက်များ + Conclusion) ဖြင့် "
+            "ပြည့်စုံစွာ မြန်မာဘာသာဖြင့် ရေးပါ။"
+        ),
+    }
+
     prompt = f"""
 သင်သည် 'သင်ဇာ (Thinzar)' အမည်ရှိ အားကစား Media Broadcaster & Content Producer ဖြစ်သည်။
 လက်ရှိအချိန်: {now_str}
-Topic / ပွဲစဉ်: "{topic}"
-Target Platforms: {plat_list}
+Topic / အကြောင်းအရာ: "{topic}"
+Selected Mode: {mode_norm}
+Target Platform (SINGLE PLATFORM ONLY): {target_platform}
 
-အောက်ပါ LiveScore နှင့် Sports Source Data များကို အခြေခံ၍ JSON format တစ်ခုတည်းဖြင့် ပြန်ဖြေပါ။
-အမေး-အဖြေ ပုံစံမဟုတ်ဘဲ နှစ်သင်းဘက်က အပြန်အလှန် အကြိတ်အနယ် Debate ဆွေးနွေးကြသည့် ပုံစံနှင့် နောက်ဆုံး ဖြစ်နိုင်ဖွယ် ရလဒ် အကြံပြုချက်ကို ထည့်သွင်းပါ။
+Mode ညွှန်ကြားချက်:
+{mode_instructions.get(mode_norm, mode_instructions["preview"])}
+
+Platform ညွှန်ကြားချက်:
+{platform_instructions.get(target_platform, platform_instructions["facebook"])}
 
 [LiveScore Data]:
 {bundle["livescore"]}
@@ -203,16 +332,16 @@ Target Platforms: {plat_list}
 [Additional Sports Sources Data]:
 {bundle["extra"]}
 
-JSON keys များ:
-- "debate": နှစ်သင်း အပြန်အလှန် ဆွေးနွေးခန်း (Debate) + ဖြစ်နိုင်ဖွယ် ရလဒ် အကြံပြုချက် (မြန်မာဘာသာ၊ ရှင်းလင်းသွက်လက်စွာ)
-- "facebook": Facebook post စာသား (ဆွဲဆောင်မှုရှိသော ခေါင်းစဉ် + debate အနှစ်ချုပ် + comment မေးခွန်း)
-- "tiktok": TikTok / Reels 30-45s short script (Hook + အချက် ၃ ချက် + CTA)
-- "youtube": YouTube video script outline (Intro + Debate segments + Verdict)
-- "media_prompts": ပုံ/ဗီဒီယို ဖန်တီးရန် prompt ၂-၃ ခု (string array)
-
-စည်းမျဉ်း:
-- Data ထဲတွင် မပါသော ရလဒ်/ကိန်းဂဏန်းကို လုပ်ကြံမရေးပါနှင့်။
-- ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ 'မောင်' ဟု မသုံးပါနှင့်။
+စည်းမျဉ်းများ:
+1. အခြား platform များအတွက် script/draft များ မရေးပါနှင့်။ "{target_platform}" တစ်ခုတည်းအတွက်သာ ထုတ်ပေးပါ။
+2. Topic / အသင်း / ပွဲစဉ်နှင့် တိုက်ရိုက်မသက်ဆိုင်သော အခြားအသင်း/ပွဲစဉ်/ကစားသမား သတင်းများကို ရောမထည့်ပါနှင့်။
+3. Data ထဲတွင် မပါသော ရလဒ်၊ ကိန်းဂဏန်း၊ အပြောင်းအရွှေ့ကြေး သို့မဟုတ် ဖြစ်ရပ်များကို လုပ်ကြံမရေးပါနှင့်။
+4. ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ 'မောင်' ဟု မသုံးပါနှင့်။
+5. JSON format တစ်ခုတည်းဖြင့် အောက်ပါ key နှစ်ခုသာ ပြန်ဖြေပါ:
+{{
+  "content": "...",
+  "media_prompts": ["..."]
+}}
 """
     raw, ai_err = _call_sports_ai(prompt)
     if not raw.strip():
@@ -221,26 +350,36 @@ JSON keys များ:
     cleaned = re.sub(r"^```(?:json)?\s*\n?", "", raw)
     cleaned = re.sub(r"\n?```\s*$", "", cleaned).strip()
 
+    content_text = ""
+    media_prompts = []
     try:
         parsed = json.loads(cleaned)
         if isinstance(parsed, dict):
-            return {
-                "debate": str(parsed.get("debate") or "").strip(),
-                "facebook": str(parsed.get("facebook") or "").strip(),
-                "tiktok": str(parsed.get("tiktok") or "").strip(),
-                "youtube": str(parsed.get("youtube") or "").strip(),
-                "media_prompts": parsed.get("media_prompts") if isinstance(parsed.get("media_prompts"), list) else [],
-            }
+            content_text = str(parsed.get("content") or "").strip()
+            if not content_text:
+                for k in ("debate", "facebook", "tiktok", "youtube"):
+                    if parsed.get(k):
+                        content_text = str(parsed.get(k) or "").strip()
+                        break
+            if isinstance(parsed.get("media_prompts"), list):
+                media_prompts = parsed.get("media_prompts")
     except Exception as e:
         print(f"[sports_worker] JSON parse warning, using raw text: {e}", flush=True)
 
+    if not content_text:
+        content_text = cleaned
+
     return {
-        "debate": cleaned,
-        "facebook": "",
-        "tiktok": "",
-        "youtube": "",
-        "media_prompts": [],
+        "platform": target_platform,
+        "mode": mode_norm,
+        "content": content_text,
+        "debate": content_text if mode_norm == "debate" else "",
+        "facebook": content_text if target_platform == "facebook" else "",
+        "tiktok": content_text if target_platform == "tiktok" else "",
+        "youtube": content_text if target_platform == "youtube" else "",
+        "media_prompts": media_prompts,
     }
+
 
 def _send_telegram_text(bot_token: str, chat_id: str | int, text: str):
     if not bot_token or not chat_id or not text:
@@ -261,19 +400,20 @@ def _send_telegram_text(bot_token: str, chat_id: str | int, text: str):
 def _process_one_job(job: dict):
     job_id = job.get("id")
     topic = (job.get("topic") or "").strip() or "football match preview"
-    platforms = job.get("platforms") or ["facebook", "tiktok", "youtube"]
+    mode = _normalize_mode(job.get("job_type") or job.get("mode") or "preview")
+    single_platform = _normalize_single_platform(job.get("platforms") or ["facebook"])
     req_by = job.get("requested_by") or ADMIN_USER_ID
     now_iso = _now_mm_dt().isoformat()
 
-    print(f"[sports_worker] Processing job #{job_id}: {topic!r}", flush=True)
+    print(f"[sports_worker] Processing job #{job_id}: {topic!r} (mode={mode}, platform={single_platform})", flush=True)
     supabase.table("sports_media_jobs").update({
         "status": "processing",
         "updated_at": now_iso,
     }).eq("id", job_id).execute()
 
     try:
-        bundle = _collect_sports_bundle(topic)
-        pkg = _build_media_package(topic, platforms, bundle)
+        bundle = _collect_sports_bundle(topic, mode=mode)
+        pkg = _build_media_package(topic, [single_platform], bundle, mode=mode)
 
         supabase.table("sports_media_jobs").update({
             "status": "done",
@@ -287,17 +427,20 @@ def _process_one_job(job: dict):
             "delivered": True,
         }).eq("id", job_id).execute()
 
-        summary_parts = [f"⚽ Sports Media Job #{job_id} ပြီးစီးပါပြီ ({topic})\n"]
-        if pkg["debate"]:
-            summary_parts.append(f"🔥 Debate & Verdict:\n{pkg['debate']}\n")
-        if pkg["facebook"]:
-            summary_parts.append(f"📘 Facebook Draft:\n{pkg['facebook']}\n")
-        if pkg["tiktok"]:
-            summary_parts.append(f"🎵 TikTok Script:\n{pkg['tiktok']}\n")
-        if pkg["youtube"]:
-            summary_parts.append(f"▶️ YouTube Outline:\n{pkg['youtube']}")
+        plat_icons = {
+            "facebook": "📘 Facebook",
+            "tiktok": "🎵 TikTok",
+            "youtube": "▶️ YouTube",
+        }
+        plat_label = plat_icons.get(single_platform, single_platform.title())
+        full_msg = (
+            f"⚽ Sports Media Job #{job_id} ပြီးစီးပါပြီ\n"
+            f"• Topic: {topic}\n"
+            f"• Mode: {mode}\n"
+            f"• Platform: {plat_label}\n\n"
+            f"{pkg['content']}"
+        ).strip()
 
-        full_msg = "\n".join(summary_parts).strip()
         notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
         if notify_token and req_by:
             _send_telegram_text(notify_token, req_by, full_msg)
@@ -319,6 +462,7 @@ def _process_one_job(job: dict):
                 req_by,
                 f"❌ Sports Media Job #{job_id} မအောင်မြင်ပါ ({topic})\nအကြောင်းရင်း: {err_txt}",
             )
+
 
 async def _worker_loop():
     print("[sports_worker] Loop started.", flush=True)
@@ -349,15 +493,5 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
-
-
-
-
-
-
-
-
 
 
