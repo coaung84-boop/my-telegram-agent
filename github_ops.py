@@ -364,7 +364,56 @@ async def notify_render_deploy_if_pending(application):
             if attempt == 0:
                 await asyncio.sleep(1.5)
 
-async def handle_patch_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def handle_upload_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.from_user:
+        return
+    if query.from_user.id != ADMIN_USER_ID:
+        await query.answer("Unauthorized.", show_alert=True)
+        return
+
+    await query.answer()
+    data = query.data or ""
+    if ":" not in data:
+        return
+
+    action_key, req_id = data.split(":", 1)
+    pending = _PENDING_FILE_UPLOADS.pop(req_id, None)
+    try:
+        await query.edit_message_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+
+    if not pending:
+        await query.message.reply_text("ဒီ File upload request က သက်တမ်းကုန်သွားပါပြီ (သို့မဟုတ်) ပြီးသွားပါပြီရှင်")
+        return
+
+    if (time.time() - float(pending.get("created_ts") or 0)) > 900:
+        await query.message.reply_text("⏰ ၁၅ မိနစ်ကျော်သွားလို့ ဒီ File upload request ကို ပယ်ဖျက်လိုက်ပါပြီရှင်")
+        return
+
+    if action_key == "upno":
+        await query.message.reply_text(f"❌ `{pending.get('file_path')}` upload ကို ပယ်ဖျက်လိုက်ပါပြီရှင်")
+        return
+
+    await context.bot.send_chat_action(chat_id=query.message.chat_id, action="typing")
+    res = await asyncio.to_thread(
+        upsert_github_file,
+        pending["file_path"],
+        pending["updated_content"],
+        pending["commit_message"],
+        pending["branch"],
+    )
+    if res.get("ok"):
+        await query.message.reply_text(
+            f"✅ `{res['path']}` ကို `{res['branch']}` ပေါ် တင်ပြီးပါပြီရှင် (`{res['commit']}`)\n"
+            "Render deploy ပြီးရင် Success / Fail အသိပေးချက် ပြန်ပို့ပေးပါမယ်ရှင်"
+        )
+    else:
+        await query.message.reply_text(f"❌ GitHub တင်ရာမှာ မအောင်မြင်ပါရှင်:\n{res.get('error')}")
+
+
+async def handle_patch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or update.effective_user.id != ADMIN_USER_ID:
         return
 
@@ -559,17 +608,35 @@ async def handle_py_file_upload(update: Update, context: ContextTypes.DEFAULT_TY
         await msg.reply_text(f"❌ ဖိုင်ဖတ်ရာမှာ အဆင်မပြေ ဖြစ်သွားပါတယ်ရှင်: {type(e).__name__}")
         return True
 
-    commit_msg = (msg.caption or "").strip()[:120] or f"Upload {file_name} via Thinzar"
-    res = await asyncio.to_thread(upsert_github_file, file_name, code_text, commit_msg, GITHUB_BRANCH)
-    if res.get("ok"):
-        await msg.reply_text(
-            f"✅ `{res['path']}` ကို `{res['branch']}` ပေါ် တင်ပြီးပါပြီရှင် (`{res['commit']}`)\n"
-            "Render deploy ပြီးရင် Success / Fail အသိပေးချက် ပြန်ပို့ပေးပါမယ်ရှင်"
-        )
-    else:
-        await msg.reply_text(f"❌ GitHub တင်ရာမှာ မအောင်မြင်ပါရှင်:\n{res.get('error')}")
-    return True
+    ok_fix, fixed_code, fix_err = await asyncio.to_thread(_auto_fix_python_syntax, code_text, file_name)
+    if not ok_fix:
+        await msg.reply_text(f"❌ Python {fix_err}")
+        return True
 
+    commit_msg = (msg.caption or "").strip()[:120] or f"Upload {file_name} via Thinzar"
+    req_id = uuid.uuid4().hex[:10]
+    _PENDING_FILE_UPLOADS[req_id] = {
+        "file_path": file_name,
+        "updated_content": fixed_code,
+        "commit_message": commit_msg,
+        "branch": GITHUB_BRANCH,
+        "created_ts": time.time(),
+    }
+
+    kb = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("✅ Confirm & Push", callback_data=f"upok:{req_id}"),
+            InlineKeyboardButton("❌ Cancel", callback_data=f"upno:{req_id}"),
+        ]
+    ])
+    await msg.reply_text(
+        f"⚠️ GitHub File Upload အတည်ပြုချက် လိုအပ်ပါတယ်ရှင်\n"
+        f"• File: `{file_name}` (`{GITHUB_BRANCH}`)\n"
+        f"• Commit: `{commit_msg}`\n"
+        f"• Size: {len(fixed_code)} chars",
+        reply_markup=kb,
+    )
+    return True
 
 
 
