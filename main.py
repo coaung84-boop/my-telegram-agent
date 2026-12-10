@@ -898,18 +898,21 @@ _LAST_CONFLICT_EXIT_TS = 0.0
 
 async def _on_error(update, context):
     global _LAST_CONFLICT_EXIT_TS
-    err = getattr(context, "error", None)
-    err_str = f"{type(err).name}: {err}" if err else "Unknown error"
-    print(f"Telegram Bot Error: {err_str}")
+    try:
+        err = getattr(context, "error", None)
+        err_str = f"{type(err).name}: {err}" if err else "Unknown error"
+        print(f"Telegram Bot Error: {err_str}", flush=True)
 
-    if err and "Conflict" in err_str:
-        import time
-        now = time.monotonic()
-        if now - _LAST_CONFLICT_EXIT_TS > 45.0:
-            _LAST_CONFLICT_EXIT_TS = now
-            print("Telegram Conflict detected; waiting 12s before clean restart...")
-            await asyncio.sleep(12)
-            os._exit(1)
+        if err and "Conflict" in err_str:
+            import time
+            now = time.monotonic()
+            if now - _LAST_CONFLICT_EXIT_TS > 45.0:
+                _LAST_CONFLICT_EXIT_TS = now
+                print("Telegram Conflict detected; waiting 12s before clean restart...", flush=True)
+                await asyncio.sleep(12)
+                os._exit(1)
+    except Exception as e_h:
+        print(f"_on_error fallback caught: {type(e_h).name}: {e_h}", flush=True)
 
 
 def _build_application():
@@ -983,6 +986,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
