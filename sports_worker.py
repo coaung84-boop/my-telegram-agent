@@ -76,7 +76,9 @@ def _now_mm_str() -> str:
     return now_mm.strftime(f"%Y-%m-%d ({MYANMAR_WEEKDAYS[now_mm.weekday()]}) %H:%M MMT (+06:30)")
 
 
-def _call_sports_ai(prompt: str) -> str:
+def _call_sports_ai(prompt: str) -> tuple[str, str]:
+    errors = []
+
     if GROQ_API_KEY:
         try:
             r = requests.post(
@@ -92,9 +94,18 @@ def _call_sports_ai(prompt: str) -> str:
             if r.status_code == 200:
                 txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
                 if txt.strip():
-                    return txt.strip()
+                    return txt.strip(), ""
+                errors.append("Groq: 200 OK but empty content")
+            else:
+                msg = f"Groq HTTP {r.status_code}: {r.text[:180]}"
+                print(f"[sports_worker] {msg}", flush=True)
+                errors.append(msg)
         except Exception as e:
-            print(f"[sports_worker] Groq error: {e}", flush=True)
+            msg = f"Groq error: {type(e).__name__}: {str(e)[:180]}"
+            print(f"[sports_worker] {msg}", flush=True)
+            errors.append(msg)
+    else:
+        errors.append("Groq: key not set")
 
     if OPENROUTER_API_KEY:
         try:
@@ -111,9 +122,18 @@ def _call_sports_ai(prompt: str) -> str:
             if r.status_code == 200:
                 txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
                 if txt.strip():
-                    return txt.strip()
+                    return txt.strip(), ""
+                errors.append("OpenRouter: 200 OK but empty content")
+            else:
+                msg = f"OpenRouter HTTP {r.status_code}: {r.text[:180]}"
+                print(f"[sports_worker] {msg}", flush=True)
+                errors.append(msg)
         except Exception as e:
-            print(f"[sports_worker] OpenRouter error: {e}", flush=True)
+            msg = f"OpenRouter error: {type(e).__name__}: {str(e)[:180]}"
+            print(f"[sports_worker] {msg}", flush=True)
+            errors.append(msg)
+    else:
+        errors.append("OpenRouter: key not set")
 
     if GEMINI_API_KEY:
         try:
@@ -127,12 +147,20 @@ def _call_sports_ai(prompt: str) -> str:
                 parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
                 txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
                 if txt:
-                    return txt
+                    return txt, ""
+                errors.append("Gemini: 200 OK but empty text")
+            else:
+                msg = f"Gemini HTTP {r.status_code}: {r.text[:180]}"
+                print(f"[sports_worker] {msg}", flush=True)
+                errors.append(msg)
         except Exception as e:
-            print(f"[sports_worker] Gemini error: {e}", flush=True)
+            msg = f"Gemini error: {type(e).__name__}: {str(e)[:180]}"
+            print(f"[sports_worker] {msg}", flush=True)
+            errors.append(msg)
+    else:
+        errors.append("Gemini: key not set")
 
-    return ""
-
+    return "", " | ".join(errors)
 
 def _search_bucket(query: str, domains: list[str], time_range: str = "week", max_results: int = 5, label: str = "Src") -> str:
     if not tavily_client or not domains:
@@ -206,7 +234,10 @@ JSON keys များ:
 - Data ထဲတွင် မပါသော ရလဒ်/ကိန်းဂဏန်းကို လုပ်ကြံမရေးပါနှင့်။
 - ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ 'မောင်' ဟု မသုံးပါနှင့်။
 """
-    raw = _call_sports_ai(prompt)
+    raw, ai_err = _call_sports_ai(prompt)
+    if not raw.strip():
+        raise RuntimeError(ai_err or "All AI providers returned empty response")
+
     cleaned = re.sub(r"^```(?:json)?\s*\n?", "", raw)
     cleaned = re.sub(r"\n?```\s*$", "", cleaned).strip()
 
@@ -220,17 +251,16 @@ JSON keys များ:
                 "youtube": str(parsed.get("youtube") or "").strip(),
                 "media_prompts": parsed.get("media_prompts") if isinstance(parsed.get("media_prompts"), list) else [],
             }
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"[sports_worker] JSON parse warning, using raw text: {e}", flush=True)
 
     return {
-        "debate": cleaned or f"{topic} အတွက် debate သုံးသပ်ချက် ပြင်ဆင်ပြီးပါပြီ။",
+        "debate": cleaned,
         "facebook": "",
         "tiktok": "",
         "youtube": "",
         "media_prompts": [],
     }
-
 
 def _send_telegram_text(bot_token: str, chat_id: str | int, text: str):
     if not bot_token or not chat_id or not text:
@@ -302,6 +332,13 @@ def _process_one_job(job: dict):
             "error_log": err_txt,
         }).eq("id", job_id).execute()
 
+        notify_token = SPORTS_BOT_TOKEN or MAIN_BOT_TOKEN
+        if notify_token and req_by:
+            _send_telegram_text(
+                notify_token,
+                req_by,
+                f"❌ Sports Media Job #{job_id} မအောင်မြင်ပါ ({topic})\nအကြောင်းရင်း: {err_txt}",
+            )
 
 async def _worker_loop():
     print("[sports_worker] Loop started.", flush=True)
