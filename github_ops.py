@@ -38,6 +38,29 @@ _PENDING_DEPLOY_FILE = "/tmp/thinzar_pending_deploy.json"
 _DEPLOY_WATCHDOG_TASK: asyncio.Task | None = None
 
 
+async def _safe_delete_message(msg) -> None:
+    if not msg:
+        return
+    try:
+        await msg.delete()
+    except Exception:
+        pass
+
+
+async def _update_status_msg(status_msg, text: str):
+    if not status_msg:
+        return None
+    try:
+        await status_msg.edit_text(text)
+        return status_msg
+    except Exception:
+        try:
+            await _safe_delete_message(status_msg)
+            return await status_msg.reply_text(text)
+        except Exception:
+            return status_msg
+
+
 def _github_headers() -> dict:
     return {
         "Authorization": f"Bearer {GITHUB_TOKEN}",
@@ -67,39 +90,78 @@ def _normalize_python_whitespace(code_text: str) -> str:
     return "\n".join(lines) + ("\n" if cleaned.endswith("\n") else "")
 
 
-def _auto_fix_python_syntax(code_text: str, file_path: str, max_retries: int = 2) -> tuple[bool, str, str]:
-    cur_code = _normalize_python_whitespace(code_text)
-    for _ in range(max_retries + 1):
-        try:
-            ast.parse(cur_code)
-            return True, cur_code, ""
-        except SyntaxError as se:
-            err_line_no = se.lineno or 1
-            src_lines = cur_code.splitlines()
-            start_i = max(0, err_line_no - 18)
-            end_i = min(len(src_lines), err_line_no + 18)
-            numbered_snippet = "\n".join(
-                f"{idx + 1}: {src_lines[idx]}" for idx in range(start_i, end_i)
-            )
-            fix_prompt = (
-                f"Fix ONLY the Python SyntaxError/IndentationError in `{file_path}`.\n"
-                f"Error at line {se.lineno}: {se.msg}\n"
-                "Do NOT change business logic, variable names, or unrelated code.\n"
-                "Return ONLY the corrected full Python code without markdown fences.\n\n"
-                f"Context around line {se.lineno}:\n{numbered_snippet}\n\n"
-                f"Full code:\n{cur_code}"
-            )
-            ai_fixed = (call_ai_with_3tier_fallback(fix_prompt) or "").strip()
-            ai_fixed = re.sub(r"^```(?:python)?\s*\n?", "", ai_fixed)
-            ai_fixed = re.sub(r"\n?```\s*$", "", ai_fixed)
-            if not ai_fixed or "ခဏအလုပ်များနေပါတယ်" in ai_fixed:
-                return False, cur_code, f"Syntax error — line {se.lineno}: {se.msg}"
-            cur_code = _normalize_python_whitespace(ai_fixed)
+def _collect_issues_for_python(code_text: str, file_path: str) -> list[str]:
+    issues: list[str] = []
     try:
-        ast.parse(cur_code)
-        return True, cur_code, ""
+        tree = ast.parse(code_text)
     except SyntaxError as se:
-        return False, cur_code, f"Syntax error — line {se.lineno}: {se.msg}"
+        issues.append(f"SyntaxError line {se.lineno}: {se.msg}")
+        return issues
+
+    if file_path == "github_ops.py":
+        defined_names = {
+            node.name
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Assign))
+        }
+        for req_fn in ("handle_patch_command", "handle_patch_callback", "handle_upload_callback"):
+            if req_fn not in defined_names:
+                issues.append(f"Missing required function `{req_fn}` in github_ops.py")
+    return issues
+
+
+def _auto_fix_python_syntax(
+    code_text: str,
+    file_path: str,
+    max_retries: int = 3,
+    on_issue=None,
+) -> tuple[bool, str, str]:
+    cur_code = _normalize_python_whitespace(code_text)
+    for attempt in range(max_retries + 1):
+        issues = _collect_issues_for_python(cur_code, file_path)
+        if not issues:
+            return True, cur_code, ""
+
+        issue_summary = " | ".join(issues)
+        if callable(on_issue):
+            try:
+                on_issue(attempt + 1, issue_summary)
+            except Exception:
+                pass
+
+        if attempt >= max_retries:
+            return False, cur_code, issue_summary
+
+        err_line_no = 1
+        m_line = re.search(r"line\s+(\d+)", issue_summary)
+        if m_line:
+            err_line_no = max(1, int(m_line.group(1)))
+
+        src_lines = cur_code.splitlines()
+        start_i = max(0, err_line_no - 20)
+        end_i = min(len(src_lines), err_line_no + 20)
+        numbered_snippet = "\n".join(
+            f"{idx + 1}: {src_lines[idx]}" for idx in range(start_i, end_i)
+        )
+        fix_prompt = (
+            f"Fix ONLY the Python errors in `{file_path}`:\n"
+            f"Detected issues: {issue_summary}\n"
+            "Keep business logic, variable names, and unrelated code intact.\n"
+            "Return ONLY the corrected full Python code without markdown fences.\n\n"
+            f"Context around line {err_line_no}:\n{numbered_snippet}\n\n"
+            f"Full code:\n{cur_code}"
+        )
+        ai_fixed = (call_ai_with_3tier_fallback(fix_prompt) or "").strip()
+        ai_fixed = re.sub(r"^```(?:python)?\s*\n?", "", ai_fixed)
+        ai_fixed = re.sub(r"\n?```\s*$", "", ai_fixed)
+        if not ai_fixed or "ခဏအလုပ်များနေပါတယ်" in ai_fixed:
+            return False, cur_code, issue_summary
+        cur_code = _normalize_python_whitespace(ai_fixed)
+
+    final_issues = _collect_issues_for_python(cur_code, file_path)
+    if not final_issues:
+        return True, cur_code, ""
+    return False, cur_code, " | ".join(final_issues)
 
 
 def get_github_file(file_path: str, branch: str | None = None) -> dict:
@@ -276,7 +338,6 @@ def apply_hunks_to_source(source_text: str, hunks: list[tuple[str, str]]) -> tup
         cur_text = cur_text.replace(matched_old, aligned_new, 1)
     return True, _normalize_python_whitespace(cur_text), ""
 
-
 def _read_pending_deploy_info() -> dict | None:
     if not os.path.exists(_PENDING_DEPLOY_FILE):
         return None
@@ -364,56 +425,8 @@ async def notify_render_deploy_if_pending(application):
             if attempt == 0:
                 await asyncio.sleep(1.5)
 
-async def handle_upload_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    if not query or not query.from_user:
-        return
-    if query.from_user.id != ADMIN_USER_ID:
-        await query.answer("Unauthorized.", show_alert=True)
-        return
 
-    await query.answer()
-    data = query.data or ""
-    if ":" not in data:
-        return
-
-    action_key, req_id = data.split(":", 1)
-    pending = _PENDING_FILE_UPLOADS.pop(req_id, None)
-    try:
-        await query.edit_message_reply_markup(reply_markup=None)
-    except Exception:
-        pass
-
-    if not pending:
-        await query.message.reply_text("ဒီ File upload request က သက်တမ်းကုန်သွားပါပြီ (သို့မဟုတ်) ပြီးသွားပါပြီရှင်")
-        return
-
-    if (time.time() - float(pending.get("created_ts") or 0)) > 900:
-        await query.message.reply_text("⏰ ၁၅ မိနစ်ကျော်သွားလို့ ဒီ File upload request ကို ပယ်ဖျက်လိုက်ပါပြီရှင်")
-        return
-
-    if action_key == "upno":
-        await query.message.reply_text(f"❌ `{pending.get('file_path')}` upload ကို ပယ်ဖျက်လိုက်ပါပြီရှင်")
-        return
-
-    await context.bot.send_chat_action(chat_id=query.message.chat_id, action="typing")
-    res = await asyncio.to_thread(
-        upsert_github_file,
-        pending["file_path"],
-        pending["updated_content"],
-        pending["commit_message"],
-        pending["branch"],
-    )
-    if res.get("ok"):
-        await query.message.reply_text(
-            f"✅ `{res['path']}` ကို `{res['branch']}` ပေါ် တင်ပြီးပါပြီရှင် (`{res['commit']}`)\n"
-            "Render deploy ပြီးရင် Success / Fail အသိပေးချက် ပြန်ပို့ပေးပါမယ်ရှင်"
-        )
-    else:
-        await query.message.reply_text(f"❌ GitHub တင်ရာမှာ မအောင်မြင်ပါရှင်:\n{res.get('error')}")
-
-
-async def handle_patch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def handle_patch_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or update.effective_user.id != ADMIN_USER_ID:
         return
 
@@ -433,27 +446,75 @@ async def handle_patch_callback(update: Update, context: ContextTypes.DEFAULT_TY
     commit_msg = header_parts[1] if len(header_parts) > 1 and header_parts[1] else f"Patch {target_file}"
     patch_body = body.split("\n", 1)[1] if "\n" in body else ""
 
+    status_msg = await update.message.reply_text("🔍 Patch ကို စစ်ဆေးနေပါတယ်ရှင်...")
+    notes: list[str] = []
+
+    def _on_issue(step_no: int, err_txt: str):
+        notes.append(f"⚠️ Error #{step_no}: {err_txt} — ပြန်ပြင်နေပါတယ်...")
+
     hunks = _parse_patch_hunks(patch_body)
     if not hunks:
+        await _safe_delete_message(status_msg)
         await update.message.reply_text("❌ SEARCH / REPLACE (သို့မဟုတ် OLD / NEW) block ကို မှန်ကန်စွာ ထည့်ပေးပါရှင်")
         return
 
     cur_file = await asyncio.to_thread(get_github_file, target_file, GITHUB_BRANCH)
     if not cur_file.get("ok"):
+        await _safe_delete_message(status_msg)
         await update.message.reply_text(f"❌ {cur_file.get('error')}")
         return
 
     ok_apply, preview_full, apply_err = apply_hunks_to_source(cur_file.get("content") or "", hunks)
     if not ok_apply:
-        await update.message.reply_text(f"❌ {apply_err}")
-        return
+        status_msg = await _update_status_msg(
+            status_msg,
+            f"⚠️ Hunk match error: {apply_err}\n🔧 AI နဲ့ ညှိပြီး ပြန်ပြင်နေပါတယ်...",
+        )
+        fix_prompt = (
+            f"Apply the requested patch intent cleanly to `{target_file}`.\n"
+            f"Reason/Error: {apply_err}\n"
+            f"Patch instructions:\n{patch_body[:3000]}\n\n"
+            f"Current `{target_file}` code:\n{cur_file.get('content') or ''}"
+        )
+        ai_patched = (await asyncio.to_thread(call_ai_with_3tier_fallback, fix_prompt) or "").strip()
+        ai_patched = re.sub(r"^```(?:python)?\s*\n?", "", ai_patched)
+        ai_patched = re.sub(r"\n?```\s*$", "", ai_patched)
+        if not ai_patched or "ခဏအလုပ်များနေပါတယ်" in ai_patched:
+            await _safe_delete_message(status_msg)
+            await update.message.reply_text(f"❌ {apply_err}")
+            return
+        preview_full = _normalize_python_whitespace(ai_patched)
 
     if target_file.endswith(".py"):
-        ok_fix, fixed_full, fix_err = _auto_fix_python_syntax(preview_full, target_file)
+        async def _progress_cb(step_no: int, err_txt: str):
+            nonlocal status_msg
+            status_msg = await _update_status_msg(
+                status_msg,
+                f"⚠️ {err_txt}\n🔧 ပြန်ပြင်နေပါတယ် (ကြိုးစားမှု {step_no}/3)...",
+            )
+
+        progress_holder: list[tuple[int, str]] = []
+
+        def _sync_issue(step_no: int, err_txt: str):
+            progress_holder.append((step_no, err_txt))
+
+        ok_fix, fixed_full, fix_err = await asyncio.to_thread(
+            _auto_fix_python_syntax,
+            preview_full,
+            target_file,
+            3,
+            _sync_issue,
+        )
+        for s_no, e_t in progress_holder:
+            await _progress_cb(s_no, e_t)
+
         if not ok_fix:
+            await _safe_delete_message(status_msg)
             await update.message.reply_text(f"❌ {fix_err}")
             return
         preview_full = fixed_full
+
+    await _safe_delete_message(status_msg)
 
     req_id = uuid.uuid4().hex[:10]
     _PENDING_PATCHES[req_id] = {
@@ -467,7 +528,7 @@ async def handle_patch_callback(update: Update, context: ContextTypes.DEFAULT_TY
     old_chars = sum(len(o) for o, _ in hunks)
     new_chars = sum(len(n) for _, n in hunks)
     preview_msg = (
-        f"⚠️ GitHub Patch အတည်ပြုချက် လိုအပ်ပါတယ်ရှင်\n"
+        f"✅ စစ်ဆေးပြီးပါပြီရှင် — GitHub Patch အတည်ပြုချက် လိုအပ်ပါတယ်\n"
         f"• File: `{target_file}` (`{GITHUB_BRANCH}`)\n"
         f"• Commit: `{commit_msg}`\n"
         f"• Hunks: {len(hunks)} ခု | OLD: {old_chars} chars → NEW: {new_chars} chars"
@@ -530,6 +591,55 @@ async def handle_patch_callback(update: Update, context: ContextTypes.DEFAULT_TY
         await query.message.reply_text(f"❌ Push မအောင်မြင်ပါရှင်:\n{res.get('error')}")
 
 
+async def handle_upload_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.from_user:
+        return
+    if query.from_user.id != ADMIN_USER_ID:
+        await query.answer("Unauthorized.", show_alert=True)
+        return
+
+    await query.answer()
+    data = query.data or ""
+    if ":" not in data:
+        return
+
+    action_key, req_id = data.split(":", 1)
+    pending = _PENDING_FILE_UPLOADS.pop(req_id, None)
+    try:
+        await query.edit_message_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+
+    if not pending:
+        await query.message.reply_text("ဒီ File upload request က သက်တမ်းကုန်သွားပါပြီ (သို့မဟုတ်) ပြီးသွားပါပြီရှင်")
+        return
+
+    if (time.time() - float(pending.get("created_ts") or 0)) > 900:
+        await query.message.reply_text("⏰ ၁၅ မိနစ်ကျော်သွားလို့ ဒီ File upload request ကို ပယ်ဖျက်လိုက်ပါပြီရှင်")
+        return
+
+    if action_key == "upno":
+        await query.message.reply_text(f"❌ `{pending.get('file_path')}` upload ကို ပယ်ဖျက်လိုက်ပါပြီရှင်")
+        return
+
+    await context.bot.send_chat_action(chat_id=query.message.chat_id, action="typing")
+    res = await asyncio.to_thread(
+        upsert_github_file,
+        pending["file_path"],
+        pending["updated_content"],
+        pending["commit_message"],
+        pending["branch"],
+    )
+    if res.get("ok"):
+        await query.message.reply_text(
+            f"✅ `{res['path']}` ကို `{res['branch']}` ပေါ် တင်ပြီးပါပြီရှင် (`{res['commit']}`)\n"
+            "Render deploy ပြီးရင် Success / Fail အသိပေးချက် ပြန်ပို့ပေးပါမယ်ရှင်"
+        )
+    else:
+        await query.message.reply_text(f"❌ GitHub တင်ရာမှာ မအောင်မြင်ပါရှင်:\n{res.get('error')}")
+
+
 async def getfile_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or update.effective_user.id != ADMIN_USER_ID:
         return
@@ -582,7 +692,7 @@ async def handle_getfile_callback(update: Update, context: ContextTypes.DEFAULT_
 
 
 async def handle_py_file_upload(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    """ဖိုင်အလိုက် (.py) document ပို့တင်လျှင် GitHub သို့ တိုက်ရိုက် commit တင်ပေးသည်။"""
+    """ဖိုင်အလိုက် (.py) document ပို့တင်လျှင် စစ်ဆေး/ပြင်ဆင်ပြီး အတည်ပြုချက်ဖြင့် GitHub သို့ တင်ပေးသည်။"""
     msg = update.message
     if not msg or not msg.document:
         return False
@@ -599,16 +709,36 @@ async def handle_py_file_upload(update: Update, context: ContextTypes.DEFAULT_TY
         )
         return True
 
-    await context.bot.send_chat_action(chat_id=msg.chat_id, action="typing")
+    status_msg = await msg.reply_text(f"🔍 `{file_name}` ကို စစ်ဆေးနေပါတယ်ရှင်...")
     try:
         tg_file = await msg.document.get_file()
         raw_bytes = bytes(await tg_file.download_as_bytearray())
         code_text = raw_bytes.decode("utf-8")
     except Exception as e:
+        await _safe_delete_message(status_msg)
         await msg.reply_text(f"❌ ဖိုင်ဖတ်ရာမှာ အဆင်မပြေ ဖြစ်သွားပါတယ်ရှင်: {type(e).__name__}")
         return True
 
-    ok_fix, fixed_code, fix_err = await asyncio.to_thread(_auto_fix_python_syntax, code_text, file_name)
+    progress_holder: list[tuple[int, str]] = []
+
+    def _sync_issue(step_no: int, err_txt: str):
+        progress_holder.append((step_no, err_txt))
+
+    ok_fix, fixed_code, fix_err = await asyncio.to_thread(
+        _auto_fix_python_syntax,
+        code_text,
+        file_name,
+        3,
+        _sync_issue,
+    )
+    for s_no, e_t in progress_holder:
+        status_msg = await _update_status_msg(
+            status_msg,
+            f"⚠️ {e_t}\n🔧 ပြန်ပြင်နေပါတယ် (ကြိုးစားမှု {s_no}/3)...",
+        )
+
+    await _safe_delete_message(status_msg)
+
     if not ok_fix:
         await msg.reply_text(f"❌ Python {fix_err}")
         return True
@@ -630,21 +760,10 @@ async def handle_py_file_upload(update: Update, context: ContextTypes.DEFAULT_TY
         ]
     ])
     await msg.reply_text(
-        f"⚠️ GitHub File Upload အတည်ပြုချက် လိုအပ်ပါတယ်ရှင်\n"
+        f"✅ စစ်ဆေးပြီးပါပြီရှင် — GitHub File Upload အတည်ပြုချက် လိုအပ်ပါတယ်\n"
         f"• File: `{file_name}` (`{GITHUB_BRANCH}`)\n"
         f"• Commit: `{commit_msg}`\n"
         f"• Size: {len(fixed_code)} chars",
         reply_markup=kb,
     )
     return True
-
-
-
-
-
-
-
-
-
-
-
