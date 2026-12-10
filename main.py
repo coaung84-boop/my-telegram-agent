@@ -900,10 +900,11 @@ async def _on_error(update, context):
     global _LAST_CONFLICT_EXIT_TS
     try:
         err = getattr(context, "error", None)
-        err_str = f"{type(err).name}: {err}" if err else "Unknown error"
+        err_type = type(err).name if err is not None else "UnknownError"
+        err_str = f"{err_type}: {err}" if err is not None else "Unknown error"
         print(f"Telegram Bot Error: {err_str}", flush=True)
 
-        if err and "Conflict" in err_str:
+        if err is not None and "Conflict" in err_str:
             import time
             now = time.monotonic()
             if now - _LAST_CONFLICT_EXIT_TS > 45.0:
@@ -911,6 +912,15 @@ async def _on_error(update, context):
                 print("Telegram Conflict detected; waiting 12s before clean restart...", flush=True)
                 await asyncio.sleep(12)
                 os._exit(1)
+            return
+
+        if update and getattr(update, "effective_message", None):
+            try:
+                await update.effective_message.reply_text(
+                    f"⚠️ ခဏအဆင်မပြေ ဖြစ်သွားပါတယ်ရှင် ({err_type})။ ထပ်စမ်းကြည့်ပေးပါဦးနော်။"
+                )
+            except Exception:
+                pass
     except Exception as e_h:
         print(f"_on_error fallback caught: {type(e_h).name}: {e_h}", flush=True)
 
@@ -986,6 +996,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
