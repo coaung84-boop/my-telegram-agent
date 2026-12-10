@@ -647,9 +647,7 @@ async def reminder_loop(app):
                             if clean_reason:
                                 msg += f"\n📝 အကြောင်းရင်း — {clean_reason}"
                         else:
-                            msg = f"⏰ {prefix}\"{title}\" အချိန်ရောက်ပါပြီ{ending}\n{badge_line}\n🗓 {mm_cal_short}"
-                            if clean_reason:
-                                msg += f"\n📝 အကြောင်းရင်း — {clean_reason}"
+                            msg = f"⏰ {prefix}{title} အချိန်ရောက်ပါပြီ{ending}"
 
                         if is_mgmt_report:
                             try:
@@ -700,16 +698,6 @@ async def reminder_loop(app):
                         next_rem_dt = _compute_next_repeat_datetime(rem_mm, rep_type, now_mm)
 
                         if next_rem_dt:
-                            next_mm_cal = format_myanmar_date_short(next_rem_dt)
-                            if rep_type == "school_days":
-                                msg += f"\n🔁 ကျောင်းဖွင့်ရက်တိုင်း ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_mm_cal})"
-                            elif rep_type == "weekly":
-                                msg += f"\n🔁 အပတ်စဉ် {MYANMAR_WEEKDAYS[next_rem_dt.weekday()]} ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_mm_cal})"
-                            elif rep_type == "daily":
-                                msg += f"\n🔁 နေ့စဉ် ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_mm_cal})"
-                            else:
-                                msg += f"\n🔁 ဆက်လက်သတိပေးပါမည် (နောက်တစ်ကြိမ်: {next_mm_cal})"
-
                             await _send_bot_long_message(app.bot, ADMIN_USER_ID, msg)
                             try:
                                 supabase.table("tasks").update({
@@ -1033,6 +1021,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
