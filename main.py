@@ -56,6 +56,7 @@ from voice_handler import handle_voice_message
 from github_ops import (
     handle_patch_command,
     handle_patch_callback,
+    handle_upload_callback,
     getfile_command,
     handle_getfile_callback,
     handle_py_file_upload,
@@ -927,6 +928,7 @@ def _build_application():
     app.add_handler(CommandHandler("getfile", getfile_command))
     app.add_handler(CallbackQueryHandler(handle_getfile_callback, pattern=r"^getfile:"))
     app.add_handler(CallbackQueryHandler(handle_patch_callback, pattern=r"^patch(ok|no):"))
+    app.add_handler(CallbackQueryHandler(handle_upload_callback, pattern=r"^up(ok|no):"))
     app.add_handler(CallbackQueryHandler(handle_rule_callback, pattern=r"^rule:"))
     app.add_handler(CallbackQueryHandler(handle_task_callback, pattern=r"^(tskview:|tskact:|tskquick:|tskpage:|tsknoop)"))
     app.add_handler(CallbackQueryHandler(
@@ -981,6 +983,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
