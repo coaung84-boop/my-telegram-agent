@@ -255,6 +255,42 @@ async def livescore_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _send_long_message(update.message, res_txt)
 
 
+async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
+        return
+    raw = (update.message.text or "").strip()
+    body = raw.split(None, 1)[1].strip() if len(raw.split(None, 1)) > 1 else ""
+    if not body:
+        await update.message.reply_text("အသုံးပြုပုံ:\n/sports Chelsea vs Man City | fb,tiktok,yt")
+        return
+
+    parts = [p.strip() for p in body.split("|", 1)]
+    topic = parts[0]
+    plat_raw = parts[1].lower() if len(parts) > 1 and parts[1] else "facebook,tiktok,youtube"
+    plat_map = {"fb": "facebook", "facebook": "facebook", "tt": "tiktok", "tiktok": "tiktok", "yt": "youtube", "youtube": "youtube"}
+    platforms = [plat_map.get(x.strip(), x.strip()) for x in plat_raw.split(",") if x.strip()] or ["facebook", "tiktok", "youtube"]
+
+    try:
+        res = await asyncio.to_thread(
+            lambda: supabase.table("sports_media_jobs").insert({
+                "requested_by": update.effective_user.id,
+                "topic": topic,
+                "platforms": platforms,
+                "job_type": "script",
+                "status": "queued",
+                "updated_at": datetime.now(MM_TZ).isoformat(),
+            }).execute()
+        )
+        job_id = (res.data or [{}])[0].get("id")
+        await update.message.reply_text(
+            f"⚽ Sports Media Job #{job_id} ကို Queue ထဲ ထည့်ပေးလိုက်ပါပြီရှင်\n"
+            f"• Topic: `{topic}`\n"
+            f"• Platforms: `{', '.join(platforms)}`"
+        )
+    except Exception as e:
+        await update.message.reply_text(f"❌ Job ထည့်ရာမှာ အဆင်မပြေပါရှင်: {e}")
+
+
 async def skills_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
         return
@@ -935,6 +971,7 @@ def _build_application():
     app.add_handler(CommandHandler("groupsummary", groupsummary_command))
     app.add_handler(CommandHandler("news", news_command))
     app.add_handler(CommandHandler("livescore", livescore_command))
+    app.add_handler(CommandHandler("sports", sports_command))
     app.add_handler(CommandHandler("skills", skills_command))
     app.add_handler(CommandHandler("setrule", setrule_command))
     app.add_handler(CommandHandler("patch", handle_patch_command))
