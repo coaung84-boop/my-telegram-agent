@@ -283,7 +283,7 @@ def _process_one_job(job: dict):
             summary_parts.append(f"▶️ YouTube Outline:\n{pkg['youtube']}")
 
         full_msg = "\n".join(summary_parts).strip()
-        notify_token = SPORTS_BOT_TOKEN or MAIN_BOT_TOKEN
+        notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
         if notify_token and req_by:
             _send_telegram_text(notify_token, req_by, full_msg)
 
@@ -327,3 +327,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
