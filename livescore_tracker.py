@@ -130,7 +130,8 @@ def fetch_livescore_and_fallback_sports(topic_query: str) -> dict[str, str]:
         "livescore": livescore_txt or "LiveScore မှ data မလုံလောက်ပါ။",
         "fallback": fallback_txt or "အပို sports source မလိုအပ်ပါ သို့မဟုတ် မတွေ့ပါ။",
     }
-    def analyze_livescore_query(user_query: str) -> str:
+
+def analyze_livescore_query(user_query: str) -> str:
     """Current date နှင့် စုဆောင်းရရှိသော sports data များကို အခြေခံ၍ နှစ်သင်း Debate ပုံစံ သုံးသပ်ပေးသည်။"""
     topic = _clean_query(user_query)
     now_dt = _now_mmt_dt()
