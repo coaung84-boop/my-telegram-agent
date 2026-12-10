@@ -261,14 +261,52 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     raw = (update.message.text or "").strip()
     body = raw.split(None, 1)[1].strip() if len(raw.split(None, 1)) > 1 else ""
     if not body:
-        await update.message.reply_text("အသုံးပြုပုံ:\n/sports Chelsea vs Man City | fb,tiktok,yt")
+        await update.message.reply_text(
+            "အသုံးပြုပုံ:\n"
+            "/sports Chelsea | news | fb\n"
+            "/sports Man City vs Chelsea | preview | tiktok\n"
+            "/sports Chelsea | transfers | fb\n"
+            "/sports Man City | post | yt\n"
+            "/sports EPL | daily | fb\n"
+            "/sports Chelsea vs Man City | debate | fb"
+        )
         return
 
-    parts = [p.strip() for p in body.split("|", 1)]
-    topic = parts[0]
-    plat_raw = parts[1].lower() if len(parts) > 1 and parts[1] else "facebook,tiktok,youtube"
-    plat_map = {"fb": "facebook", "facebook": "facebook", "tt": "tiktok", "tiktok": "tiktok", "yt": "youtube", "youtube": "youtube"}
-    platforms = [plat_map.get(x.strip(), x.strip()) for x in plat_raw.split(",") if x.strip()] or ["facebook", "tiktok", "youtube"]
+    parts = [p.strip() for p in body.split("|")]
+    topic = parts[0] if parts and parts[0] else ""
+    if not topic:
+        await update.message.reply_text("⚠️ Topic သို့မဟုတ် အသင်း/ပွဲစဉ် အမည် ထည့်ပေးပါရှင်။")
+        return
+
+    mode_raw = parts[1].lower() if len(parts) > 1 and parts[1] else "preview"
+    mode_map = {
+        "preview": "preview",
+        "pre": "preview",
+        "post": "post",
+        "after": "post",
+        "analysis": "post",
+        "news": "news",
+        "team": "news",
+        "update": "news",
+        "transfer": "transfers",
+        "transfers": "transfers",
+        "daily": "daily",
+        "highlights": "daily",
+        "debate": "debate",
+    }
+    mode = mode_map.get(mode_raw, "preview")
+
+    plat_raw = parts[2].lower() if len(parts) > 2 and parts[2] else "facebook"
+    first_plat = plat_raw.split(",")[0].strip()
+    plat_map = {
+        "fb": "facebook",
+        "facebook": "facebook",
+        "tt": "tiktok",
+        "tiktok": "tiktok",
+        "yt": "youtube",
+        "youtube": "youtube",
+    }
+    single_platform = plat_map.get(first_plat, "facebook")
 
     try:
         res = await asyncio.to_thread(
@@ -1021,6 +1059,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
