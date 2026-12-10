@@ -29,6 +29,7 @@ ALLOWED_GITHUB_FILES = {
     "livescore_tracker.py",
     "voice_handler.py",
     "github_ops.py",
+    "sports_worker.py",
 }
 
 _PENDING_PATCHES: dict[str, dict] = {}
