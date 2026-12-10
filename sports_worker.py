@@ -23,10 +23,23 @@ SPORTS_BOT_TOKEN = os.getenv("SPORTS_BOT_TOKEN", "").strip()
 MAIN_BOT_TOKEN = os.getenv("MAIN_BOT_TOKEN", "").strip()
 ADMIN_USER_ID = os.getenv("ADMIN_USER_ID", "").strip()
 
-GEMINI_API_KEY = (os.getenv("SPORTS_GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY") or "").strip()
-GROQ_API_KEY = (os.getenv("SPORTS_GROQ_API_KEY") or os.getenv("GROQ_API_KEY") or "").strip()
-OPENROUTER_API_KEY = (os.getenv("SPORTS_OPENROUTER_API_KEY") or os.getenv("OPENROUTER_API_KEY") or "").strip()
-TAVILY_API_KEY = (os.getenv("SPORTS_TAVILY_API_KEY") or os.getenv("TAVILY_API_KEY") or "").strip()
+GEMINI_KEYS = [
+    k.strip()
+    for k in [
+        os.getenv("SPORTS_GEMINI_API_KEY", ""),
+        os.getenv("SPORTS_GEMINI_API_KEY_2", ""),
+        os.getenv("GEMINI_API_KEY", ""),
+    ]
+    if k and k.strip()
+]
+# Deduplicate while preserving order
+GEMINI_KEYS = list(dict.fromkeys(GEMINI_KEYS))
+
+GEMINI_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-4-hydrogen",
+]
 
 LIVESCORE_DOMAIN = (os.getenv("LIVESCORE_DOMAIN") or "livescore.com").strip()
 EXTRA_SPORTS_DOMAINS = [
@@ -76,68 +89,28 @@ def _now_mm_str() -> str:
     return now_mm.strftime(f"%Y-%m-%d ({MYANMAR_WEEKDAYS[now_mm.weekday()]}) %H:%M MMT (+06:30)")
 
 
+_ROTATION_CURSOR = 0
+
+
 def _call_sports_ai(prompt: str) -> tuple[str, str]:
+    global _ROTATION_CURSOR
+    if not GEMINI_KEYS:
+        return "", "Gemini keys not set"
+
     errors = []
+    # Build ordered list of (model, key_idx, key_val) starting from rotation cursor
+    combos = [
+        (model, k_idx, key_val)
+        for model in GEMINI_MODELS
+        for k_idx, key_val in enumerate(GEMINI_KEYS, start=1)
+    ]
+    n = len(combos)
+    start = _ROTATION_CURSOR % n
+    ordered = combos[start:] + combos[:start]
 
-    if GROQ_API_KEY:
+    for step, (model, k_idx, key_val) in enumerate(ordered):
         try:
-            r = requests.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
-                json={
-                    "model": "llama-3.3-70b-versatile",
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.65,
-                },
-                timeout=45,
-            )
-            if r.status_code == 200:
-                txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-                if txt.strip():
-                    return txt.strip(), ""
-                errors.append("Groq: 200 OK but empty content")
-            else:
-                msg = f"Groq HTTP {r.status_code}: {r.text[:180]}"
-                print(f"[sports_worker] {msg}", flush=True)
-                errors.append(msg)
-        except Exception as e:
-            msg = f"Groq error: {type(e).__name__}: {str(e)[:180]}"
-            print(f"[sports_worker] {msg}", flush=True)
-            errors.append(msg)
-    else:
-        errors.append("Groq: key not set")
-
-    if OPENROUTER_API_KEY:
-        try:
-            r = requests.post(
-                "https://openrouter.ai/api/v1/chat/completions",
-                headers={"Authorization": f"Bearer {OPENROUTER_API_KEY}", "Content-Type": "application/json"},
-                json={
-                    "model": "deepseek/deepseek-chat-v3-0324:free",
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.65,
-                },
-                timeout=45,
-            )
-            if r.status_code == 200:
-                txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-                if txt.strip():
-                    return txt.strip(), ""
-                errors.append("OpenRouter: 200 OK but empty content")
-            else:
-                msg = f"OpenRouter HTTP {r.status_code}: {r.text[:180]}"
-                print(f"[sports_worker] {msg}", flush=True)
-                errors.append(msg)
-        except Exception as e:
-            msg = f"OpenRouter error: {type(e).__name__}: {str(e)[:180]}"
-            print(f"[sports_worker] {msg}", flush=True)
-            errors.append(msg)
-    else:
-        errors.append("OpenRouter: key not set")
-
-    if GEMINI_API_KEY:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key_val}"
             r = requests.post(
                 url,
                 json={"contents": [{"parts": [{"text": prompt}]}]},
@@ -147,21 +120,23 @@ def _call_sports_ai(prompt: str) -> tuple[str, str]:
                 parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
                 txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
                 if txt:
+                    _ROTATION_CURSOR = (_ROTATION_CURSOR + step + 1) % n
                     return txt, ""
-                errors.append("Gemini: 200 OK but empty text")
+                msg = f"{model}(K{k_idx}): 200 OK but empty text"
+                print(f"[sports_worker] {msg}", flush=True)
+                errors.append(msg)
             else:
-                msg = f"Gemini HTTP {r.status_code}: {r.text[:180]}"
+                msg = f"{model}(K{k_idx}) HTTP {r.status_code}: {r.text[:160]}"
                 print(f"[sports_worker] {msg}", flush=True)
                 errors.append(msg)
         except Exception as e:
-            msg = f"Gemini error: {type(e).__name__}: {str(e)[:180]}"
+            msg = f"{model}(K{k_idx}) error: {type(e).__name__}: {str(e)[:160]}"
             print(f"[sports_worker] {msg}", flush=True)
             errors.append(msg)
-    else:
-        errors.append("Gemini: key not set")
 
+    _ROTATION_CURSOR = (_ROTATION_CURSOR + 1) % n
     return "", " | ".join(errors)
-
+    
 def _search_bucket(query: str, domains: list[str], time_range: str = "week", max_results: int = 5, label: str = "Src") -> str:
     if not tavily_client or not domains:
         return ""
