@@ -41,6 +41,11 @@ GEMINI_MODELS = [
     "gemini-4-hydrogen",
 ]
 
+TAVILY_API_KEY = (
+    os.getenv("SPORTS_TAVILY_API_KEY", "").strip()
+    or os.getenv("TAVILY_API_KEY", "").strip()
+)
+
 LIVESCORE_DOMAIN = (os.getenv("LIVESCORE_DOMAIN") or "livescore.com").strip()
 EXTRA_SPORTS_DOMAINS = [
     "bbc.com",
@@ -136,7 +141,7 @@ def _call_sports_ai(prompt: str) -> tuple[str, str]:
 
     _ROTATION_CURSOR = (_ROTATION_CURSOR + 1) % n
     return "", " | ".join(errors)
-    
+
 def _search_bucket(query: str, domains: list[str], time_range: str = "week", max_results: int = 5, label: str = "Src") -> str:
     if not tavily_client or not domains:
         return ""
@@ -344,6 +349,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
