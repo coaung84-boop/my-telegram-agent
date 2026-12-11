@@ -700,7 +700,7 @@ async def reminder_loop(app):
                             if clean_reason:
                                 msg += f"\n📝 အကြောင်းရင်း — {clean_reason}"
                         else:
-                            msg = f"⏰ {prefix}{title} အချိန်ရောက်ပါပြီ{ending}"
+                            msg = f"⏰ {prefix}{title} အချိန်ရောက်ပြီ{ending}"
 
                         if is_mgmt_report:
                             try:
