@@ -249,19 +249,21 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     }
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
 
-    ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
-    ls_2 = _search_bucket_rich(f"{topic} scores fixtures results lineups team news {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-NewsLineups", 1000)
-    ls_3 = _search_bucket_rich(f"{topic} head to head h2h standings form stats highlights {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-H2HStats", 1000)
-    ls_4 = _search_bucket_rich(f"{topic} match report analysis injury suspension {cur_date}", [LIVESCORE_DOMAIN], "week", 8, "LiveScore-DeepReport", 1000)
-    livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3, ls_4) if x])
+    ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 7, "LiveScore-Main", 750)
+    ls_2 = _search_bucket_rich(f"{topic} scores fixtures results news {cur_date}", [LIVESCORE_DOMAIN], "month", 6, "LiveScore-ScoresNews", 650)
+    ls_3 = _search_bucket_rich(f"{topic} predictions standings form stats {cur_date}", [LIVESCORE_DOMAIN], "month", 5, "LiveScore-StatsForm", 650)
+    livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3) if x])
+
+    ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 7, f"Sports-{mode_norm.upper()}", 750)
+    ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "month", 6, "Sports-DeepStats", 650)
+    extra_txt = "\n".join([x for x in (ex_1, ex_2) if x])
 
     return {
         "date": cur_date,
         "mode": mode_norm,
         "livescore": livescore_txt or "LiveScore data မတွေ့ပါ။",
-        "extra": "",
+        "extra": extra_txt or "အပို sports source data မတွေ့ပါ။",
     }
-
 
 def _clean_sports_output_text(text: str) -> str:
     txt = (text or "").strip()
@@ -294,15 +296,15 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
 
     mode_instructions = {
         "preview": (
-            "ကျွမ်းကျင် ပွဲသုံးသပ်သူ (professional football analyst) တစ်ဦးလို သဘာဝကျကျ၊ ပိုင်ပိုင်နိုင်နိုင်နဲ့ ပွဲကြိုသုံးသပ်ချက် ရေးပါ။ "
+            "ပွဲကြို (Match Preview) ကဏ္ဍအတွက် ရသမျှ အချက်အလက်စုံစုံနဲ့  social media များရှိ မြန်မာ professional ဘောလုံးပွဲ သုံးသပ်သူများ၏ အရေးအသားများ ပုံစံဖြင့် ထိထိမိမိ ရေးပါ။ "
             "အောက်ပါ ကဏ္ဍအားလုံးကို ရှင်းလင်းသော ခေါင်းစဉ်ခွဲများ၊ bullet point များဖြင့် စုံစုံလင်လင် ထည့်ပါ:\n"
-            "1) ပွဲစဉ်အချက်အလက်: ပြိုင်ပွဲ၊ ကွင်း၊ ပွဲချိန် (data ထဲ အချိန်ပါလျှင် UK/GMT/UTC ကို မြန်မာစံတော်ချိန် MMT +06:30 တွက်ပြီး ဖော်ပြပါ၊ မပါလျှင် data ထဲ ပါသလောက်သာ ရေးပါ)၊ Broadcast/Channel\n"
+            "1) ပွဲစဉ်အချက်အလက်: ပြိုင်ပွဲ၊ ကွင်း၊ ပွဲချိန် (data ထဲ အချိန်ပါလျှင် UK/GMT/UTC ကို မြန်မာစံတော်ချိန် MMT +06:30 တွက်ပြီး ဖော်ပြပါ၊ Broadcast/Channel\n"
             "2) လတ်တလော ခြေစွမ်းနှင့် Data နှိုင်းယှဉ်ချက်: နှစ်သင်းလုံး၏ ဖောင်၊ ရလဒ်များ၊ stats/ကိန်းဂဏန်းများနှင့် နှိုင်းယှဉ်သုံးသပ်ချက်\n"
-            "3) H2H ရလဒ်များ: ထိပ်တိုက်တွေ့ဆုံမှု မှတ်တမ်း/ရလဒ်များနှင့် အသာစီးအခြေအနေ (data ရှိသလောက်)\n"
+            "3) H2H ရလဒ်များ: ထိပ်တိုက်တွေ့ဆုံမှု မှတ်တမ်း/ရလဒ်များနှင့် အသာစီးအခြေအနေ၊ နှစ်သင်းကြား ပြိုင်ဆိုင်မှု ပြင်းထန်စေမယ့် သမိုင်းအချက်အလက်များ\n"
             "4) ဒဏ်ရာရနှင့် ပွဲပယ်စာရင်း: နှစ်သင်းလုံး၏ ဒဏ်ရာ၊ ပွဲပယ် (suspension/red-yellow card) နှင့် လူစာရင်း အခြေအနေ\n"
             "5) ဖြစ်နိုင်ဖွယ် လူစာရင်း (Predicted Lineups): နှစ်သင်းလုံး၏ ဖြစ်နိုင်ခြေ starting XI / formation (data ထဲ ပါသည့် ကစားသမား/လူစာရင်းအချက်အလက်ကို အခြေခံ၍)\n"
             "6) ကစားကွက်နှင့် နည်းဗျူဟာ သုံးသပ်ချက်: တိုက်စစ်/ခံစစ်/ကွင်းလယ် ယှဉ်ပြိုင်မှု၊ press/transition နှင့် key matchups\n"
-            "7) ပွဲသုံးသပ်သူများ၏ မှတ်ချက်များ: Data ထဲတွင် ပါဝင်သော pundit/analyst/manager/source မှတ်ချက်များ\n"
+            "7) ပွဲသုံးသပ်သူများ၏ မှတ်ချက်များ: ကျွမ်းကျင်သူ pundit/analyst/manager မှတ်ချက်များ, သုံးသပ်ချက်အမြင်များ ရှိလျှင် မည်သူတွေက မည်သို့သုံးသပ်ထားသလဲဆိုတာ ထည့်သွင်းခြင်း\n"
             "8) နောက်ဆုံး ခန့်မှန်းရလဒ်: သုံးသပ်ချက်အားလုံးကို ခြုံငုံပြီး ခန့်မှန်းရလဒ် (scoreline / winner prediction) တစ်ခုတည်းကို ပြတ်သားစွာ ဖော်ပြပါ။"
         ),
         "post": (
@@ -365,6 +367,9 @@ Platform ညွှန်ကြားချက်:
 
 [LiveScore Data]:
 {bundle["livescore"]}
+
+[Additional Sports Sources Data]:
+{bundle["extra"]}
 
 စည်းမျဉ်းများ:
 1. အခြား platform များအတွက် script/draft များ မရေးပါနှင့်။ "{target_platform}" တစ်ခုတည်းအတွက်သာ ထုတ်ပေးပါ။
