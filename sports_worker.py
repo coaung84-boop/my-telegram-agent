@@ -249,10 +249,12 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     }
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
 
-    ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 7, "LiveScore-Main", 750)
-    ls_2 = _search_bucket_rich(f"{topic} scores fixtures results news {cur_date}", [LIVESCORE_DOMAIN], "month", 6, "LiveScore-ScoresNews", 650)
-    ls_3 = _search_bucket_rich(f"{topic} predictions standings form stats {cur_date}", [LIVESCORE_DOMAIN], "month", 5, "LiveScore-StatsForm", 650)
-    livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3) if x])
+    ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
+    ls_2 = _search_bucket_rich(f"{topic} scores fixtures results lineups team news {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-NewsLineups", 1000)
+    ls_3 = _search_bucket_rich(f"{topic} head to head h2h standings form stats highlights {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-H2HStats", 1000)
+    ls_4 = _search_bucket_rich(f"{topic} match report analysis injury suspension {cur_date}", [LIVESCORE_DOMAIN], "week", 8, "LiveScore-DeepReport", 1000)
+    ls_5 = _search_bucket_rich(f"{topic} head to head previous meetings results h2h", [LIVESCORE_DOMAIN], "year", 10, "LiveScore-H2HHistory", 1000)
+    livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3, ls_4, ls_5) if x])
 
     ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 7, f"Sports-{mode_norm.upper()}", 750)
     ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "month", 6, "Sports-DeepStats", 650)
@@ -536,5 +538,9 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
