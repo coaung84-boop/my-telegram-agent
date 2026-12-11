@@ -636,6 +636,8 @@ async def menu_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # --- Background Reminder Loop ---
 async def reminder_loop(app):
     print("[reminder_loop] started", flush=True)
+    last_logged_count = None
+    last_log_ts = 0.0
     while True:
         try:
             if ADMIN_USER_ID:
@@ -647,7 +649,12 @@ async def reminder_loop(app):
                     lambda: supabase.table("tasks").select("*").eq("status", "pending").execute()
                 )
                 tasks = res.data or []
-                print(f"[reminder_loop] now_mm={now_mm.strftime('%H:%M:%S')} pending_count={len(tasks)}", flush=True)
+                cur_count = len(tasks)
+                now_mono = asyncio.get_running_loop().time()
+                if cur_count != last_logged_count or (now_mono - last_log_ts) >= 300:
+                    print(f"[reminder_loop] now_mm={now_mm.strftime('%H:%M:%S')} pending_count={cur_count}", flush=True)
+                    last_logged_count = cur_count
+                    last_log_ts = now_mono
                 for t in tasks:
                     rem_raw = t.get("due_at") or t.get("remind_at") or t.get("reminder_at")
                     if not rem_raw:
@@ -928,7 +935,7 @@ Latest User Message: "{user_text}"
 4. အတိတ်မှတ်တမ်း / Profile နှင့် ပတ်သက်၍ မေးလျှင် Memory & User Context ထဲမှ အချက်အလက်များကို အခြေခံ၍ တိကျစွာ ဖြေပါ။
 5. 'မောင်' ဟူသော အသုံးအနှုန်းကို ဆေးသောက်ရန် နှင့် မိသားစု/ကလေး Task/Reminder များမှလွဲ၍ အခြားနေရာများတွင် လုံးဝ မသုံးပါနှင့်။
 """
-        reply = call_ai_with_3tier_fallback(prompt)
+        reply = call_ai_with_3tier_fallback(prompt, prefer_external=True)
 
     cleaned_reply = re.sub(r"\s*\[(?:Verified|Deduced|Unverified)\]\s*", " ", reply or "", flags=re.IGNORECASE)
     cleaned_reply = re.sub(r"[ \t]+([။၊,.!?])", r"\1", cleaned_reply)
@@ -1059,6 +1066,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
