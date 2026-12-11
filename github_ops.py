@@ -152,7 +152,7 @@ def _auto_fix_python_syntax(
             f"Context around line {err_line_no}:\n{numbered_snippet}\n\n"
             f"Full code:\n{cur_code}"
         )
-        ai_fixed = (call_ai_with_3tier_fallback(fix_prompt) or "").strip()
+        ai_fixed = (call_ai_with_3tier_fallback(fix_prompt, prefer_external=True) or "").strip()
         ai_fixed = re.sub(r"^```(?:python)?\s*\n?", "", ai_fixed)
         ai_fixed = re.sub(r"\n?```\s*$", "", ai_fixed)
         if not ai_fixed or "ခဏအလုပ်များနေပါတယ်" in ai_fixed:
