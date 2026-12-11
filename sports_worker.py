@@ -47,9 +47,10 @@ GEMINI_KEYS = [
 GEMINI_KEYS = list(dict.fromkeys(GEMINI_KEYS))
 
 GEMINI_MODELS = [
-    "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
     "gemini-4-hydrogen",
+    "gemini-4-neon",
+    "gemini-3.5-flash-lite",
 ]
 
 LIVESCORE_DOMAIN = (os.getenv("LIVESCORE_DOMAIN") or "livescore.com").strip()
@@ -543,6 +544,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
