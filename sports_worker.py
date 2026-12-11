@@ -403,6 +403,7 @@ Platform ညွှန်ကြားချက်:
 
     if not content_text:
         content_text = cleaned
+    content_text = _clean_sports_output_text(content_text)
 
     return {
         "platform": target_platform,
