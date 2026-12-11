@@ -223,8 +223,8 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
 
     mode_queries = {
         "preview": (
-            f"{topic} match preview head to head h2h fixtures venue kickoff injury team news {cur_date}",
-            f"{topic} prediction pundit tactics lineup form stats standings {cur_date}",
+            f"{topic} match preview head to head h2h recent results predicted lineup starting xi injury suspension {cur_date}",
+            f"{topic} prediction pundit analysis tactics form stats standings kickoff time {cur_date}",
         ),
         "post": (
             f"{topic} match result full time score stats possession shots goalscorers report {cur_date}",
@@ -249,20 +249,17 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     }
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
 
-    ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 7, "LiveScore-Main", 750)
-    ls_2 = _search_bucket_rich(f"{topic} scores fixtures results news {cur_date}", [LIVESCORE_DOMAIN], "month", 6, "LiveScore-ScoresNews", 650)
-    ls_3 = _search_bucket_rich(f"{topic} predictions standings form stats {cur_date}", [LIVESCORE_DOMAIN], "month", 5, "LiveScore-StatsForm", 650)
-    livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3) if x])
-
-    ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 7, f"Sports-{mode_norm.upper()}", 750)
-    ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "month", 6, "Sports-DeepStats", 650)
-    extra_txt = "\n".join([x for x in (ex_1, ex_2) if x])
+    ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
+    ls_2 = _search_bucket_rich(f"{topic} scores fixtures results lineups team news {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-NewsLineups", 1000)
+    ls_3 = _search_bucket_rich(f"{topic} head to head h2h standings form stats highlights {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-H2HStats", 1000)
+    ls_4 = _search_bucket_rich(f"{topic} match report analysis injury suspension {cur_date}", [LIVESCORE_DOMAIN], "week", 8, "LiveScore-DeepReport", 1000)
+    livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3, ls_4) if x])
 
     return {
         "date": cur_date,
         "mode": mode_norm,
         "livescore": livescore_txt or "LiveScore data မတွေ့ပါ။",
-        "extra": extra_txt or "အပို sports source data မတွေ့ပါ။",
+        "extra": "",
     }
 
 
@@ -272,17 +269,23 @@ def _clean_sports_output_text(text: str) -> str:
         return ""
     txt = re.sub(r"\*\*+", "", txt)
     txt = re.sub(r"\s*\[(?:Verified|Deduced|Unverified)\]\s*", " ", txt, flags=re.IGNORECASE)
+    # Remove Thai script characters if accidentally emitted
+    txt = re.sub(r"[\u0E00-\u0E7F]+", "", txt)
+    # Remove stray combining marks / broken diacritics outside Myanmar/Latin blocks
+    txt = re.sub(r"[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF]+", "", txt)
+    # Collapse duplicate parenthetical English names like "Moises Caicedo (Moises Caicedo)"
+    txt = re.sub(r"\b([A-Za-z][A-Za-z0-9 .'\-]+?)\s*\(\1\)", r"\1", txt)
     replacements = {
-        "တိုက်ရိုက်ထုတ်လွှင့်မှု": "Live Broadcast",
+        "တိုက်ရိုက်ထုတ်လွှင့်မှု": "Broadcast",
         "ယှဉ်ပြိုင်မည့်ရက်စွဲနှင့် အချိန်": "ပွဲချိန်",
-        "ဖြစ်နိုင်ဖွယ် ရလဒ်": "ခန့်မှန်းချက်",
+        "ဖြစ်နိုင်ဖွယ် ရလဒ်": "ခန့်မှန်းရလဒ်",
     }
     for old_s, new_s in replacements.items():
         txt = txt.replace(old_s, new_s)
     txt = re.sub(r"[ \t]{2,}", " ", txt)
+    txt = re.sub(r"[ \t]+([။၊,.!?])", r"\1", txt)
     txt = re.sub(r"\n{3,}", "\n\n", txt)
     return txt.strip()
-
 
 def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: str = "preview") -> dict:
     now_str = _now_mm_str()
@@ -291,64 +294,65 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
 
     mode_instructions = {
         "preview": (
-            "ပွဲကြို (Match Preview) ကဏ္ဍအတွက် သဘာဝကျပြီး ပရိသတ်နဲ့ ရင်းနှီးတဲ့ မြန်မာအားကစားစကားပြေဖြင့် ထိထိမိမိ ရေးပါ။ "
-            "ပွဲချိန်/ကွင်း/ပြိုင်ပွဲ (ရှိသည့် data အတိုင်း)၊ နှိုင်းယှဉ်ချက် bullet များ (ရပ်တည်မှု၊ ဂိုးသွင်း/ပေးဂိုး၊ လတ်တလော ရလဒ်များ)၊ "
-            "H2H ရလဒ်များနှင့် ထိပ်တိုက်တွေ့ဆုံမှု သမိုင်းအချက်အလက်များ၊ "
-            "ကစားဟန်နှင့် နည်းဗျူဟာ သုံးသပ်ချက် (တိုက်စစ်/ခံစစ်/ကွင်းလယ် နှိုင်းယှဉ်ချက်၊ သတင်း/ဒဏ်ရာ/လူစာရင်း အခြေအနေ၊ "
-            "data ထဲပါ ကျွမ်းကျင်သူ/သုံးသပ်ချက်အမြင်များ ရှိလျှင် ထည့်သွင်းခြင်း) နှင့် "
-            "ခန့်မှန်းချက် (Prediction) တို့ကို ရှင်းလင်းပြတ်သားစွာ ခွဲခြားဖော်ပြပါ။"
+            "ကျွမ်းကျင် ပွဲသုံးသပ်သူ (professional football analyst) တစ်ဦးလို သဘာဝကျကျ၊ ပိုင်ပိုင်နိုင်နိုင်နဲ့ ပွဲကြိုသုံးသပ်ချက် ရေးပါ။ "
+            "အောက်ပါ ကဏ္ဍအားလုံးကို ရှင်းလင်းသော ခေါင်းစဉ်ခွဲများ၊ bullet point များဖြင့် စုံစုံလင်လင် ထည့်ပါ:\n"
+            "1) ပွဲစဉ်အချက်အလက်: ပြိုင်ပွဲ၊ ကွင်း၊ ပွဲချိန် (data ထဲ အချိန်ပါလျှင် UK/GMT/UTC ကို မြန်မာစံတော်ချိန် MMT +06:30 တွက်ပြီး ဖော်ပြပါ၊ မပါလျှင် data ထဲ ပါသလောက်သာ ရေးပါ)၊ Broadcast/Channel\n"
+            "2) လတ်တလော ခြေစွမ်းနှင့် Data နှိုင်းယှဉ်ချက်: နှစ်သင်းလုံး၏ ဖောင်၊ ရလဒ်များ၊ stats/ကိန်းဂဏန်းများနှင့် နှိုင်းယှဉ်သုံးသပ်ချက်\n"
+            "3) H2H ရလဒ်များ: ထိပ်တိုက်တွေ့ဆုံမှု မှတ်တမ်း/ရလဒ်များနှင့် အသာစီးအခြေအနေ (data ရှိသလောက်)\n"
+            "4) ဒဏ်ရာရနှင့် ပွဲပယ်စာရင်း: နှစ်သင်းလုံး၏ ဒဏ်ရာ၊ ပွဲပယ် (suspension/red-yellow card) နှင့် လူစာရင်း အခြေအနေ\n"
+            "5) ဖြစ်နိုင်ဖွယ် လူစာရင်း (Predicted Lineups): နှစ်သင်းလုံး၏ ဖြစ်နိုင်ခြေ starting XI / formation (data ထဲ ပါသည့် ကစားသမား/လူစာရင်းအချက်အလက်ကို အခြေခံ၍)\n"
+            "6) ကစားကွက်နှင့် နည်းဗျူဟာ သုံးသပ်ချက်: တိုက်စစ်/ခံစစ်/ကွင်းလယ် ယှဉ်ပြိုင်မှု၊ press/transition နှင့် key matchups\n"
+            "7) ပွဲသုံးသပ်သူများ၏ မှတ်ချက်များ: Data ထဲတွင် ပါဝင်သော pundit/analyst/manager/source မှတ်ချက်များ\n"
+            "8) နောက်ဆုံး ခန့်မှန်းရလဒ်: သုံးသပ်ချက်အားလုံးကို ခြုံငုံပြီး ခန့်မှန်းရလဒ် (scoreline / winner prediction) တစ်ခုတည်းကို ပြတ်သားစွာ ဖော်ပြပါ။"
         ),
         "post": (
-            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ကဏ္ဍအတွက် ပြတ်သားသွက်လက်သော မြန်မာအားကစားဟန်ဖြင့် ခွဲခြမ်းစိတ်ဖြာ ရေးပါ။ "
-            "ပွဲပြီးရလဒ်၊ ဂိုးသွင်းသူ/အဓိက ဖြစ်ရပ်များ၊ stats/ကိန်းဂဏန်း နှိုင်းယှဉ်ချက်များ၊ "
-            "ပွဲအတွင်း အလှည့်အပြောင်းများ၊ အသင်းနှစ်သင်း၏ အားသာချက်/အားနည်းချက်၊ "
-            "ကျွမ်းကျင်သူ/သုံးသပ်ချက်အမြင်များ (data ထဲပါလျှင်) နှင့် နောက်ဆက်တွဲ သုံးသပ်ချက်ကို "
-            "ကဏ္ဍခွဲများဖြင့် ပြည့်စုံစွာ ဖော်ပြပါ။"
+            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ကဏ္ဍအတွက် professional analyst ဟန်ဖြင့် အသေးစိတ် ခွဲခြမ်းစိတ်ဖြာ ရေးပါ။ "
+            "ပွဲပြီးရလဒ်၊ ဂိုးသွင်းသူ/အဓိက ဖြစ်ရပ်များ၊ stats/ကိန်းဂဏန်း နှိုင်းယှဉ်ချက်များ၊ ပွဲအတွင်း အလှည့်အပြောင်းများ၊ "
+            "ဒဏ်ရာ/ပွဲပယ်/လူစာရင်း သက်ရောက်မှု၊ pundit/သုံးသပ်ချက် အမြင်များ နှင့် နောက်ဆုံး ခန့်မှန်း/သုံးသပ်ချက် တစ်ခုကို ဖော်ပြပါ။"
         ),
         "news": (
-            "အသင်း/ခေါင်းစဉ် နောက်ဆုံးရ သတင်းစုံ (Latest News) ကဏ္ဍအတွက် သတင်းပုံစံ ရှင်းလင်းပြတ်သားစွာ ရေးပါ။ "
-            "လတ်တလော သတင်းအချက်အလက်များ၊ ပွဲရလဒ်/ပွဲစဉ် အခြေအနေများ၊ ဒဏ်ရာ/လူစာရင်း/အသင်း အခြေအနေများ၊ "
-            "stats/context နှင့် သုံးသပ်ချက်များကို ကဏ္ဍခွဲများဖြင့် ဖော်ပြပါ။"
+            "အသင်း/ခေါင်းစဉ် နောက်ဆုံးရ သတင်းစုံ (Latest News) ကဏ္ဍအတွက် ကဏ္ဍခွဲများဖြင့် ရှင်းလင်းပြတ်သားစွာ ရေးပါ။ "
+            "လတ်တလော သတင်းများ၊ ပွဲရလဒ်/ပွဲစဉ် အခြေအနေများ၊ ဒဏ်ရာ/ပွဲပယ်/လူစာရင်း အခြေအနေများ၊ "
+            "stats/context၊ pundit/သုံးသပ်ချက် အမြင်များ နှင့် နောက်ဆုံး သုံးသပ်ချက် တစ်ခုကို ဖော်ပြပါ။"
         ),
         "transfers": (
-            "အပြောင်းအရွှေ့ သတင်း (Transfer News) ကဏ္ဍအတွက် သတင်းစုံစွာနှင့် ရှင်းလင်းပြတ်သားစွာ ရေးပါ။ "
-            "လက်ရှိ ထွက်ပေါ်နေသော အပြောင်းအရွှေ့ သတင်းများ၊ ကစားသမားများ၊ သတင်းအခြေအနေ/အချက်အလက်များ နှင့် "
-            "အသင်း၏ လိုအပ်ချက်/ဖြစ်နိုင်ခြေ သုံးသပ်ချက်ကို ဖော်ပြပါ။"
+            "အပြောင်းအရွှေ့ သတင်း (Transfer News) ကဏ္ဍအတွက် အချက်အလက်စုံစွာ ရေးပါ။ "
+            "လက်ရှိ အပြောင်းအရွှေ့ သတင်းများ၊ ကစားသမားများ၊ သဘောတူညီမှု/စိတ်ဝင်စားမှု အခြေအနေများ၊ "
+            "အသင်း၏ လိုအပ်ချက်/နည်းဗျူဟာ သုံးသပ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းချက် တစ်ခုကို ဖော်ပြပါ။"
         ),
         "daily": (
-            "နေ့စဉ် ထူးခြားသတင်းများ (Daily Highlights) ကဏ္ဍအတွက် စုစည်းတင်ပြပုံ ရှင်းလင်းစွာ ရေးပါ။ "
-            "ထူးခြားသတင်းများ၊ အဓိက ပွဲရလဒ်များ၊ stats/ကိန်းဂဏန်းများ နှင့် သုံးသပ်ချက်များကို "
-            "ကဏ္ဍခွဲများဖြင့် ဖတ်ရလွယ်အောင် ဖော်ပြပါ။"
+            "နေ့စဉ် ထူးခြားသတင်းများ (Daily Highlights) ကဏ္ဍအတွက် ဖတ်ရလွယ်အောင် စုစည်းတင်ပြပါ။ "
+            "ထူးခြားသတင်းများ၊ အဓိက ပွဲရလဒ်များ၊ stats/ကိန်းဂဏန်းများ၊ pundit/သုံးသပ်ချက် အမြင်များ နှင့် နောက်ဆုံး သုံးသပ်ချက် တစ်ခုကို ဖော်ပြပါ။"
         ),
         "debate": (
             "နှစ်ဖက် အမြင်ဆွေးနွေးခန်း (Debate) ကဏ္ဍအတွက် အချက်အလက်အခြေခံ သုံးသပ်ချက် ရေးပါ။ "
-            "ပေးထားသော data၊ ဖောင်၊ ရလဒ်နှင့် ကိန်းဂဏန်းများကို အခြေခံ၍ နှစ်ဖက် အမြင်/အကြောင်းပြချက်များ၊ "
-            "နှိုင်းယှဉ်ချက်များ နှင့် ခန့်မှန်း/သုံးသပ်ချက်ကို ပြတ်သားစွာ ဖော်ပြပါ။"
+            "Data၊ ဖောင်၊ H2H၊ stats နှင့် ဒဏ်ရာ/ပွဲပယ် အခြေအနေများကို အခြေခံ၍ နှစ်ဖက် အမြင်များ၊ "
+            "နည်းဗျူဟာ/လူစာရင်း နှိုင်းယှဉ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခုကို ပြတ်သားစွာ ဖော်ပြပါ။"
         ),
     }
 
     platform_instructions = {
         "facebook": (
             "Platform က Facebook သီးသန့်ဖြစ်သည်။ "
-            "ဖတ်ရလွယ်သော ခေါင်းစဉ်၊ ခေါင်းစဉ်ခွဲများ (Section headings)၊ bullet point များ၊ "
-            "data/stats/H2H/tactics/prediction အချက်အလက် အပြည့်အစုံ နှင့် တိုတိုတုတ်တုတ် comment မေးခွန်း/နိဂုံး ပါဝင်သော "
-            "Facebook post တစ်ခုတည်းကို ရေးပါ။"
+            "ရှင်းလင်းသော ခေါင်းစဉ်၊ ခေါင်းစဉ်ခွဲများ (Section headings)၊ bullet point များ၊ "
+            "အချက်အလက်ပြည့်စုံသော သုံးသပ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခု ပါဝင်သော "
+            "Facebook post တစ်ခုတည်းကို မြန်မာဘာသာဖြင့် ရေးပါ။"
         ),
         "tiktok": (
             "Platform က TikTok သီးသန့်ဖြစ်သည်။ "
-            "Short video script ပုံစံ (ပြတ်သားသော Hook + တိုတိုတုတ်တုတ် ဖတ်/ပြောရလွယ်သော ဝါကျများဖြင့် data/stats/H2H/prediction အချက်အလက်များ + CTA) ဖြင့် "
+            "Short video script ပုံစံ (Hook + data/H2H/injury/lineup/tactics အချက်များ + နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခု + CTA) ဖြင့် "
             "သွက်လက်ပြည့်စုံစွာ ရေးပါ။"
         ),
         "youtube": (
             "Platform က YouTube သီးသန့်ဖြစ်သည်။ "
-            "Video script / detailed outline ပုံစံ (Intro + အပိုင်းခွဲ အသေးစိတ် data/stats/H2H/tactics/prediction ဆွေးနွေးချက်များ + Conclusion) ဖြင့် "
+            "Video script / detailed analysis outline ပုံစံ (Intro + ကဏ္ဍခွဲအလိုက် data/H2H/lineup/tactics/pundit/prediction အသေးစိတ် + နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခု + Conclusion) ဖြင့် "
             "ပြည့်စုံစွာ ရေးပါ။"
         ),
     }
 
     prompt = f"""
 သင်သည် 'သင်ဇာ (Thinzar)' အမည်ရှိ အားကစား Media Broadcaster & Content Producer ဖြစ်သည်။
-လက်ရှိအချိန်: {now_str}
+လက်ရှိအချိန် (မြန်မာစံတော်ချိန် MMT +06:30): {now_str}
 Topic / အကြောင်းအရာ: "{topic}"
 Selected Mode: {mode_norm}
 Target Platform (SINGLE PLATFORM ONLY): {target_platform}
@@ -362,16 +366,13 @@ Platform ညွှန်ကြားချက်:
 [LiveScore Data]:
 {bundle["livescore"]}
 
-[Additional Sports Sources Data]:
-{bundle["extra"]}
-
 စည်းမျဉ်းများ:
 1. အခြား platform များအတွက် script/draft များ မရေးပါနှင့်။ "{target_platform}" တစ်ခုတည်းအတွက်သာ ထုတ်ပေးပါ။
 2. Topic / အသင်း / ပွဲစဉ်နှင့် တိုက်ရိုက်မသက်ဆိုင်သော အခြားအသင်း/ပွဲစဉ်/ကစားသမား သတင်းများကို ရောမထည့်ပါနှင့်။
-3. Data ထဲတွင် ပါဝင်သော ရလဒ်၊ ဖောင်၊ အချက်အလက်၊ ကိန်းဂဏန်းနှင့် အကြောင်းအရာများကို အခြေခံ၍ အသေးစိတ် ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ။ Data ထဲတွင် မပါသော ရလဒ်/ကိန်းဂဏန်းကို လုပ်ကြံမရေးပါနှင့်။
-4. ကစားသမားအမည်၊ နည်းပြအမည်၊ အသင်းအမည်၊ ပြိုင်ပွဲအမည်၊ broadcast/channel အမည်များ (ဥပမာ Chelsea, Man City, Brentford, Moises Caicedo, Joao Pedro, Enzo Maresca, Xabi Alonso, Premier League, Sky Sports) ကို မြန်မာအသံထွက် ဘာသာပြန်/စာလုံးပေါင်း ခန့်မှန်းမရေးဘဲ English စာလုံးအတိုင်း တိတိကျကျ ရေးပါ။ စကားပြေ/ခေါင်းစဉ်/သုံးသပ်ချက်များကို သဘာဝကျပြီး ဖတ်ရလွယ်ကူသော မြန်မာဘာသာဖြင့် ရေးပါ။
-5. ဘာသာပြန်ဆန်လွန်းသော စကားလုံးများ (ဥပမာ တိုက်ရိုက်ထုတ်လွှင့်မှု၊ ယှဉ်ပြိုင်မည့်ရက်စွဲနှင့် အချိန်၊ အလွန်တရာ) နှင့် နိဒါန်း/နိဂုံး စကားပိုများကို လျှော့ချပြီး ကဏ္ဍခွဲများ၊ bullet points များ၊ data/stats/H2H/analysis နှင့် ခန့်မှန်းချက်များကို လိုရင်းထိမိစွာ ရေးပါ။
-6. ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ 'မောင်' ဟု မသုံးပါနှင့်။
+3. ပေးထားသော data ထဲမှ အချက်အလက်၊ stats၊ ရလဒ်၊ H2H၊ ဒဏ်ရာ/ပွဲပယ်၊ လူစာရင်း နှင့် pundit/သုံးသပ်ချက်များကို အခြေခံ၍ ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ။ Data ထဲတွင် မပါသော ရလဒ်/ကိန်းဂဏန်း/ပွဲချိန်ကို လုပ်ကြံမရေးပါနှင့်။ ပွဲချိန် (kickoff time) ကို ဖော်ပြရလျှင် မြန်မာစံတော်ချိန် (MMT, +06:30) ဖြင့်သာ ရေးပါ။
+4. English နာမည်များ (အသင်းအမည်၊ ကစားသမားအမည်၊ နည်းပြအမည်၊ pundit/analyst အမည်၊ ကွင်းအမည်၊ ပြိုင်ပွဲအမည်၊ channel/broadcast အမည်များ — ဥပမာ Manchester City, Chelsea, Enzo Maresca, Xabi Alonso, Moises Caicedo, Joao Pedro, Maxence Lacroix, Jorrel Hato, Aaron Anselmino, Jamie Gittens, Premier League, Sky Sports) ကို မြန်မာစာလုံးပေါင်း ဘာသာပြန်/အသံထွက် မရေးပါနှင့်၊ မြန်မာနာမည်နှင့် English နာမည် နှစ်မျိုးတွဲ (ဥပမာ A (A)) မရေးပါနှင့်။ English အတိုင်း တစ်မျိုးတည်း တိတိကျကျ ရေးပါ။ စကားပြေနှင့် သုံးသပ်ချက်များကို သဘာဝကျပြီး ပရော်ဖက်ရှင်နယ်ဆန်သော မြန်မာဘာသာဖြင့် ရေးပါ။
+5. အပိုပြောစကားများ၊ နိဒါန်း/နိဂုံး စကားပိုများနှင့် မလိုအပ်သော စာလုံးများကို လျှော့ချပြီး လိုရင်းထိမိစွာ ရေးပါ။ နောက်ဆုံးတွင် ခန့်မှန်းရလဒ် (prediction) တစ်ခုတည်းကို ထည့်ပေးပါ။
+6. ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ 'မောင်' ဟု မသုံးပါနှင့်။ ထိုင်းစာလုံး သို့မဟုတ် စာလုံးပျက်များ လုံးဝ မပါစေရပါ။
 7. JSON format တစ်ခုတည်းဖြင့် အောက်ပါ key နှစ်ခုသာ ပြန်ဖြေပါ:
 {{
   "content": "...",
