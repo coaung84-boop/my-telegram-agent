@@ -137,7 +137,7 @@ def _normalize_single_platform(platforms: list | None) -> str:
 _ROTATION_CURSOR = 0
 
 
-def _call_sports_ai(prompt: str, max_tokens: int = 4096) -> tuple[str, str]:
+def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
     global _ROTATION_CURSOR
     if not GEMINI_KEYS:
         return "", "Gemini keys not set"
@@ -158,7 +158,7 @@ def _call_sports_ai(prompt: str, max_tokens: int = 4096) -> tuple[str, str]:
             payload = {
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {
-                    "temperature": 0.65,
+                    "temperature": 0.5,
                     "maxOutputTokens": max_tokens,
                 },
             }
@@ -296,15 +296,16 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
 
     mode_instructions = {
         "preview": (
-            "ပွဲကြို (Match Preview) ကဏ္ဍအတွက် ရသမျှ အချက်အလက်စုံစုံနဲ့  social media များရှိ မြန်မာ professional ဘောလုံးပွဲ သုံးသပ်သူများ၏ အရေးအသားများ ပုံစံဖြင့် ထိထိမိမိ ရေးပါ။ "
-            "အောက်ပါ ကဏ္ဍအားလုံးကို ရှင်းလင်းသော ခေါင်းစဉ်ခွဲများ၊ bullet point များဖြင့် စုံစုံလင်လင် ထည့်ပါ:\n"
-            "1) ပွဲစဉ်အချက်အလက်: ပြိုင်ပွဲ၊ ကွင်း၊ ပွဲချိန် (data ထဲ အချိန်ပါလျှင် UK/GMT/UTC ကို မြန်မာစံတော်ချိန် MMT +06:30 တွက်ပြီး ဖော်ပြပါ၊ Broadcast/Channel\n"
-            "2) လတ်တလော ခြေစွမ်းနှင့် Data နှိုင်းယှဉ်ချက်: နှစ်သင်းလုံး၏ ဖောင်၊ ရလဒ်များ၊ stats/ကိန်းဂဏန်းများနှင့် နှိုင်းယှဉ်သုံးသပ်ချက်\n"
-            "3) H2H ရလဒ်များ: ထိပ်တိုက်တွေ့ဆုံမှု မှတ်တမ်း/ရလဒ်များနှင့် အသာစီးအခြေအနေ၊ နှစ်သင်းကြား ပြိုင်ဆိုင်မှု ပြင်းထန်စေမယ့် သမိုင်းအချက်အလက်များ\n"
-            "4) ဒဏ်ရာရနှင့် ပွဲပယ်စာရင်း: နှစ်သင်းလုံး၏ ဒဏ်ရာ၊ ပွဲပယ် (suspension/red-yellow card) နှင့် လူစာရင်း အခြေအနေ\n"
-            "5) ဖြစ်နိုင်ဖွယ် လူစာရင်း (Predicted Lineups): နှစ်သင်းလုံး၏ ဖြစ်နိုင်ခြေ starting XI / formation (data ထဲ ပါသည့် ကစားသမား/လူစာရင်းအချက်အလက်ကို အခြေခံ၍)\n"
-            "6) ကစားကွက်နှင့် နည်းဗျူဟာ သုံးသပ်ချက်: တိုက်စစ်/ခံစစ်/ကွင်းလယ် ယှဉ်ပြိုင်မှု၊ press/transition နှင့် key matchups\n"
-            "7) ပွဲသုံးသပ်သူများ၏ မှတ်ချက်များ: ကျွမ်းကျင်သူ pundit/analyst/manager မှတ်ချက်များ, သုံးသပ်ချက်အမြင်များ ရှိလျှင် မည်သူတွေက မည်သို့သုံးသပ်ထားသလဲဆိုတာ ထည့်သွင်းခြင်း\n"
+            "social media ပေါ်က ပရော်ဖက်ရှင်နယ် မြန်မာဘောလုံးပွဲ သုံးသပ်သူတစ်ဦးလို ရှင်းလင်းပြတ်သားပြီး ခိုင်မာတဲ့ ပွဲကြိုသုံးသပ်ချက် ရေးပါ။ "
+            "Data ထဲတွင် တွေ့ရှိရသော အချက်အလက်များ (scores, form, stats, standings, H2H, injuries/suspensions, lineups, tactical/pundit notes) ကို ဦးစားပေး အသုံးပြုပြီး "
+            "အောက်ပါ ကဏ္ဍများအတိုင်း ခေါင်းစဉ်ခွဲများ၊ bullet point များဖြင့် စုံစုံလင်လင် ဖော်ပြပါ:\n"
+            "1) ပွဲစဉ်အချက်အလက်: ပြိုင်ပွဲ၊ ကွင်း၊ ပွဲချိန် (data ထဲ အချိန်ပါလျှင် UK/GMT/UTC ကို မြန်မာစံတော်ချိန် MMT +06:30 တွက်ပြီး ဖော်ပြပါ၊ မပါလျှင် ခန့်မှန်းမရေးဘဲ ရှိသည့် အချက်အလက်သာ ဖော်ပြပါ)၊ Broadcast/Channel\n"
+            "2) လတ်တလော ခြေစွမ်းနှင့် Data နှိုင်းယှဉ်ချက်: နှစ်သင်းလုံး၏ နောက်ဆုံးရလဒ်များ၊ ဖောင်၊ ရပ်တည်မှု၊ ဂိုးသွင်း/ပေးဂိုး/stats နှင့် နှိုင်းယှဉ်သုံးသပ်ချက်\n"
+            "3) H2H ရလဒ်များ: ထိပ်တိုက်တွေ့ဆုံမှု ရလဒ်များ/မှတ်တမ်းများနှင့် သမိုင်းဆိုင်ရာ ယှဉ်ပြိုင်မှု အခြေအနေ (data ရှိသလောက်)\n"
+            "4) ဒဏ်ရာရနှင့် ပွဲပယ်စာရင်း: နှစ်သင်းလုံး၏ ဒဏ်ရာ၊ suspension/ကတ်ပြစ်ဒဏ် နှင့် လူစာရင်း အခြေအနေ (data ရှိသလောက်)\n"
+            "5) ဖြစ်နိုင်ဖွယ် လူစာရင်း (Predicted Lineups): နှစ်သင်းလုံး၏ ဖြစ်နိုင်ခြေ starting XI / formation (data ထဲ ပါသည့် ကစားသမား/လူစာရင်း အချက်အလက်ကို အခြေခံ၍)\n"
+            "6) ကစားကွက်နှင့် နည်းဗျူဟာ သုံးသပ်ချက်: တိုက်စစ်/ခံစစ်/ကွင်းလယ် ယှဉ်ပြိုင်မှု၊ press/transition/set-piece နှင့် အဓိက ယှဉ်ပြိုင်မှုများ\n"
+            "7) ပွဲသုံးသပ်သူများ၏ မှတ်ချက်များ: Data ထဲတွင် ပါဝင်သော pundit/analyst/manager/source မှတ်ချက်များကို မည်သူ၏ အမြင်ဖြစ်ကြောင်း ရှင်းလင်းစွာ ဖော်ပြပါ\n"
             "8) နောက်ဆုံး ခန့်မှန်းရလဒ်: သုံးသပ်ချက်အားလုံးကို ခြုံငုံပြီး ခန့်မှန်းရလဒ် (scoreline / winner prediction) တစ်ခုတည်းကို ပြတ်သားစွာ ဖော်ပြပါ။"
         ),
         "post": (
@@ -384,7 +385,7 @@ Platform ညွှန်ကြားချက်:
   "media_prompts": ["..."]
 }}
 """
-    raw, ai_err = _call_sports_ai(prompt, max_tokens=4096)
+    raw, ai_err = _call_sports_ai(prompt, max_tokens=6144)
     if not raw.strip():
         raise RuntimeError(ai_err or "All AI providers returned empty response")
 
