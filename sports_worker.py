@@ -13,9 +13,14 @@ import requests
 MM_TZ = timezone(timedelta(hours=6, minutes=30))
 MYANMAR_WEEKDAYS = ["တနင်္လာ", "အင်္ဂါ", "ဗုဒ္ဓဟူး", "ကြာသပတေး", "သောကြာ", "စနေ", "တနင်္ဂနွေ"]
 
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
+SUPABASE_URL = (
+    os.getenv("SPORTS_SUPABASE_URL", "").strip()
+    or os.getenv("SUPABASE_URL", "").strip()
+)
 SUPABASE_KEY = (
-    os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    os.getenv("SPORTS_SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    or os.getenv("SPORTS_SUPABASE_KEY", "").strip()
+    or os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     or os.getenv("SUPABASE_KEY", "").strip()
     or os.getenv("SUPABASE_ANON_KEY", "").strip()
 )
