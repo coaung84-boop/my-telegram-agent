@@ -22,6 +22,7 @@ from telegram.ext import (
     ContextTypes,
 )
 
+from supabase import create_client
 from config import TELEGRAM_BOT_TOKEN, ADMIN_USER_ID, MM_TZ, MYANMAR_WEEKDAYS
 from database import supabase
 from ai_engine import call_ai_with_3tier_fallback
@@ -308,9 +309,16 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     }
     single_platform = plat_map.get(first_plat, "facebook")
 
+    sp_url = os.getenv("SPORTS_SUPABASE_URL", "").strip()
+    sp_key = (
+        os.getenv("SPORTS_SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        or os.getenv("SPORTS_SUPABASE_KEY", "").strip()
+    )
+    sports_db = create_client(sp_url, sp_key) if (sp_url and sp_key) else supabase
+
     try:
         res = await asyncio.to_thread(
-            lambda: supabase.table("sports_media_jobs").insert({
+            lambda: sports_db.table("sports_media_jobs").insert({
                 "requested_by": update.effective_user.id,
                 "topic": topic,
                 "platforms": [single_platform],
