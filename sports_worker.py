@@ -310,7 +310,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         )
         ws_2 = _search_bucket_rich(
             f"{topic} match odds prediction win draw 1x2 preview",
-            ["whoscored.com", "sportsmole.co.uk"],
+            ["whoscored.com", "sportsmole.co.uk", "onefootball.com", "tipsomatic.com"],
             "week",
             15,
             "Odds-Preview",
@@ -418,8 +418,9 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "နည်းဗျူဟာ/လူစာရင်း နှိုင်းယှဉ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခုကို ပြတ်သားစွာ ဖော်ပြပါ။"
         ),
         f"predictions": (
-            f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် ယနေ့ MM date ({today_mm}) နှင့် မနက်ဖန် MM date ({tomorrow_mm}) တို့နှင့် တိုက်စစ်၍ ခွဲခြားဖော်ပြပါ။ "
-            f"Search data ထဲက today / tomorrow / date / kickoff time များကို MM date ({today_mm} နှင့် {tomorrow_mm}) နှင့် သေချာတိုက်စစ်ပြီး ယနေ့ ({today_mm}) ပွဲစဉ်များနှင့် မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များအဖြစ် သီးခြားစီ ရက်ခွဲဖော်ပြပါ (Topic ထဲ ရက်စွဲတစ်ခု သီးသန့်ပါလျှင် ထိုရက်စွဲနှင့် ကိုက်ညီသည့် ပွဲစဉ်များကိုသာ ဖော်ပြပါ)။ "
+            f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် ယနေ့ MM date ({today_mm}) နှင့် မနက်ဖန် MM date ({tomorrow_mm}) တို့နှင့် တိုက်စစ်ပါ။ "
+            f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm} / Saturday) ပွဲစဉ်များကိုသာ ဖော်ပြပါ — မနက်ဖန် ({tomorrow_mm} / Sunday) ပွဲစဉ်များကို လုံးဝ မထည့်ပါနှင့်၊ 'မနက်ဖန်ပွဲစဉ်များ' section လည်း မရေးပါနှင့်။ "
+            f"'tomorrow' သို့မဟုတ် မနက်ဖန်ရက်စွဲ ({tomorrow_mm}) သီးသန့် ပါရှိမှသာ မနက်ဖန် ({tomorrow_mm} / Sunday) ပွဲစဉ်များကို ဖော်ပြပါ။ Topic ထဲ ရက်စွဲမပါမှသာ ယနေ့ ({today_mm}) နှင့် မနက်ဖန် ({tomorrow_mm}) ခွဲဖော်ပြပါ။ "
             "သုံးသပ်ချက် အရှည်ကြီးများ မရေးဘဲ ပွဲစဉ်တစ်ခုချင်းစီအတွက် လက်ရှိ နောက်ဆုံးရ data ထဲမှ အချက်အလက်များကိုသာ အခြေခံ၍ ၂ ကြောင်းခန့် တိုတိုတုတ်တုတ် ထိမိစွာ ရေးပါ (ဒေတာအဟောင်း/မသေချာသော သတင်းအဟောင်းများကို မသုံးပါနှင့်)။ "
             "ပွဲစဉ်တိုင်းတွင် 'ပေါက်ကြေး:' ဟု ဖော်ပြပါ (data ထဲ odds / 1X2 / fractional သို့ decimal odds / win probability / bookmaker favorite ပါလျှင် တိတိကျကျ ဖော်ပြပါ၊ မပါလျှင် 'ဒေတာထဲ ပေါက်ကြေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
             "'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်:' ဖြင့် scoreline/winner ကို တိုတိုပြတ်ပြတ် ဖော်ပြပါ။"
