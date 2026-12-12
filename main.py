@@ -333,14 +333,16 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"• Topic: `{topic}`\n"
             f"• Mode: `{mode}`\n"
             f"• Platform: `{single_platform}`"
-            async def _del_q(_m):
-                await asyncio.sleep(3)
-                try:
-                    await _m.delete()
-                except Exception:
-                    pass
-            asyncio.create_task(_del_q(_q_msg))
         )
+
+        async def _del_q(_m):
+            await asyncio.sleep(3)
+            try:
+                await _m.delete()
+            except Exception:
+                pass
+
+        asyncio.create_task(_del_q(_q_msg))
     except Exception as e:
         await update.message.reply_text(f"❌ Job ထည့်ရာမှာ အဆင်မပြေပါရှင်: {e}")
 
