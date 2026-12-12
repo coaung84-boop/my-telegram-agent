@@ -483,19 +483,24 @@ def _process_one_job(job: dict):
             "delivered": True,
         }).eq("id", job_id).execute()
 
-        plat_icons = {
-            "facebook": "📘 Facebook",
-            "tiktok": "🎵 TikTok",
-            "youtube": "▶️ YouTube",
+        mode_intro_map = {
+            "post": f"{topic} ပွဲစဉ်ရဲ့ ပွဲပြီးသုံးသပ်ချက်များကို သက်ဆိုင်ရာ sports site/source မှ သုံးသပ်သူများ၏ အပြန်အလှန် ဆွေးနွေးသုံးသပ်ချက်များအတိုင်း တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
+            "preview": f"{topic} ပွဲစဉ်အတွက် ပွဲကြိုသုံးသပ်ချက်ကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
+            "news": f"{topic} နဲ့ပတ်သက်တဲ့ နောက်ဆုံးရ သတင်းအချက်အလက်များကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
+            "transfers": f"{topic} နဲ့ပတ်သက်တဲ့ အပြောင်းအရွှေ့ သတင်းများကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
+            "daily": f"{topic} နဲ့ပတ်သက်တဲ့ နေ့စဉ် ထူးခြားသတင်းများကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
+            "debate": f"{topic} နဲ့ပတ်သက်တဲ့ နှစ်ဖက် အမြင်ဆွေးနွေးသုံးသပ်ချက်များကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
         }
-        plat_label = plat_icons.get(single_platform, single_platform.title())
-        full_msg = (
-            f"⚽ Sports Media Job #{job_id} ပြီးစီးပါပြီ\n"
-            f"• Topic: {topic}\n"
-            f"• Mode: {mode}\n"
-            f"• Platform: {plat_label}\n\n"
-            f"{pkg['content']}"
+        intro_line = mode_intro_map.get(
+            mode,
+            f"{topic} နဲ့ပတ်သက်တဲ့ အားကစားသုံးသပ်ချက်ကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
+        )
+        body_txt = re.sub(
+            r"^(?:မင်္ဂလာပါရှင်။[^\n]*\n+|ဒီကနေ့[^\n]*\n+)",
+            "",
+            (pkg.get("content") or "").strip(),
         ).strip()
+        full_msg = f"The broadcaster မှ သင်ဇာပါရှင်\n{intro_line}\n\n{body_txt}".strip()
 
         notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
         if notify_token and req_by:
@@ -549,6 +554,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
