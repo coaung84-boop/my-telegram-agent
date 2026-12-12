@@ -977,7 +977,8 @@ async def _on_error(update, context):
     global _LAST_CONFLICT_EXIT_TS
     try:
         err = getattr(context, "error", None)
-        err_type = type(err).name if err is not None else "UnknownError"
+        _m_et = re.search(r"'([^']+)'", str(type(err))) if err is not None else None
+        err_type = _m_et.group(1) if _m_et else "UnknownError"
         err_str = f"{err_type}: {err}" if err is not None else "Unknown error"
         print(f"Telegram Bot Error: {err_str}", flush=True)
 
@@ -999,7 +1000,8 @@ async def _on_error(update, context):
             except Exception:
                 pass
     except Exception as e_h:
-        print(f"_on_error fallback caught: {type(e_h).name}: {e_h}", flush=True)
+        _m_eh = re.search(r"'([^']+)'", str(type(e_h)))
+        print(f"_on_error fallback caught: {_m_eh.group(1) if _m_eh else 'Err'}: {e_h}", flush=True)
 
 
 def _build_application():
@@ -1074,6 +1076,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
