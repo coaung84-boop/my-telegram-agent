@@ -230,8 +230,8 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             f"{topic} prediction pundit analysis tactics form stats standings kickoff time {cur_date}",
         ),
         "post": (
-            f"{topic} match result full time score stats possession shots goalscorers report {cur_date}",
-            f"{topic} post match analysis turning point pundit reaction player ratings standings {cur_date}",
+            f"{topic} match result full time score stats goalscorers post match analysis report {cur_date}",
+            f"{topic} pundits analysis panel discussion reaction verdict review {cur_date}",
         ),
         "news": (
             f"{topic} latest news injury squad update fixtures results standings {cur_date}",
@@ -546,6 +546,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
