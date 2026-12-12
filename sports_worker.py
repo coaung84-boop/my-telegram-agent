@@ -193,6 +193,37 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
     return "", " | ".join(errors)
 
 
+def _fetch_page_odds_hint(url: str) -> str:
+    if not url or not url.startswith("http"):
+        return ""
+    try:
+        r = requests.get(
+            url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/124.0.0.0 Safari/537.36"
+                )
+            },
+            timeout=6,
+        )
+        if r.status_code != 200 or not r.text:
+            return ""
+        txt = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>|<[^>]+>", " ", r.text, flags=re.S | re.I)
+        txt = re.sub(r"\s+", " ", txt).strip()
+        hits = []
+        for m in re.finditer(r"(?:odds|bet365|win\s+draw|1x2|favorite|favourite)", txt, flags=re.I):
+            start = max(0, m.start() - 80)
+            end = min(len(txt), m.end() + 180)
+            hits.append(txt[start:end])
+            if len(hits) >= 3:
+                break
+        return " | ".join(hits)[:600]
+    except Exception:
+        return ""
+
+
 def _search_bucket_rich(
     query: str,
     domains: list[str],
@@ -202,6 +233,7 @@ def _search_bucket_rich(
     snippet_len: int = 750,
     search_depth: str = "basic",
     topic_type: str = "news",
+    inspect_odds_pages: bool = False,
 ) -> str:
     if not tavily_client or not domains:
         return ""
@@ -219,13 +251,14 @@ def _search_bucket_rich(
             title = (r.get("title") or "").strip()
             content = re.sub(r"\s+", " ", (r.get("content") or "").strip())
             url = (r.get("url") or "").strip()
-            if title or content:
-                lines.append(f"{idx}. [{label}] {title}: {content[:snippet_len]} ({url})")
+            odds_extra = _fetch_page_odds_hint(url) if (inspect_odds_pages and url) else ""
+            merged = f"{content[:snippet_len]}" + (f" [PageOddsHint: {odds_extra}]" if odds_extra else "")
+            if title or merged:
+                lines.append(f"{idx}. [{label}] {title}: {merged} ({url})")
         return "\n".join(lines)
     except Exception as e:
         print(f"[sports_worker] Tavily search error ({label}): {e}", flush=True)
         return ""
-
 
 def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     now_mm = _now_mm_dt()
@@ -277,13 +310,14 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         )
         ws_2 = _search_bucket_rich(
             f"{topic} match odds prediction win draw 1x2 preview",
-            ["whoscored.com", "bet365.com"],
+            ["whoscored.com", "sportsmole.co.uk"],
             "week",
             15,
             "Odds-Preview",
             1300,
             search_depth="advanced",
             topic_type="general",
+            inspect_odds_pages=True,
         )
         ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 8, "LiveScore-Fixtures", 800, topic_type="general")
         livescore_txt = "\n".join([x for x in (ws_1, ws_2, ls_1) if x])
