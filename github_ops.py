@@ -289,6 +289,15 @@ def _align_new_block_indent(matched_old_block: str, new_block: str) -> str:
     return "\n".join(aligned)
 
 
+def _loose_code_line_key(line_str: str) -> str:
+    s = (line_str or "").strip()
+    s = s.replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'")
+    s = re.sub(r"`+", "", s)
+    s = re.sub(r"__+", "_", s)
+    s = re.sub(r"\s+", " ", s)
+    return s
+
+
 def _find_matching_block_in_text(source_text: str, old_block: str) -> tuple[str | None, str]:
     src_norm = source_text.replace("\r\n", "\n")
     old_norm = old_block.replace("\r\n", "\n")
@@ -324,18 +333,18 @@ def _find_matching_block_in_text(source_text: str, old_block: str) -> tuple[str 
     if len(candidates) > 1:
         return None, f"Line-level မှာ တူညီနေတဲ့ စာသား {len(candidates)} နေရာ တွေ့နေပါတယ်၊ ပိုရှည်ပြီး တိကျတဲ့ line များ ထည့်ပေးပါရှင်"
 
-    bt_candidates = [
+    loose_old = [_loose_code_line_key(x) for x in old_lines]
+    loose_candidates = [
         "\n".join(src_lines[i:i + n_old])
         for i in range(len(src_lines) - n_old + 1)
-        if [w.strip() for w in src_lines[i:i + n_old]] == old_lines
+        if [_loose_code_line_key(w) for w in src_lines[i:i + n_old]] == loose_old
     ]
-    if len(bt_candidates) == 1:
-        return bt_candidates[0], ""
-    if len(bt_candidates) > 1:
-        return None, f"တူညီနေတဲ့ စာသား {len(bt_candidates)} နေရာ တွေ့နေပါတယ်"
+    if len(loose_candidates) == 1:
+        return loose_candidates[0], ""
+    if len(loose_candidates) > 1:
+        return None, f"တူညီနေတဲ့ စာသား {len(loose_candidates)} နေရာ တွေ့နေပါတယ်"
 
     return None, "အစားထိုးမယ့် မူရင်းစာသားကို ဖိုင်ထဲမှာ မတွေ့ပါဘူးရှင်"
-
 
 def apply_hunks_to_source(source_text: str, hunks: list[tuple[str, str]]) -> tuple[bool, str, str]:
     cur_text = _normalize_python_whitespace(source_text)
