@@ -240,7 +240,7 @@ def _parse_patch_hunks(raw_body: str) -> list[tuple[str, str]]:
     hunks: list[tuple[str, str]] = []
 
     if "<<<<<<< SEARCH" in raw_body and "=======" in raw_body and ">>>>>>> REPLACE" in raw_body:
-        pattern = re.compile(r"<<<<<<< SEARCH\s*\r?\n(.*?)\r?\n=======\s*\r?\n(.*?)\r?\n>>>>>>> REPLACE", re.DOTALL)
+        pattern = re.compile(r"<{3,7}\s*SEARCH\s*\r?\n(.*?)\r?\n={3,}\s*\r?\n(.*?)\r?\n>{3,7}\s*REPLACE", re.DOTALL)
         for m in pattern.finditer(raw_body):
             old_b = m.group(1).strip("\r\n")
             new_b = m.group(2).strip("\r\n")
