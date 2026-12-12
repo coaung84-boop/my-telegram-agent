@@ -328,7 +328,7 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             }).execute()
         )
         job_id = (res.data or [{}])[0].get("id")
-        await update.message.reply_text(
+        _q_msg = await update.message.reply_text(
             f"⚽ Sports Media Job #{job_id} ကို Queue ထဲ ထည့်ပေးလိုက်ပါပြီရှင်\n"
             f"• Topic: `{topic}`\n"
             f"• Mode: `{mode}`\n"
@@ -1074,6 +1074,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
