@@ -358,9 +358,18 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             topic_type="general",
             inspect_odds_pages=True,
         )
-        ts_direct = _fetch_tipsomatic_day_odds(cur_date)
+        topic_low = (topic or "").lower()
+        date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", topic_low)
+        if date_match:
+            target_odds_date = date_match.group(1)
+        elif "tomorrow" in topic_low:
+            target_odds_date = tom_date
+        else:
+            target_odds_date = cur_date
+
+        ts_direct = _fetch_tipsomatic_day_odds(target_odds_date)
         if ts_direct:
-            ts_odds = f"{ts_odds}\n[Tipsomatic-Direct-{cur_date}]: {ts_direct}".strip()
+            ts_odds = f"{ts_odds}\n[Tipsomatic-Direct-{target_odds_date}]: {ts_direct}".strip()
         ws_2 = _search_bucket_rich(
             f"{topic} match odds prediction win draw 1x2 preview",
             ["whoscored.com", "sportsmole.co.uk", "onefootball.com", "tipsomatic.com"],
@@ -691,6 +700,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
