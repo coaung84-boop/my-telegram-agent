@@ -255,29 +255,35 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             f"{topic} pundit verdict match preview analysis comparison {cur_date}",
         ),
         "predictions": (
-            f"{topic} fixtures schedule today tomorrow form standings {cur_date}",
-            f"{topic} match preview odds 1x2 prediction team news {cur_date}",
+            f"{topic} fixtures schedule December 2026 odds 1x2 betting preview",
+            f"{topic} upcoming matches today tomorrow odds prediction team news December 2026",
         ),
     }
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
 
-    ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
-    ls_2 = _search_bucket_rich(f"{topic} scores fixtures results lineups team news {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-NewsLineups", 1000)
-    ls_3 = _search_bucket_rich(f"{topic} head to head h2h standings form stats highlights {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-H2HStats", 1000)
-    ls_4 = _search_bucket_rich(f"{topic} match report analysis injury suspension {cur_date}", [LIVESCORE_DOMAIN], "week", 8, "LiveScore-DeepReport", 1000)
-    ls_5 = _search_bucket_rich(f"{topic} head to head previous meetings results h2h", [LIVESCORE_DOMAIN], "year", 10, "LiveScore-H2HHistory", 1000)
-    livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3, ls_4, ls_5) if x])
+    if mode_norm == "predictions":
+        ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 12, "LiveScore-Fixtures", 1000)
+        ls_2 = _search_bucket_rich(f"{topic} fixtures results standings team news {cur_date}", [LIVESCORE_DOMAIN], "week", 10, "LiveScore-FormNews", 900)
+        ls_3 = _search_bucket_rich(f"{topic} head to head h2h recent form {cur_date}", [LIVESCORE_DOMAIN], "month", 8, "LiveScore-H2H", 800)
+        livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3) if x])
+    else:
+        ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
+        ls_2 = _search_bucket_rich(f"{topic} scores fixtures results lineups team news {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-NewsLineups", 1000)
+        ls_3 = _search_bucket_rich(f"{topic} head to head h2h standings form stats highlights {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-H2HStats", 1000)
+        ls_4 = _search_bucket_rich(f"{topic} match report analysis injury suspension {cur_date}", [LIVESCORE_DOMAIN], "week", 8, "LiveScore-DeepReport", 1000)
+        ls_5 = _search_bucket_rich(f"{topic} head to head previous meetings results h2h", [LIVESCORE_DOMAIN], "year", 10, "LiveScore-H2HHistory", 1000)
+        livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3, ls_4, ls_5) if x])
 
-    ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 7, f"Sports-{mode_norm.upper()}", 750)
-    ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "month", 6, "Sports-DeepStats", 650)
+    ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 8, f"Sports-{mode_norm.upper()}", 750)
+    ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "week", 6, "Sports-DeepStats", 650)
     ws_odds = ""
     if mode_norm == "predictions":
         ws_odds = _search_bucket_rich(
-            f"{topic} preview odds 1x2 prediction {cur_date}",
+            f"{topic} odds prediction win draw preview December 2026",
             ["whoscored.com", "sportsmole.co.uk"],
             "week",
-            8,
-            "WhoScored-OddsPreview",
+            10,
+            "WhoScored-SportsMole",
             900,
         )
     extra_txt = "\n".join([x for x in (ws_odds, ex_1, ex_2) if x])
@@ -365,11 +371,10 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
         ),
         "predictions": (
             "ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် လက်ရှိ MM date (ယနေ့နှင့် မနက်ဖန်) ကို အခြေခံပြီး "
-            "သက်ဆိုင်ရာ league/topic ပွဲစဉ်များကို ရက်အလိုက် (ဥပမာ — စနေနေ့ / တနင်္ဂနွေနေ့ ရက်စွဲအလိုက်) ခွဲခြားဖော်ပြပါ။ "
-            "ပွဲစဉ်တစ်ခုချင်းစီအတွက် အသင်းနှစ်သင်း၏ လက်ရှိ ခြေစွမ်း၊ ဖောင်၊ ရပ်တည်မှုနှင့် ဒဏ်ရာ/လူစာရင်း အခြေအနေများကို ရှင်းလင်းသဘာဝကျသော မြန်မာဘာသာဖြင့် ရေးပါ။ "
-            "Search/data ထဲတွင် တွေ့ရှိရသော ပေါက်ကြေး (odds / 1X2 / decimal odds / bookmaker favorite) များကို ပွဲစဉ်တိုင်းတွင် 'ပေါက်ကြေး:' ဟု ခွဲခြားဖော်ပြပြီး လက်ရှိအခြေအနေနှင့် နှိုင်းယှဉ်သုံးသပ်ကာ "
-            "'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်' ဖြင့် ခန့်မှန်းရလဒ်ကို ပြတ်သားစွာ ဖော်ပြပါ။ "
-            "Search/data ထဲတွင် ပေါက်ကြေး မပါလျှင် ဂဏန်းလုပ်ကြံမရေးဘဲ 'ဒေတာထဲ ပေါက်ကြေး မတွေ့ရှိပါ' ဟု ဖော်ပြပြီး ရရှိထားသော ခြေစွမ်းနှင့် အချက်အလက်များကိုသာ အခြေခံ၍ ခန့်မှန်းပါ။"
+            "သက်ဆိုင်ရာ league/topic ပွဲစဉ်များကို ရက်အလိုက် (ယနေ့ ရက်စွဲ၊ မနက်ဖန် ရက်စွဲ) ခွဲခြား၍ တွေ့ရှိသမျှ ပွဲစဉ်များကို စုံစုံလင်လင် ထည့်သွင်းဖော်ပြပါ။ "
+            "သုံးသပ်ချက် အရှည်ကြီးများ မရေးဘဲ ပွဲစဉ်တစ်ခုချင်းစီအတွက် လက်ရှိ နောက်ဆုံးရ data ထဲမှ အချက်အလက်များကိုသာ အခြေခံ၍ ၂-၃ ကြောင်းခန့် တိုတိုတုတ်တုတ် ထိမိစွာ ရေးပါ (ဒေတာအဟောင်း/မသေချာသော သတင်းအဟောင်းများကို မသုံးပါနှင့်)။ "
+            "ပွဲစဉ်တိုင်းတွင် 'ပေါက်ကြေး:' ဟု ဖော်ပြပါ (data ထဲ odds/win probability/bookmaker favorite ပါလျှင် ဖော်ပြပါ၊ မပါလျှင် 'ဒေတာထဲ ပေါက်ကြေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
+            "'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်:' ဖြင့် scoreline/winner ကို တိုတိုပြတ်ပြတ် ဖော်ပြပါ။"
         ),
     }
 
