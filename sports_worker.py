@@ -193,6 +193,48 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
     return "", " | ".join(errors)
 
 
+def _fetch_tipsomatic_deep_stats(url: str) -> str:
+    if not url or not url.startswith("http") or "tipsomatic.com" not in url.lower():
+        return ""
+    try:
+        r = requests.get(
+            url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/124.0.0.0 Safari/537.36"
+                ),
+                "Accept-Language": "en-US,en;q=0.9",
+            },
+            timeout=8,
+        )
+        if r.status_code != 200 or not r.text:
+            return ""
+        txt = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>|<[^>]+>", " ", r.text, flags=re.S | re.I)
+        txt = re.sub(r"\s+", " ", txt).strip()
+        stat_patterns = [
+            r"(?:Goals For|Goals Against|Average Scored|Average Conceded|Matches Scored|Matches Conceded|Both Teams to Score|Over 1\.5|Over 2\.5|Over 3\.5|Home Win|Away Win|Goals per Game)\s*[:\-]?\s*[0-9.% ]{1,35}",
+            r"(?:Standard 1X2|Double Chance|Over/Under|Both Teams to Score)\s*(?:bet365)?\s*[0-9. ]{1,30}",
+        ]
+        found = []
+        seen = set()
+        for pat in stat_patterns:
+            for m in re.finditer(pat, txt, flags=re.I):
+                item = re.sub(r"\s+", " ", m.group(0)).strip()
+                key = item.lower()
+                if item and key not in seen:
+                    seen.add(key)
+                    found.append(item)
+                if len(found) >= 18:
+                    break
+            if len(found) >= 18:
+                break
+        return " | ".join(found)[:1200]
+    except Exception:
+        return ""
+
+
 def _fetch_tipsomatic_day_odds(date_str: str, league_hint: str = "") -> str:
     if not date_str:
         return ""
@@ -302,7 +344,12 @@ def _search_bucket_rich(
             content = re.sub(r"\s+", " ", (r.get("content") or "").strip())
             url = (r.get("url") or "").strip()
             odds_extra = _fetch_page_odds_hint(url) if (inspect_odds_pages and url) else ""
-            merged = f"{content[:snippet_len]}" + (f" [PageOddsHint: {odds_extra}]" if odds_extra else "")
+            ts_stats_extra = _fetch_tipsomatic_deep_stats(url) if (inspect_odds_pages and url and "tipsomatic.com" in url.lower()) else ""
+            merged = f"{content[:snippet_len]}"
+            if odds_extra:
+                merged += f" [PageOddsHint: {odds_extra}]"
+            if ts_stats_extra:
+                merged += f" [TipsomaticStats: {ts_stats_extra}]"
             if title or merged:
                 lines.append(f"{idx}. [{label}] {title}: {merged} ({url})")
         return "\n".join(lines)
@@ -437,8 +484,18 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             topic_type="general",
             inspect_odds_pages=True,
         )
-        ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 8, "LiveScore-Fixtures", 800, topic_type="general")
-        livescore_txt = "\n".join([x for x in (ts_odds, ws_1, ws_2, ls_1) if x])
+        ts_h2h_stats = _search_bucket_rich(
+            f"{clean_topic} Teams League Statistic Goals For Goals Against Average Scored Over 2.5 {target_odds_date}",
+            ["tipsomatic.com"],
+            "week",
+            12,
+            "Tipsomatic-Stats",
+            1800,
+            search_depth="advanced",
+            topic_type="general",
+            inspect_odds_pages=True,
+        )
+        livescore_txt = "\n".join([x for x in (ts_odds, ts_h2h_stats, ws_1, ws_2) if x])
         extra_txt = ""
     else:
         ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
@@ -540,7 +597,8 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm}) ပွဲစဉ်များကိုသာ ဖော်ပြပြီး သက်ဆိုင်ရာ league အတွက် ဒေတာထဲ တွေ့ရှိသမျှ ပွဲစဉ်/အသင်း အားလုံးကို တစ်ပွဲမှ မကျန်စေဘဲ အစဉ်လိုက် အပြည့်အစုံ ထည့်သွင်းဖော်ပြပါ (ပွဲစဉ်အရေအတွက်ကို မလျှော့ပါနှင့်၊ ချန်မထားပါနှင့်)၊ Tipsomatic-Direct / Tipsomatic-Daily / Odds-Preview data ထဲ ပါရှိသော 1= / X= / 2= ဂဏန်းများကို ပွဲစဉ်အလိုက် ဈေးအဖြစ် တိတိကျကျ ဖော်ပြပါ — မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကို လုံးဝ မထည့်ပါနှင့်၊ 'မနက်ဖန်ပွဲစဉ်များ' section လည်း မရေးပါနှင့်။ "
             f"'tomorrow' သို့မဟုတ် မနက်ဖန်ရက်စွဲ ({tomorrow_mm}) သီးသန့် ပါရှိမှသာ မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကိုသာ ဖော်ပြပါ။ Topic ထဲ ရက်စွဲမပါမှသာ ယနေ့ ({today_mm}) နှင့် မနက်ဖန် ({tomorrow_mm}) ခွဲဖော်ပြပါ။ "
             "သုံးသပ်ချက် အရှည်ကြီးများ မရေးဘဲ ပွဲစဉ်တစ်ခုချင်းစီအတွက် လက်ရှိ နောက်ဆုံးရ data ထဲမှ အချက်အလက်များကိုသာ အခြေခံ၍ ၂ ကြောင်းခန့် တိုတိုတုတ်တုတ် ထိမိစွာ ရေးပါ (ဒေတာအဟောင်း/မသေချာသော သတင်းအဟောင်းများကို မသုံးပါနှင့်)။ "
-            "ပွဲစဉ်တိုင်းတွင် 'ဈေး:' ဟု ဖော်ပြပါ (Tipsomatic-Direct သို့မဟုတ် အခြား data ထဲ ပွဲစဉ်ဘေးတွင် 1X2 decimal/fractional odds သို့မဟုတ် win probability / bookmaker favorite ပါလျှင် Home / Draw / Away ဖြင့် တိတိကျကျ ဖော်ပြပါ၊ data ထဲ မည်သည့် odds ဂဏန်းမျှ မပါမှသာ 'ဒေတာထဲ ဈေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
+            "TipsomaticStats / Tipsomatic-Direct / Odds-Preview ထဲက H2H, Goals For/Against, Average Scored/Conceded, W/D/L, Over/Under, BTTS နှင့် 1X2 ဈေးကိန်းဂဏန်းများကို ခွဲခြမ်းစိတ်ဖြာပြီး အနိုင်အရှုံး/ရလဒ်ကို ပိုခိုင်မာစွာ သုံးသပ်ပါ။ "
+            "ပွဲစဉ်တိုင်းတွင် 'ဈေး:' ဟု ဖော်ပြပါ (Tipsomatic-Direct သို့မဟုတ် အခြား data ထဲ ပွဲစဉ်ဘေးတွင် 1X2 decimal/fractional odds သို့မဟုတ် win probability / bookmaker favorite ပါလျှင် Home / Draw / Away ဖြင့် တိတိကျကျ ဖော်ပြပါ၊ data ထဲ မည်သည့် ဈေးဂဏန်းမျှ မပါမှသာ 'ဒေတာထဲ ဈေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
             "'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်:' ဖြင့် scoreline/winner ကို တိုတိုပြတ်ပြတ် ဖော်ပြပါ။"
         ),
     }
