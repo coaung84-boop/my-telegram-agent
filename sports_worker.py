@@ -450,6 +450,17 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         if ts_direct:
             parts_ts.append(f"[Tipsomatic-Direct-{target_odds_date}]: {ts_direct}")
         ts_odds = "\n".join(parts_ts)
+        ws_news = _search_bucket_rich(
+            f"{clean_topic} team news injury suspension predicted lineup preview {target_odds_date}",
+            ["whoscored.com", "sportsmole.co.uk", "sportsgambler.com", "onefootball.com", "kicker.de", "goal.com"],
+            "week",
+            12,
+            "Latest-TeamNews",
+            1300,
+            search_depth="advanced",
+            topic_type="news",
+            inspect_odds_pages=False,
+        )
         ws_2 = _search_bucket_rich(
             f"{clean_topic} match odds prediction win draw 1x2 preview {target_odds_date}",
             ["whoscored.com", "sportsmole.co.uk", "onefootball.com", "tipsomatic.com"],
@@ -495,7 +506,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             topic_type="general",
             inspect_odds_pages=True,
         )
-        livescore_txt = "\n".join([x for x in (ts_odds, ts_h2h_stats, ws_1, ws_2) if x])
+        livescore_txt = "\n".join([x for x in (ts_odds, ts_h2h_stats, ws_news, ws_1, ws_2) if x])
         extra_txt = ""
     else:
         ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
@@ -596,8 +607,8 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် ယနေ့ MM date ({today_mm}) နှင့် မနက်ဖန် MM date ({tomorrow_mm}) တို့နှင့် တိုက်စစ်ပါ။ "
             f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm}) ပွဲစဉ်များကိုသာ ဖော်ပြပြီး သက်ဆိုင်ရာ league အတွက် ဒေတာထဲ တွေ့ရှိသမျှ ပွဲစဉ်/အသင်း အားလုံးကို တစ်ပွဲမှ မကျန်စေဘဲ အစဉ်လိုက် အပြည့်အစုံ ထည့်သွင်းဖော်ပြပါ (ပွဲစဉ်အရေအတွက်ကို မလျှော့ပါနှင့်၊ ချန်မထားပါနှင့်)၊ Tipsomatic-Direct / Tipsomatic-Daily / Odds-Preview data ထဲ ပါရှိသော 1= / X= / 2= ဂဏန်းများကို ပွဲစဉ်အလိုက် ဈေးအဖြစ် တိတိကျကျ ဖော်ပြပါ — မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကို လုံးဝ မထည့်ပါနှင့်၊ 'မနက်ဖန်ပွဲစဉ်များ' section လည်း မရေးပါနှင့်။ "
             f"'tomorrow' သို့မဟုတ် မနက်ဖန်ရက်စွဲ ({tomorrow_mm}) သီးသန့် ပါရှိမှသာ မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကိုသာ ဖော်ပြပါ။ Topic ထဲ ရက်စွဲမပါမှသာ ယနေ့ ({today_mm}) နှင့် မနက်ဖန် ({tomorrow_mm}) ခွဲဖော်ပြပါ။ "
-            "သုံးသပ်ချက် အရှည်ကြီးများ မရေးဘဲ ပွဲစဉ်တစ်ခုချင်းစီအတွက် လက်ရှိ နောက်ဆုံးရ data ထဲမှ အချက်အလက်များကိုသာ အခြေခံ၍ ၂ ကြောင်းခန့် တိုတိုတုတ်တုတ် ထိမိစွာ ရေးပါ (ဒေတာအဟောင်း/မသေချာသော သတင်းအဟောင်းများကို မသုံးပါနှင့်)။ "
-            "TipsomaticStats / Tipsomatic-Direct / Odds-Preview ထဲက H2H, Goals For/Against, Average Scored/Conceded, W/D/L, Over/Under, BTTS နှင့် 1X2 ဈေးကိန်းဂဏန်းများကို ခွဲခြမ်းစိတ်ဖြာပြီး အနိုင်အရှုံး/ရလဒ်ကို ပိုခိုင်မာစွာ သုံးသပ်ပါ။ "
+            "သုံးသပ်ချက် အရှည်ကြီးများ မရေးဘဲ ပွဲစဉ်တစ်ခုချင်းစီအတွက် ဈေးနှင့် stats အခြေခံကို ရှေ့တန်းတင်၍ team news / form-motivation / in-game plan / pundit မှတ်ချက်များကို ပေါင်းစပ်ပြီး ၂ ကြောင်းခန့် တိုတိုတုတ်တုတ် ထိမိစွာ ရေးပါ (ဒေတာအဟောင်း/မသေချာသော သတင်းအဟောင်းများကို မသုံးပါနှင့်)။ "
+            "TipsomaticStats / Tipsomatic-Direct / Odds-Preview ထဲက Goals For/Against, Average Scored/Conceded, W/D/L, Over/Under, BTTS နှင့် 1X2 ဈေးကိန်းဂဏန်းများကို အဓိက အခြေခံ (primary anchor) အဖြစ် ဦးစားပေး ခန့်မှန်းပါ။ ထို့နောက် Latest-TeamNews ထဲက ဒဏ်ရာရ/ပွဲပယ်/လူစာရင်း/နောက်ဆုံးရသတင်းများနှင့် ခနောက်ဆုံးပွဲရလဒ်များကြောင့် ဖြစ်လာသော team balance နဲ့ motivation၊ နည်းပြ၏ in-game plan / substitution အလားအလာ နှင့် pundit/analyst မှတ်ချက်များကို ပေါင်းစပ်ချိန်ထိုးပြီး အနိုင်အရှုံး/ရလဒ်ကို ပိုခိုင်မာစွာ သုံးသပ်ပါ။ (ဈေးနှင့် stats က ရှင်းလင်းစွာ သာလွန်နေချိန်တွင် အခြေအမြစ်မရှိ ပြောင်းလဲမရေးဘဲ၊ ဈေးကပ်နေချိန်တွင် ဤအချက်များဖြင့် ပိုမိုခွဲခြမ်းစိတ်ဖြာပါ)။ "
             "ပွဲစဉ်တိုင်းတွင် 'ဈေး:' ဟု ဖော်ပြပါ (Tipsomatic-Direct သို့မဟုတ် အခြား data ထဲ ပွဲစဉ်ဘေးတွင် 1X2 decimal/fractional odds သို့မဟုတ် win probability / bookmaker favorite ပါလျှင် Home / Draw / Away ဖြင့် တိတိကျကျ ဖော်ပြပါ၊ data ထဲ မည်သည့် ဈေးဂဏန်းမျှ မပါမှသာ 'ဒေတာထဲ ဈေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
             "'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်:' ဖြင့် scoreline/winner ကို တိုတိုပြတ်ပြတ် ဖော်ပြပါ။"
         ),
