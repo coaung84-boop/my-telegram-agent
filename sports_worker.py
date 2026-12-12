@@ -55,6 +55,8 @@ GEMINI_MODELS = [
 
 LIVESCORE_DOMAIN = (os.getenv("LIVESCORE_DOMAIN") or "livescore.com").strip()
 EXTRA_SPORTS_DOMAINS = [
+    "premierleague.com",
+    "tntsports.co.uk",
     "bbc.com",
     "theguardian.com",
     "skysports.com",
@@ -544,6 +546,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
