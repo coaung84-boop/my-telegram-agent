@@ -308,6 +308,17 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             1200,
             search_depth="advanced",
         )
+        ts_odds = _search_bucket_rich(
+            f"Premier League matches {cur_date} 1 X 2 odds",
+            ["tipsomatic.com"],
+            "week",
+            10,
+            "Tipsomatic-Odds",
+            1400,
+            search_depth="advanced",
+            topic_type="general",
+            inspect_odds_pages=True,
+        )
         ws_2 = _search_bucket_rich(
             f"{topic} match odds prediction win draw 1x2 preview",
             ["whoscored.com", "sportsmole.co.uk", "onefootball.com", "tipsomatic.com"],
@@ -320,7 +331,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             inspect_odds_pages=True,
         )
         ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 8, "LiveScore-Fixtures", 800, topic_type="general")
-        livescore_txt = "\n".join([x for x in (ws_1, ws_2, ls_1) if x])
+        livescore_txt = "\n".join([x for x in (ts_odds, ws_1, ws_2, ls_1) if x])
         extra_txt = ""
     else:
         ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
@@ -638,6 +649,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
