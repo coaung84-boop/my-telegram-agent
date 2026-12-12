@@ -201,13 +201,14 @@ def _search_bucket_rich(
     label: str = "Src",
     snippet_len: int = 750,
     search_depth: str = "basic",
+    topic_type: str = "news",
 ) -> str:
     if not tavily_client or not domains:
         return ""
     try:
         res = tavily_client.search(
             query=query,
-            topic="news",
+            topic=topic_type,
             search_depth=search_depth,
             time_range=time_range,
             include_domains=domains,
@@ -273,15 +274,16 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             search_depth="advanced",
         )
         ws_2 = _search_bucket_rich(
-            f"{topic} match preview odds win market draw home away December 2026",
-            ["whoscored.com"],
+            f"{topic} betting odds 1x2 win draw preview December 2026",
+            ["whoscored.com", "bet365.com"],
             "week",
-            10,
-            "WhoScored-OddsDeep",
-            1100,
+            12,
+            "Odds-Preview",
+            1200,
             search_depth="advanced",
+            topic_type="general",
         )
-        ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 8, "LiveScore-Fixtures", 800)
+        ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 8, "LiveScore-Fixtures", 800, topic_type="general")
         livescore_txt = "\n".join([x for x in (ws_1, ws_2, ls_1) if x])
         extra_txt = ""
     else:
