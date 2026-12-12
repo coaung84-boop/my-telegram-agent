@@ -214,7 +214,7 @@ def _fetch_page_odds_hint(url: str) -> str:
         txt = re.sub(r"\s+", " ", txt).strip()
         hits = []
         for m in re.finditer(
-            r"(?:odds|bet365|win\s+draw|1x2|favorite|favourite|\d+\.\d{2}\s+\d+\.\d{2}\s+\d+\.\d{2})",
+            r"(?:odds|bet365|win\s+draw|1x2|favorite|favourite|\d+\.\d{2}\s*\d+\.\d{2}\s*\d+\.\d{2})",
             txt,
             flags=re.I,
         ):
@@ -653,6 +653,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
