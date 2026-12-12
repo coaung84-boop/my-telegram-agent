@@ -200,6 +200,7 @@ def _search_bucket_rich(
     max_results: int = 6,
     label: str = "Src",
     snippet_len: int = 750,
+    search_depth: str = "basic",
 ) -> str:
     if not tavily_client or not domains:
         return ""
@@ -207,7 +208,7 @@ def _search_bucket_rich(
         res = tavily_client.search(
             query=query,
             topic="news",
-            search_depth="basic",
+            search_depth=search_depth,
             time_range=time_range,
             include_domains=domains,
             max_results=max_results,
@@ -262,10 +263,27 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
 
     if mode_norm == "predictions":
-        ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 12, "LiveScore-Fixtures", 1000)
-        ls_2 = _search_bucket_rich(f"{topic} fixtures results standings team news {cur_date}", [LIVESCORE_DOMAIN], "week", 10, "LiveScore-FormNews", 900)
-        ls_3 = _search_bucket_rich(f"{topic} head to head h2h recent form {cur_date}", [LIVESCORE_DOMAIN], "month", 8, "LiveScore-H2H", 800)
-        livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3) if x])
+        ws_1 = _search_bucket_rich(
+            f"{topic} fixtures odds prediction preview 12 December 2026 13 December 2026",
+            ["whoscored.com"],
+            "week",
+            12,
+            "WhoScored-Primary",
+            1200,
+            search_depth="advanced",
+        )
+        ws_2 = _search_bucket_rich(
+            f"{topic} match preview odds win market draw home away December 2026",
+            ["whoscored.com"],
+            "week",
+            10,
+            "WhoScored-OddsDeep",
+            1100,
+            search_depth="advanced",
+        )
+        ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 8, "LiveScore-Fixtures", 800)
+        livescore_txt = "\n".join([x for x in (ws_1, ws_2, ls_1) if x])
+        extra_txt = ""
     else:
         ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
         ls_2 = _search_bucket_rich(f"{topic} scores fixtures results lineups team news {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-NewsLineups", 1000)
@@ -274,20 +292,9 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         ls_5 = _search_bucket_rich(f"{topic} head to head previous meetings results h2h", [LIVESCORE_DOMAIN], "year", 10, "LiveScore-H2HHistory", 1000)
         livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3, ls_4, ls_5) if x])
 
-    ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 8, f"Sports-{mode_norm.upper()}", 750)
-    ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "week", 6, "Sports-DeepStats", 650)
-    ws_odds = ""
-    if mode_norm == "predictions":
-        ws_odds = _search_bucket_rich(
-            f"{topic} odds prediction win draw preview December 2026",
-            ["whoscored.com", "sportsmole.co.uk"],
-            "week",
-            10,
-            "WhoScored-SportsMole",
-            900,
-        )
-    extra_txt = "\n".join([x for x in (ws_odds, ex_1, ex_2) if x])
-
+        ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 8, f"Sports-{mode_norm.upper()}", 750)
+        ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "week", 6, "Sports-DeepStats", 650)
+        extra_txt = "\n".join([x for x in (ex_1, ex_2) if x])
     return {
         "date": cur_date,
         "mode": mode_norm,
