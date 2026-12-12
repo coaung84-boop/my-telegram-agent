@@ -324,6 +324,16 @@ def _find_matching_block_in_text(source_text: str, old_block: str) -> tuple[str 
     if len(candidates) > 1:
         return None, f"Line-level မှာ တူညီနေတဲ့ စာသား {len(candidates)} နေရာ တွေ့နေပါတယ်၊ ပိုရှည်ပြီး တိကျတဲ့ line များ ထည့်ပေးပါရှင်"
 
+    bt_candidates = [
+        "\n".join(src_lines[i:i + n_old])
+        for i in range(len(src_lines) - n_old + 1)
+        if [w.strip() for w in src_lines[i:i + n_old]] == old_lines
+    ]
+    if len(bt_candidates) == 1:
+        return bt_candidates[0], ""
+    if len(bt_candidates) > 1:
+        return None, f"တူညီနေတဲ့ စာသား {len(bt_candidates)} နေရာ တွေ့နေပါတယ်"
+
     return None, "အစားထိုးမယ့် မူရင်းစာသားကို ဖိုင်ထဲမှာ မတွေ့ပါဘူးရှင်"
 
 
@@ -428,7 +438,7 @@ async def notify_render_deploy_if_pending(application):
 
 
 async def handle_patch_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or update.effective_user.id != ADMIN_USER_ID:
+    if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
         return
 
     raw_msg = _normalize_python_whitespace(update.message.text or "")
