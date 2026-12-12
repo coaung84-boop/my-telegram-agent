@@ -309,12 +309,12 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             search_depth="advanced",
         )
         ts_odds = _search_bucket_rich(
-            f"Premier League matches {cur_date} 1 X 2 odds",
+            f"Premier League {cur_date} Saturday 1 X 2 odds fixtures",
             ["tipsomatic.com"],
             "week",
-            10,
-            "Tipsomatic-Odds",
-            1400,
+            12,
+            "Tipsomatic-Daily",
+            1800,
             search_depth="advanced",
             topic_type="general",
             inspect_odds_pages=True,
@@ -649,6 +649,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
