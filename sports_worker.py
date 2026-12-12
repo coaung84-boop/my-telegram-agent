@@ -65,8 +65,9 @@ EXTRA_SPORTS_DOMAINS = [
     "sofascore.com",
     "football.london",
     "90min.com",
+    "sportsmole.co.uk",
+    "whoscored.com",
 ]
-
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY) if (SUPABASE_URL and SUPABASE_KEY) else None
 tavily_client = TavilyClient(api_key=TAVILY_API_KEY) if TAVILY_API_KEY else None
 
@@ -118,6 +119,10 @@ def _normalize_mode(raw_mode: str | None) -> str:
         "daily": "daily",
         "highlights": "daily",
         "debate": "debate",
+        "predictions": "predictions",
+        "prediction": "predictions",
+        "predict": "predictions",
+        "picks": "predictions",
     }
     return mapping.get(m, "preview")
 
@@ -249,6 +254,10 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             f"{topic} head to head form stats strengths weaknesses prediction {cur_date}",
             f"{topic} pundit verdict match preview analysis comparison {cur_date}",
         ),
+        "predictions": (
+            f"{topic} fixtures schedule today tomorrow form standings {cur_date}",
+            f"{topic} match preview odds 1x2 prediction team news {cur_date}",
+        ),
     }
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
 
@@ -261,7 +270,17 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
 
     ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 7, f"Sports-{mode_norm.upper()}", 750)
     ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "month", 6, "Sports-DeepStats", 650)
-    extra_txt = "\n".join([x for x in (ex_1, ex_2) if x])
+    ws_odds = ""
+    if mode_norm == "predictions":
+        ws_odds = _search_bucket_rich(
+            f"{topic} preview odds 1x2 prediction {cur_date}",
+            ["whoscored.com", "sportsmole.co.uk"],
+            "week",
+            8,
+            "WhoScored-OddsPreview",
+            900,
+        )
+    extra_txt = "\n".join([x for x in (ws_odds, ex_1, ex_2) if x])
 
     return {
         "date": cur_date,
@@ -343,6 +362,13 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "နှစ်ဖက် အမြင်ဆွေးနွေးခန်း (Debate) ကဏ္ဍအတွက် အချက်အလက်အခြေခံ သုံးသပ်ချက် ရေးပါ။ "
             "Data၊ ဖောင်၊ H2H၊ stats နှင့် ဒဏ်ရာ/ပွဲပယ် အခြေအနေများကို အခြေခံ၍ နှစ်ဖက် အမြင်များ၊ "
             "နည်းဗျူဟာ/လူစာရင်း နှိုင်းယှဉ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခုကို ပြတ်သားစွာ ဖော်ပြပါ။"
+        ),
+        "predictions": (
+            "ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် လက်ရှိ MM date (ယနေ့နှင့် မနက်ဖန်) ကို အခြေခံပြီး "
+            "Premier League, LaLiga, Champions League စသည့် သက်ဆိုင်ရာ league/topic ပွဲစဉ်များကို ရက်အလိုက် (ဥပမာ — စနေနေ့ / တနင်္ဂနွေနေ့ ရက်စွဲအလိုက်) ခွဲခြားဖော်ပြပါ။ "
+            "ပွဲစဉ်တစ်ခုချင်းစီအတွက် အသင်းနှစ်သင်း၏ လက်ရှိ ခြေစွမ်း/ဖောင်/ရပ်တည်မှု/ဒဏ်ရာအခြေအနေ နှင့် data/search ထဲတွင် တွေ့ရသော ပေါက်ကြေး (betting odds / bookmaker favorite) များကို နှိုင်းယှဉ်သုံးသပ်ပြီး "
+            "'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်' ဖြင့် ခန့်မှန်းရလဒ်ကို ရှင်းလင်းစွာ ဖော်ပြပါ "
+            "(search data ထဲ ပေါက်ကြေး/odds ပါလျှင်သာ ဖော်ပြပါ၊ မပါလျှင် ပေါက်ကြေးဂဏန်းများကို လုပ်ကြံမရေးဘဲ ရရှိထားသော ခြေစွမ်း၊ ရပ်တည်မှု နှင့် အချက်အလက်များကိုသာ အခြေခံ၍ ခန့်မှန်းပါ။)"
         ),
     }
 
