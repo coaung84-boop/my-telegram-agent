@@ -193,7 +193,7 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
     return "", " | ".join(errors)
 
 
-def _fetch_tipsomatic_day_odds(date_str: str) -> str:
+def _fetch_tipsomatic_day_odds(date_str: str, league_hint: str = "") -> str:
     if not date_str:
         return ""
     url = f"https://tipsomatic.com/games/date-{date_str}"
@@ -205,28 +205,39 @@ def _fetch_tipsomatic_day_odds(date_str: str) -> str:
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                     "AppleWebKit/537.36 (KHTML, like Gecko) "
                     "Chrome/124.0.0.0 Safari/537.36"
-                )
+                ),
+                "Accept-Language": "en-US,en;q=0.9",
             },
-            timeout=8,
+            timeout=10,
         )
         if r.status_code != 200 or not r.text:
             return ""
         txt = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>|<[^>]+>", " ", r.text, flags=re.S | re.I)
         txt = re.sub(r"\s+", " ", txt).strip()
         pairs = []
+        seen = set()
         for m in re.finditer(
-            r"([A-Za-z0-9 .'\-&]{2,32}?)\s+\d{1,2}:\d{2}\s+([A-Za-z0-9 .'\-&]{2,32}?)\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})",
+            r"(?:^|(?<=\s))([A-Za-z0-9 .'\-&/]{2,28}?)\s+(?:\d{1,2}:\d{2}\s+)?([A-Za-z0-9 .'\-&/]{2,28}?)\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2})(?=\s|$)",
             txt,
         ):
-            h_team = m.group(1).strip()
+            h_team = re.sub(r"^.*?(\b[A-Z][A-Za-z0-9 .'\-&/]{1,26})$", r"\1", m.group(1)).strip()
             a_team = m.group(2).strip()
             o1, ox, o2 = m.group(3), m.group(4), m.group(5)
-            if h_team and a_team and h_team.lower() != a_team.lower():
+            key = f"{h_team.lower()}|{a_team.lower()}"
+            if (
+                h_team
+                and a_team
+                and h_team.lower() != a_team.lower()
+                and not re.fullmatch(r"\d+(?:\.\d+)?", h_team)
+                and not re.fullmatch(r"\d+(?:\.\d+)?", a_team)
+                and key not in seen
+            ):
+                seen.add(key)
                 pairs.append(f"{h_team} vs {a_team}: 1={o1}, X={ox}, 2={o2}")
-        return " | ".join(pairs[:20])
+        prefix = f"[{league_hint}] " if league_hint else ""
+        return (prefix + " | ".join(pairs[:35])).strip()
     except Exception:
         return ""
-
 
 def _fetch_page_odds_hint(url: str) -> str:
     if not url or not url.startswith("http"):
@@ -301,8 +312,13 @@ def _search_bucket_rich(
 
 def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     now_mm = _now_mm_dt()
+    tom_mm = now_mm + timedelta(days=1)
     cur_date = now_mm.strftime("%Y-%m-%d")
-    tom_date = (now_mm + timedelta(days=1)).strftime("%Y-%m-%d")
+    tom_date = tom_mm.strftime("%Y-%m-%d")
+    cur_eng_date = now_mm.strftime("%d %B %Y")
+    tom_eng_date = tom_mm.strftime("%d %B %Y")
+    cur_weekday_en = now_mm.strftime("%A")
+    tom_weekday_en = tom_mm.strftime("%A")
     mode_norm = _normalize_mode(mode)
 
     mode_queries = {
@@ -338,8 +354,21 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
 
     if mode_norm == "predictions":
+        clean_topic = re.sub(r"\b(?:today|tomorrow|\d{4}-\d{2}-\d{2})\b", "", topic or "", flags=re.I).strip() or (topic or "")
+        topic_low = (topic or "").lower()
+        date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", topic_low)
+        if date_match:
+            target_odds_date = date_match.group(1)
+            target_weekday_en = ""
+        elif "tomorrow" in topic_low:
+            target_odds_date = tom_date
+            target_weekday_en = tom_weekday_en
+        else:
+            target_odds_date = cur_date
+            target_weekday_en = cur_weekday_en
+
         ws_1 = _search_bucket_rich(
-            f"{topic} fixtures odds prediction preview 12 December 2026 13 December 2026",
+            f"{clean_topic} fixtures odds prediction preview {cur_eng_date} {tom_eng_date}",
             ["whoscored.com"],
             "week",
             12,
@@ -348,12 +377,39 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             search_depth="advanced",
         )
         ts_odds = _search_bucket_rich(
-            f"Premier League {cur_date} Saturday 1 X 2 odds fixtures",
+            f"{clean_topic} {target_odds_date} {target_weekday_en} 1 X 2 odds fixtures".strip(),
             ["tipsomatic.com"],
             "week",
-            12,
+            15,
             "Tipsomatic-Daily",
-            1800,
+            2000,
+            search_depth="advanced",
+            topic_type="general",
+            inspect_odds_pages=True,
+        )
+        ts_deep = _search_bucket_rich(
+            f"tipsomatic games date-{target_odds_date} {clean_topic} odds",
+            ["tipsomatic.com"],
+            "week",
+            10,
+            "Tipsomatic-Deep",
+            2000,
+            search_depth="advanced",
+            topic_type="general",
+            inspect_odds_pages=True,
+        )
+        ts_direct = _fetch_tipsomatic_day_odds(target_odds_date, league_hint=clean_topic)
+        parts_ts = [x for x in (ts_odds, ts_deep) if x]
+        if ts_direct:
+            parts_ts.append(f"[Tipsomatic-Direct-{target_odds_date}]: {ts_direct}")
+        ts_odds = "\n".join(parts_ts)
+        ws_2 = _search_bucket_rich(
+            f"{clean_topic} match odds prediction win draw 1x2 preview {target_odds_date}",
+            ["whoscored.com", "sportsmole.co.uk", "onefootball.com", "tipsomatic.com"],
+            "week",
+            15,
+            "Odds-Preview",
+            1400,
             search_depth="advanced",
             topic_type="general",
             inspect_odds_pages=True,
@@ -481,7 +537,7 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
         ),
         f"predictions": (
             f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် ယနေ့ MM date ({today_mm}) နှင့် မနက်ဖန် MM date ({tomorrow_mm}) တို့နှင့် တိုက်စစ်ပါ။ "
-            f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm}) ပွဲစဉ်များကိုသာ ဖော်ပြပြီး ဒေတာထဲ တွေ့ရှိသမျှ ပွဲစဉ်အားလုံးကို တစ်ပွဲမှ မကျန်စေဘဲ အစဉ်လိုက် အပြည့်အစုံ ထည့်သွင်းဖော်ပြပါ၊ Tipsomatic-Direct data ထဲ ပါရှိသော 1= / X= / 2= ဂဏန်းများကို ပွဲစဉ်အလိုက် ပေါက်ကြေးအဖြစ် တိတိကျကျ ဖော်ပြပါ — မနက်ဖန် ({tomorrow_mm} / Sunday) ပွဲစဉ်များကို လုံးဝ မထည့်ပါနှင့်၊ 'မနက်ဖန်ပွဲစဉ်များ' section လည်း မရေးပါနှင့်။ "
+            f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm}) ပွဲစဉ်များကိုသာ ဖော်ပြပြီး သက်ဆိုင်ရာ league အတွက် ဒေတာထဲ တွေ့ရှိသမျှ ပွဲစဉ်/အသင်း အားလုံးကို တစ်ပွဲမှ မကျန်စေဘဲ အစဉ်လိုက် အပြည့်အစုံ ထည့်သွင်းဖော်ပြပါ (ပွဲစဉ်အရေအတွက်ကို မလျှော့ပါနှင့်၊ ချန်မထားပါနှင့်)၊ Tipsomatic-Direct / Tipsomatic-Daily / Odds-Preview data ထဲ ပါရှိသော 1= / X= / 2= ဂဏန်းများကို ပွဲစဉ်အလိုက် ဈေးအဖြစ် တိတိကျကျ ဖော်ပြပါ — မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကို လုံးဝ မထည့်ပါနှင့်၊ 'မနက်ဖန်ပွဲစဉ်များ' section လည်း မရေးပါနှင့်။ "
             f"'tomorrow' သို့မဟုတ် မနက်ဖန်ရက်စွဲ ({tomorrow_mm}) သီးသန့် ပါရှိမှသာ မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကိုသာ ဖော်ပြပါ။ Topic ထဲ ရက်စွဲမပါမှသာ ယနေ့ ({today_mm}) နှင့် မနက်ဖန် ({tomorrow_mm}) ခွဲဖော်ပြပါ။ "
             "သုံးသပ်ချက် အရှည်ကြီးများ မရေးဘဲ ပွဲစဉ်တစ်ခုချင်းစီအတွက် လက်ရှိ နောက်ဆုံးရ data ထဲမှ အချက်အလက်များကိုသာ အခြေခံ၍ ၂ ကြောင်းခန့် တိုတိုတုတ်တုတ် ထိမိစွာ ရေးပါ (ဒေတာအဟောင်း/မသေချာသော သတင်းအဟောင်းများကို မသုံးပါနှင့်)။ "
             "ပွဲစဉ်တိုင်းတွင် 'ဈေး:' ဟု ဖော်ပြပါ (Tipsomatic-Direct သို့မဟုတ် အခြား data ထဲ ပွဲစဉ်ဘေးတွင် 1X2 decimal/fractional odds သို့မဟုတ် win probability / bookmaker favorite ပါလျှင် Home / Draw / Away ဖြင့် တိတိကျကျ ဖော်ပြပါ၊ data ထဲ မည်သည့် odds ဂဏန်းမျှ မပါမှသာ 'ဒေတာထဲ ဈေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
