@@ -358,6 +358,9 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             topic_type="general",
             inspect_odds_pages=True,
         )
+        ts_direct = _fetch_tipsomatic_day_odds(cur_date)
+        if ts_direct:
+            ts_odds = f"{ts_odds}\n[Tipsomatic-Direct-{cur_date}]: {ts_direct}".strip()
         ws_2 = _search_bucket_rich(
             f"{topic} match odds prediction win draw 1x2 preview",
             ["whoscored.com", "sportsmole.co.uk", "onefootball.com", "tipsomatic.com"],
@@ -469,10 +472,10 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
         ),
         f"predictions": (
             f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် ယနေ့ MM date ({today_mm}) နှင့် မနက်ဖန် MM date ({tomorrow_mm}) တို့နှင့် တိုက်စစ်ပါ။ "
-            f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm} / Saturday) ပွဲစဉ်များကိုသာ ဖော်ပြပြီး ဒေတာထဲ တွေ့ရှိသမျှ ပွဲစဉ်အားလုံးကို တစ်ပွဲမှ မကျန်စေဘဲ အစဉ်လိုက် အပြည့်အစုံ ထည့်သွင်းဖော်ပြပါ — မနက်ဖန် ({tomorrow_mm} / Sunday) ပွဲစဉ်များကို လုံးဝ မထည့်ပါနှင့်၊ 'မနက်ဖန်ပွဲစဉ်များ' section လည်း မရေးပါနှင့်။ "
+            f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm} / Saturday) ပွဲစဉ်များကိုသာ ဖော်ပြပြီး ဒေတာထဲ တွေ့ရှိသမျှ ပွဲစဉ်အားလုံးကို တစ်ပွဲမှ မကျန်စေဘဲ အစဉ်လိုက် အပြည့်အစုံ ထည့်သွင်းဖော်ပြပါ၊ Tipsomatic-Direct data ထဲ ပါရှိသော 1= / X= / 2= ဂဏန်းများကို ပွဲစဉ်အလိုက် ပေါက်ကြေးအဖြစ် တိတိကျကျ ဖော်ပြပါ — မနက်ဖန် ({tomorrow_mm} / Sunday) ပွဲစဉ်များကို လုံးဝ မထည့်ပါနှင့်၊ 'မနက်ဖန်ပွဲစဉ်များ' section လည်း မရေးပါနှင့်။ "
             f"'tomorrow' သို့မဟုတ် မနက်ဖန်ရက်စွဲ ({tomorrow_mm}) သီးသန့် ပါရှိမှသာ မနက်ဖန် ({tomorrow_mm} / Sunday) ပွဲစဉ်များကို ဖော်ပြပါ။ Topic ထဲ ရက်စွဲမပါမှသာ ယနေ့ ({today_mm}) နှင့် မနက်ဖန် ({tomorrow_mm}) ခွဲဖော်ပြပါ။ "
             "သုံးသပ်ချက် အရှည်ကြီးများ မရေးဘဲ ပွဲစဉ်တစ်ခုချင်းစီအတွက် လက်ရှိ နောက်ဆုံးရ data ထဲမှ အချက်အလက်များကိုသာ အခြေခံ၍ ၂ ကြောင်းခန့် တိုတိုတုတ်တုတ် ထိမိစွာ ရေးပါ (ဒေတာအဟောင်း/မသေချာသော သတင်းအဟောင်းများကို မသုံးပါနှင့်)။ "
-            "ပွဲစဉ်တိုင်းတွင် 'ပေါက်ကြေး:' ဟု ဖော်ပြပါ (Tipsomatic သို့မဟုတ် အခြား data ထဲ ပွဲစဉ်ဘေးတွင် 1X2 decimal/fractional odds သို့မဟုတ် win probability / bookmaker favorite ပါလျှင် Home / Draw / Away ဖြင့် တိတိကျကျ ဖော်ပြပါ၊ data ထဲ မည်သည့် odds ဂဏန်းမျှ မပါမှသာ 'ဒေတာထဲ ပေါက်ကြေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
+            "ပွဲစဉ်တိုင်းတွင် 'ပေါက်ကြေး:' ဟု ဖော်ပြပါ (Tipsomatic-Direct သို့မဟုတ် အခြား data ထဲ ပွဲစဉ်ဘေးတွင် 1X2 decimal/fractional odds သို့မဟုတ် win probability / bookmaker favorite ပါလျှင် Home / Draw / Away ဖြင့် တိတိကျကျ ဖော်ပြပါ၊ data ထဲ မည်သည့် odds ဂဏန်းမျှ မပါမှသာ 'ဒေတာထဲ ပေါက်ကြေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
             "'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်:' ဖြင့် scoreline/winner ကို တိုတိုပြတ်ပြတ် ဖော်ပြပါ။"
         ),
     }
@@ -688,6 +691,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
