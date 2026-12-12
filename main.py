@@ -294,6 +294,10 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "daily": "daily",
         "highlights": "daily",
         "debate": "debate",
+        "predictions": "predictions",
+        "prediction": "predictions",
+        "predict": "predictions",
+        "picks": "predictions",
     }
     mode = mode_map.get(mode_raw, "preview")
 
