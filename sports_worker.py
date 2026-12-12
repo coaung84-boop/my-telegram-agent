@@ -193,6 +193,41 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
     return "", " | ".join(errors)
 
 
+def _fetch_tipsomatic_day_odds(date_str: str) -> str:
+    if not date_str:
+        return ""
+    url = f"https://tipsomatic.com/games/date-{date_str}"
+    try:
+        r = requests.get(
+            url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/124.0.0.0 Safari/537.36"
+                )
+            },
+            timeout=8,
+        )
+        if r.status_code != 200 or not r.text:
+            return ""
+        txt = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>|<[^>]+>", " ", r.text, flags=re.S | re.I)
+        txt = re.sub(r"\s+", " ", txt).strip()
+        pairs = []
+        for m in re.finditer(
+            r"([A-Za-z0-9 .'\-]{2,30}?)\s+(?:\d{1,2}:\d{2}\s+)?([A-Za-z0-9 .'\-]{2,30}?)\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})",
+            txt,
+        ):
+            h_team = m.group(1).strip()
+            a_team = m.group(2).strip()
+            o1, ox, o2 = m.group(3), m.group(4), m.group(5)
+            if h_team and a_team and h_team.lower() != a_team.lower():
+                pairs.append(f"{h_team} vs {a_team}: 1={o1}, X={ox}, 2={o2}")
+        return " | ".join(pairs[:20])
+    except Exception:
+        return ""
+
+
 def _fetch_page_odds_hint(url: str) -> str:
     if not url or not url.startswith("http"):
         return ""
@@ -653,6 +688,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
