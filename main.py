@@ -2,7 +2,8 @@ import os
 import re
 import asyncio
 import threading
-from datetime import datetime
+import requests
+from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from telegram import (
     Update,
@@ -66,6 +67,7 @@ from github_ops import (
 )
 
 _PENDING_RULE_INPUT: dict[int, dict] = {}
+_PENDING_FB_DRAFT_INPUT: dict[int, dict] = {}
 
 
 def _tm_fn(name: str, default=None):
@@ -394,6 +396,220 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             pass
 
     asyncio.create_task(_del_q(_q_msg))
+
+
+def _build_fb_draft_keyboard(job_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("✅ Publish Now", callback_data=f"fbpub:now:{job_id}"),
+            InlineKeyboardButton("✏️ Edit Text", callback_data=f"fbpub:edit:{job_id}"),
+        ],
+        [
+            InlineKeyboardButton("🕒 Schedule", callback_data=f"fbpub:sched:{job_id}"),
+            InlineKeyboardButton("❌ Cancel", callback_data=f"fbpub:cancel:{job_id}"),
+        ],
+    ])
+
+
+def _publish_fb_page_now(message: str) -> tuple[bool, str, str | None]:
+    page_id = os.getenv("FB_PAGE_ID", "").strip()
+    token = os.getenv("FB_PAGE_ACCESS_TOKEN", "").strip()
+    if not page_id or not token:
+        return False, "FB_PAGE_ID or FB_PAGE_ACCESS_TOKEN missing", None
+    try:
+        r = requests.post(
+            f"https://graph.facebook.com/v21.0/{page_id}/feed",
+            data={"message": message, "access_token": token},
+            timeout=20,
+        )
+        data = r.json() if r.text else {}
+        post_id = data.get("id") or data.get("post_id")
+        if r.status_code == 200 and post_id:
+            return True, f"FB Post ID: {post_id}", str(post_id)
+        return False, f"FB HTTP {r.status_code}: {r.text[:200]}", None
+    except Exception as e:
+        return False, str(e), None
+
+
+def _parse_schedule_time_mm(raw_txt: str) -> datetime | None:
+    s = (raw_txt or "").strip().lower()
+    now_mm = datetime.now(MM_TZ)
+    m_min = re.fullmatch(r"\+?(\d+)\s*m(?:in)?", s)
+    if m_min:
+        return now_mm + timedelta(minutes=int(m_min.group(1)))
+    m_hr = re.fullmatch(r"\+?(\d+)\s*h(?:r|our)?", s)
+    if m_hr:
+        return now_mm + timedelta(hours=int(m_hr.group(1)))
+    for fmt in ("%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M"):
+        try:
+            dt = datetime.strptime(s, fmt)
+            return dt.replace(tzinfo=MM_TZ)
+        except ValueError:
+            continue
+    return None
+
+
+async def _consume_pending_fb_draft_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    if not update.message or not update.effective_user:
+        return False
+    uid = update.effective_user.id
+    if uid != ADMIN_USER_ID or uid not in _PENDING_FB_DRAFT_INPUT:
+        return False
+    txt = (update.message.text or "").strip()
+    if not txt:
+        return False
+
+    pending = _PENDING_FB_DRAFT_INPUT.pop(uid)
+    action = pending.get("action")
+    job_id = pending.get("job_id")
+    sports_db = _get_sports_db()
+
+    if action == "edit":
+        await asyncio.to_thread(
+            lambda: sports_db.table("sports_media_jobs").update({
+                "draft_message": txt,
+                "output_facebook": txt,
+                "status": "pending_approval",
+                "updated_at": datetime.now(MM_TZ).isoformat(),
+            }).eq("id", job_id).execute()
+        )
+        await update.message.reply_text(
+            f"✏️ Draft #{job_id} ပြင်ပြီးပါပြီရှင်:\n\n{txt}\n\nConfirm / Schedule လုပ်ပါရှင်:",
+            reply_markup=_build_fb_draft_keyboard(job_id),
+        )
+        return True
+
+    if action == "sched_custom":
+        dt_mm = _parse_schedule_time_mm(txt)
+        if not dt_mm:
+            _PENDING_FB_DRAFT_INPUT[uid] = pending
+            await update.message.reply_text(
+                "⚠️ Format မှားနေပါတယ်ရှင်။ `2026-12-13 21:30` သို့မဟုတ် `+30m` / `+2h` ပုံစံနဲ့ ရိုက်ပို့ပေးပါရှင်။"
+            )
+            return True
+        await asyncio.to_thread(
+            lambda: sports_db.table("sports_media_jobs").update({
+                "status": "scheduled",
+                "scheduled_at": dt_mm.isoformat(),
+                "updated_at": datetime.now(MM_TZ).isoformat(),
+            }).eq("id", job_id).execute()
+        )
+        await update.message.reply_text(
+            f"🕒 Job #{job_id} ကို `{dt_mm.strftime('%Y-%m-%d %H:%M MMT')}` မှာ တင်ဖို့ Schedule လုပ်ပြီးပါပြီရှင်။"
+        )
+        return True
+
+    return False
+
+
+async def handle_fbpub_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.from_user:
+        return
+    uid = query.from_user.id
+    if uid != ADMIN_USER_ID:
+        await query.answer()
+        return
+    data = query.data or ""
+    parts = data.split(":")
+    if len(parts) < 3 or parts[0] != "fbpub":
+        return
+    try:
+        await query.answer()
+    except Exception:
+        pass
+
+    sub_act = parts[1]
+    try:
+        job_id = int(parts[2])
+    except ValueError:
+        return
+
+    sports_db = _get_sports_db()
+    res = await asyncio.to_thread(
+        lambda: sports_db.table("sports_media_jobs").select("*").eq("id", job_id).limit(1).execute()
+    )
+    row = (res.data or [{}])[0]
+    if not row:
+        await query.message.reply_text(f"⚠️ Job #{job_id} မတွေ့ပါရှင်။")
+        return
+
+    if sub_act == "now":
+        msg_txt = (row.get("draft_message") or row.get("output_facebook") or "").strip()
+        ok_fb, info_fb, post_id = await asyncio.to_thread(_publish_fb_page_now, msg_txt)
+        if ok_fb:
+            await asyncio.to_thread(
+                lambda: sports_db.table("sports_media_jobs").update({
+                    "status": "published",
+                    "fb_post_id": post_id,
+                    "delivered": True,
+                    "updated_at": datetime.now(MM_TZ).isoformat(),
+                }).eq("id", job_id).execute()
+            )
+            await query.message.reply_text(f"✅ Facebook Page ပေါ် တင်ပြီးပါပြီရှင်! (Job #{job_id} · {info_fb})")
+        else:
+            await query.message.reply_text(f"❌ Facebook Publish မအောင်မြင်ပါရှင်: {info_fb}")
+        return
+
+    if sub_act == "edit":
+        _PENDING_FB_DRAFT_INPUT[uid] = {"action": "edit", "job_id": job_id}
+        cur_draft = (row.get("draft_message") or row.get("output_facebook") or "").strip()
+        await _send_long_message(
+            query.message,
+            f"✏️ Job #{job_id} အတွက် ပြင်လိုတဲ့ စာသားအသစ်ကို တစ်ဆက်တည်း ရိုက်ပို့ပေးပါရှင်။\n\nလက်ရှိ Draft:\n{cur_draft}",
+        )
+        return
+
+    if sub_act == "sched":
+        kb = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("+30 Min", callback_data=f"fbpub:smin:{job_id}:30"),
+                InlineKeyboardButton("+1 Hour", callback_data=f"fbpub:smin:{job_id}:60"),
+                InlineKeyboardButton("+2 Hours", callback_data=f"fbpub:smin:{job_id}:120"),
+            ],
+            [
+                InlineKeyboardButton("⌨️ Custom Time (MMT)", callback_data=f"fbpub:scust:{job_id}"),
+            ],
+        ])
+        await query.message.reply_text(
+            f"🕒 Job #{job_id} ကို ဘယ်အချိန်မှာ တင်ချင်လဲ ရွေးပါရှင် (MMT +06:30):",
+            reply_markup=kb,
+        )
+        return
+
+    if sub_act == "smin" and len(parts) >= 4:
+        try:
+            mins = int(parts[3])
+        except ValueError:
+            return
+        target_dt = datetime.now(MM_TZ) + timedelta(minutes=mins)
+        await asyncio.to_thread(
+            lambda: sports_db.table("sports_media_jobs").update({
+                "status": "scheduled",
+                "scheduled_at": target_dt.isoformat(),
+                "updated_at": datetime.now(MM_TZ).isoformat(),
+            }).eq("id", job_id).execute()
+        )
+        await query.message.reply_text(
+            f"🕒 Job #{job_id} ကို `{target_dt.strftime('%Y-%m-%d %H:%M MMT')}` မှာ တင်ဖို့ Schedule လုပ်ပြီးပါပြီရှင်။"
+        )
+        return
+
+    if sub_act == "scust":
+        _PENDING_FB_DRAFT_INPUT[uid] = {"action": "sched_custom", "job_id": job_id}
+        await query.message.reply_text(
+            f"⌨️ Job #{job_id} တင်လိုသည့် ရက်/အချိန် (MMT) ကို `YYYY-MM-DD HH:MM` (ဥပမာ `2026-12-13 21:00`) ပုံစံနဲ့ ရိုက်ပို့ပေးပါရှင်။"
+        )
+        return
+
+    if sub_act == "cancel":
+        await asyncio.to_thread(
+            lambda: sports_db.table("sports_media_jobs").update({
+                "status": "cancelled",
+                "updated_at": datetime.now(MM_TZ).isoformat(),
+            }).eq("id", job_id).execute()
+        )
+        await query.message.reply_text(f"🗑 Job #{job_id} Draft ကို Cancel လုပ်လိုက်ပါပြီရှင်။")
 
 
 async def handle_sports_quick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -918,6 +1134,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if await consume_pending_task_input(update, context):
         return
 
+    if await _consume_pending_fb_draft_input(update, context):
+        return
+
     user_text = (update.message.text or update.message.caption or "").strip()
     image_bytes = None
     mime_type = None
@@ -1092,6 +1311,7 @@ def _build_application():
     app.add_handler(CommandHandler("livescore", livescore_command))
     app.add_handler(CommandHandler("sports", sports_command))
     app.add_handler(CallbackQueryHandler(handle_sports_quick_callback, pattern=r"^sports_quick:"))
+    app.add_handler(CallbackQueryHandler(handle_fbpub_callback, pattern=r"^fbpub:"))
     app.add_handler(CommandHandler("skills", skills_command))
     app.add_handler(CommandHandler("setrule", setrule_command))
     app.add_handler(CommandHandler("patch", handle_patch_command))
