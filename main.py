@@ -293,10 +293,11 @@ def _parse_and_normalize_sports_body(body: str) -> tuple[str, str, str]:
         "prediction": "predictions",
         "predict": "predictions",
         "pred": "predictions",
-        "picks": "predictions",
-        "pick": "predictions",
-        "odds": "predictions",
-    }
+            "picks": "predictions",
+            "pick": "predictions",
+            "odds": "predictions",
+            "live": "live",
+        }
     mode = mode_map.get(mode_raw, "preview")
 
     plat_raw = parts[2].lower() if len(parts) > 2 and parts[2] else "facebook"
@@ -1373,6 +1374,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
