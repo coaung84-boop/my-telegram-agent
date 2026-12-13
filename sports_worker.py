@@ -871,6 +871,36 @@ def _send_telegram_text(bot_token: str, chat_id: str | int, text: str):
             print(f"[sports_worker] Telegram send error: {e}", flush=True)
 
 
+def _clean_sports_output_text(text: str) -> str:
+    txt = (text or "").strip()
+    if not txt:
+        return ""
+    txt = re.sub(r"\*\*+", "", txt)
+    txt = re.sub(r"\s*\[(?:Verified|Deduced|Unverified)\]\s*", " ", txt, flags=re.IGNORECASE)
+    # Remove Thai script characters if accidentally emitted
+    txt = re.sub(r"[\u0E00-\u0E7F]+", "", txt)
+    # Remove stray combining marks / broken diacritics outside Myanmar/Latin blocks
+    txt = re.sub(r"[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF]+", "", txt)
+    # Collapse duplicate parenthetical English names like "Moises Caicedo (Moises Caicedo)"
+    txt = re.sub(r"\b([A-Za-z][A-Za-z0-9 .'\-]+?)\s*\(\1\)", r"\1", txt)
+    replacements = {
+        "တိုက်ရိုက်ထုတ်လွှင့်မှု": "Broadcast",
+        "ယှဉ်ပြိုင်မည့်ရက်စွဲနှင့် အချိန်": "ပွဲချိန်",
+        "ဖြစ်နိုင်ဖွယ် ရလဒ်": "ခန့်မှန်းရလဒ်",
+        "ဘောურთ": "ဘောလုံး",
+        "အထպားကြီး": "ပြတ်ပြတ်သားသား",
+        "ခံစရာကစားသမား": "ခံစစ်ကစားသမား",
+        "ကစားਕွက်": "ကစားကွက်",
+        "ပွဲခန့်မှန်းချက်": "ခန့်မှန်းရလဒ်",
+    }
+    for old_s, new_s in replacements.items():
+        txt = txt.replace(old_s, new_s)
+    txt = re.sub(r"[ \t]{2,}", " ", txt)
+    txt = re.sub(r"[ \t]+([။၊,.!?])", r"\1", txt)
+    txt = re.sub(r"\n{3,}", "\n\n", txt)
+    return txt.strip()
+
+
 def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: str = "preview") -> dict:
     now_str = _now_mm_str()
     today_mm = bundle.get("today_mm") or _now_mm_dt().strftime("%Y-%m-%d")
@@ -1361,3 +1391,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
