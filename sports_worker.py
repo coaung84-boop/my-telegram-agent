@@ -50,8 +50,8 @@ GEMINI_KEYS = [
 GEMINI_KEYS = list(dict.fromkeys(GEMINI_KEYS))
 
 GEMINI_MODELS = [
-    "gemini-3.8-flash",
     "gemini-4-hydrogen",
+    "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
 ]
 
