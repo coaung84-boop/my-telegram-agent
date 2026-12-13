@@ -179,7 +179,8 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
     n = len(combos)
     start = _ROTATION_CURSOR % n
     ordered = combos[start:] + combos[:start]
-    deadline = time.monotonic() + 95.0
+    deadline = time.monotonic() + 85.0
+    capped_max_tokens = min(int(max_tokens or 6144), 6144)
 
     for step, (model, k_idx, key_val) in enumerate(ordered):
         if time.monotonic() > deadline:
@@ -192,11 +193,11 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
             payload = {
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {
-                    "temperature": 0.5,
-                    "maxOutputTokens": max_tokens,
+                    "temperature": 0.45,
+                    "maxOutputTokens": capped_max_tokens,
                 },
             }
-            r = requests.post(url, json=payload, timeout=45)
+            r = requests.post(url, json=payload, timeout=35)
             if r.status_code == 200:
                 parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
                 txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
@@ -653,11 +654,10 @@ Platform ညွှန်ကြားချက်:
 {platform_instructions.get(target_platform, platform_instructions["facebook"])}
 
 [LiveScore Data]:
-{bundle["livescore"]}
+{(bundle["livescore"] or "")[:12000]}
 
 [Additional Sports Sources Data]:
-{bundle["extra"]}
-
+{(bundle["extra"] or "")[:6000]}
 စည်းမျဉ်းများ:
 1. အခြား platform များအတွက် script/draft များ မရေးပါနှင့်။ "{target_platform}" တစ်ခုတည်းအတွက်သာ ထုတ်ပေးပါ။
 2. Topic / အသင်း / ပွဲစဉ်နှင့် တိုက်ရိုက်မသက်ဆိုင်သော အခြားအသင်း/ပွဲစဉ်/ကစားသမား သတင်းများကို ရောမထည့်ပါနှင့်။
@@ -853,30 +853,36 @@ def _process_one_job(job: dict):
         bundle = _collect_sports_bundle(topic, mode=mode)
         pkg = _build_media_package(topic, [single_platform], bundle, mode=mode)
 
-        mode_intro_map = {
-            "post": f"{topic} အသင်းတို့ရဲ့ ပွဲပြီးသုံးသပ်ချက်များကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
-            "preview": f"{topic} အသင်းတို့ရဲ့ ပွဲကြိုသုံးသပ်ချက်များကို တင်ဆက်လိုက်ရပါတယ်ရှင်။",
-            "news": f"{topic} နဲ့ပတ်သက်တဲ့ နောက်ဆုံးရ သတင်းအချက်အလက်များကို တင်ဆက်လိုက်ပါတယ်ရှင်။",
-            "transfers": f"{topic} နဲ့ပတ်သက်တဲ့ အပြောင်းအရွှေ့ သတင်းများကို တင်ဆက်လိုက်ပါတယ်ရှင်။",
-            "daily": f"{topic} နဲ့ပတ်သက်တဲ့ ထူးခြားသတင်းများကို တင်ဆက်လိုက်ပါတယ်ရှင်။",
-            "debate": f"{topic} နဲ့ပတ်သက်တဲ့ နှစ်ဖက် အမြင်ဆွေးနွေးသုံးသပ်ချက်များကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
-            "predictions": f"{topic} ပွဲစဉ်များရဲ့ လက်ရှိအခြေအနေနဲ့ ဈေးနှိုင်းယှဉ် ခန့်မှန်းချက်များကို တင်ဆက်လိုက်ပါတယ်ရှင်။",
-            "live": f"{topic} ပွဲစဉ်ရဲ့ Live Update ကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
+        clean_topic_tag = re.sub(r"[^A-Za-z0-9]+", "", (topic or "Football").split()[0] if (topic or "").strip() else "Football") or "Football"
+        mode_tag_map = {
+            "predictions": "#FootballPredictions",
+            "preview": "#MatchPreview",
+            "post": "#PostMatchAnalysis",
+            "news": "#FootballNews",
+            "transfers": "#TransferNews",
+            "daily": "#FootballDaily",
+            "debate": "#FootballDebate",
+            "live": "#LiveScore",
         }
-        intro_line = mode_intro_map.get(
-            mode,
-            f"{topic} နဲ့ပတ်သက်တဲ့ အားကစားသုံးသပ်ချက်များကို တင်ဆက်လိုက်ပါတယ်ရှင်။",
-        )
-        body_txt = re.sub(
-            r"^(?:မင်္ဂလာပါရှင်[^\n]*\n+|The broadcaster မှ သင်ဇာ[^\n]*\n+|ဒီကနေ့[^\n]*\n+)",
-            "",
-            (pkg.get("content") or "").strip(),
-        ).strip()
+        hashtags_line = f"#ThinzarSports #{clean_topic_tag} {mode_tag_map.get(mode, '#Football')} #PremierLeague #SoccerAnalysis"
+
+        body_txt = (pkg.get("content") or "").strip()
+        # Remove duplicate greeting/intro lines at the top if AI already wrote its own greeting
+        dup_patterns = [
+            r"^မင်္ဂလာပါရှင်\s*\n+",
+            r"^The broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\s*\n+",
+            r"^[^\n]*(?:ပွဲစဉ်များရဲ့ လက်ရှိအခြေအနေနဲ့ ဈေးနှိုင်းယှဉ် ခန့်မှန်းချက်များကို တင်ဆက်လိုက်ပါတယ်ရှင်။|ပွဲကြိုသုံးသပ်ချက်များကို တင်ဆက်လိုက်ရပါတယ်ရှင်။|ပွဲပြီးသုံးသပ်ချက်များကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။)\s*\n+",
+            r"^ဒီနေ့[^\n]*သုံးသပ်ခန့်မှန်းချက်\s*\n+",
+        ]
+        for pat in dup_patterns:
+            body_txt = re.sub(pat, "", body_txt, count=1).strip()
+
         cta_line = "သဘောကျတယ်ဆို သင်ဇာ့ရဲ့ page ကို Like and Follow လေးတွေ လုပ်သွားကြဦးနော် 🫡🥰"
         if cta_line not in body_txt:
             body_txt = f"{body_txt}\n\n{cta_line}".strip()
-        full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n{intro_line}\n\n{body_txt}".strip()
-
+        if "#ThinzarSports" not in body_txt:
+            body_txt = f"{body_txt}\n\n{hashtags_line}".strip()
+        full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
         notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
 
         if mode == "live" and single_platform == "facebook":
