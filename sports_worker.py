@@ -547,11 +547,24 @@ _FD_CACHE: dict[str, tuple[float, list[dict]]] = {}
 
 def _token_words(text: str) -> set[str]:
     clean = re.sub(r"[^a-z0-9\s]+", " ", (text or "").lower())
-    stop = {
-        "fc", "cf", "afc", "sc", "united", "utd", "city", "athletic", "atletico",
-        "real", "sporting", "inter", "ac", "as", "vs", "v", "live", "today", "tomorrow",
+    alias_map = {
+        "dipportivo": "deportivo",
+        "depor": "deportivo",
+        "coruna": "coruna",
+        "la": "coruna",
+        "athletic": "athletic",
+        "bilbao": "athletic",
     }
-    return {w for w in clean.split() if len(w) >= 3 and w not in stop}
+    stop = {
+        "fc", "cf", "afc", "sc", "united", "utd", "city",
+        "real", "sporting", "inter", "ac", "as", "vs", "v", "live", "today", "tomorrow", "club",
+    }
+    out = set()
+    for w in clean.split():
+        w2 = alias_map.get(w, w)
+        if len(w2) >= 3 and w2 not in stop:
+            out.add(w2)
+    return out
 
 
 def _fetch_football_data_matches() -> list[dict]:
@@ -612,19 +625,23 @@ def _match_football_data_event(topic: str) -> tuple[dict | None, str, bool]:
         away_name = ((m.get("awayTeam") or {}).get("name") or (m.get("awayTeam") or {}).get("shortName") or "").lower()
         h_words = _token_words(home_name)
         a_words = _token_words(away_name)
+        hit_a = bool(side_a and (side_a & h_words or side_a & a_words))
+        hit_b = bool(side_b and (side_b & h_words or side_b & a_words))
+        if side_a and side_b and not (hit_a and hit_b):
+            continue
         sc = 0
-        if side_a and (side_a & h_words or side_a & a_words):
-            sc += 3
-        if side_b and (side_b & h_words or side_b & a_words):
-            sc += 3
+        if hit_a:
+            sc += 4
+        if hit_b:
+            sc += 4
         sc += len(all_q_words & (h_words | a_words))
         if sc > best_score:
             best_score = sc
             best_match = m
 
-    if not best_match or best_score < 2:
+    if not best_match or best_score < 4:
         return None, "", False
-
+        
     status = str(best_match.get("status") or "").upper()
     minute = best_match.get("minute")
     score_obj = best_match.get("score") or {}
@@ -668,7 +685,7 @@ def _collect_live_match_snapshot(topic: str) -> str:
         "theguardian.com",
         "tntsports.co.uk",
     ]
-    q1 = f"{topic} live score goals red card yellow card half time full time {cur_date}"
+    q1 = f'"{topic}" live score goals red card yellow card minute {cur_date}'
     q2 = f"{topic} live commentary match tracker minute by minute {cur_date}"
     s1 = _search_bucket_rich(
         q1,
@@ -1119,7 +1136,8 @@ def _process_one_job(job: dict):
                         live_msg = gen_msg
                     if not live_sig:
                         live_sig = gen_sig
-                    is_fin = bool(fd_fin or gen_fin)
+                    has_active_fd = bool(fd_sig and not fd_fin)
+                    is_fin = bool(fd_fin or (not has_active_fd and gen_fin and not re.search(r"\b\d{1,3}'\b", combined_snap)))
                 except Exception as e_live:
                     print(f"[sports_worker] Live snapshot format fallback: {e_live}", flush=True)
 
@@ -1331,7 +1349,10 @@ def _poll_tracked_live_matches():
                 continue
 
             new_sig = fd_sig or gen_sig
-            is_fin = bool(fd_fin or gen_fin)
+            # Only mark match finished if football-data explicitly reports FINISHED/AWARDED/COMPLETED
+            # or if there is no football-data match and no active live minute is present
+            has_active_fd = bool(fd_sig and not fd_fin)
+            is_fin = bool(fd_fin or (not has_active_fd and gen_fin and not re.search(r"\b\d{1,3}'\b", combined_snap)))
             changed = bool(new_sig and new_sig != prev_sig) or (new_msg.strip() != prev_msg.strip())
             if changed:
                 r = requests.post(
