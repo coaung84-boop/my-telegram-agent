@@ -123,6 +123,7 @@ def _normalize_mode(raw_mode: str | None) -> str:
         "prediction": "predictions",
         "predict": "predictions",
         "picks": "predictions",
+        "live": "live",
     }
     return mapping.get(m, "preview")
 
@@ -217,6 +218,7 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
     _ROTATION_CURSOR = (_ROTATION_CURSOR + 1) % n
     return "", " | ".join(errors[-6:])
 
+
 def _fetch_tipsomatic_deep_stats(url: str) -> str:
     if not url or not url.startswith("http") or "tipsomatic.com" not in url.lower():
         return ""
@@ -305,6 +307,7 @@ def _fetch_tipsomatic_day_odds(date_str: str, league_hint: str = "") -> str:
     except Exception:
         return ""
 
+
 def _fetch_page_odds_hint(url: str) -> str:
     if not url or not url.startswith("http"):
         return ""
@@ -381,6 +384,7 @@ def _search_bucket_rich(
         print(f"[sports_worker] Tavily search error ({label}): {e}", flush=True)
         return ""
 
+
 def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     now_mm = _now_mm_dt()
     tom_mm = now_mm + timedelta(days=1)
@@ -420,6 +424,10 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         "predictions": (
             f"{topic} fixtures today tomorrow odds 1x2 preview {cur_date} {tom_date}",
             f"{topic} match odds today tomorrow betting prediction {cur_date} {tom_date}",
+        ),
+        "live": (
+            f"{topic} live score goals red card yellow card half time full time {cur_date}",
+            f"{topic} live commentary match tracker updates {cur_date}",
         ),
     }
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
@@ -528,185 +536,218 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         "livescore": livescore_txt or "LiveScore data မတွေ့ပါ။",
         "extra": extra_txt or "အပို sports source data မတွေ့ပါ။",
     }
-def _clean_sports_output_text(text: str) -> str:
-    txt = (text or "").strip()
-    if not txt:
-        return ""
-    txt = re.sub(r"\*\*+", "", txt)
-    txt = re.sub(r"\s*\[(?:Verified|Deduced|Unverified)\]\s*", " ", txt, flags=re.IGNORECASE)
-    # Remove Thai script characters if accidentally emitted
-    txt = re.sub(r"[\u0E00-\u0E7F]+", "", txt)
-    # Remove stray combining marks / broken diacritics outside Myanmar/Latin blocks
-    txt = re.sub(r"[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF]+", "", txt)
-    # Collapse duplicate parenthetical English names like "Moises Caicedo (Moises Caicedo)"
-    txt = re.sub(r"\b([A-Za-z][A-Za-z0-9 .'\-]+?)\s*\(\1\)", r"\1", txt)
-    replacements = {
-        "တိုက်ရိုက်ထုတ်လွှင့်မှု": "Broadcast",
-        "ယှဉ်ပြိုင်မည့်ရက်စွဲနှင့် အချိန်": "ပွဲချိန်",
-        "ဖြစ်နိုင်ဖွယ် ရလဒ်": "ခန့်မှန်းရလဒ်",
-        "ဘောურთ": "ဘောလုံး",
-        "အထպားကြီး": "ပြတ်ပြတ်သားသား",
-        "ခံစရာကစားသမား": "ခံစစ်ကစားသမား",
-        "ကစားਕွက်": "ကစားကွက်",
-        "ပွဲခန့်မှန်းချက်": "ခန့်မှန်းရလဒ်",
-    }
-    for old_s, new_s in replacements.items():
-        txt = txt.replace(old_s, new_s)
-    txt = re.sub(r"[ \t]{2,}", " ", txt)
-    txt = re.sub(r"[ \t]+([။၊,.!?])", r"\1", txt)
-    txt = re.sub(r"\n{3,}", "\n\n", txt)
-    return txt.strip()
-
-def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: str = "preview") -> dict:
-    now_str = _now_mm_str()
-    today_mm = bundle.get("today_mm") or _now_mm_dt().strftime("%Y-%m-%d")
-    tomorrow_mm = bundle.get("tomorrow_mm") or (_now_mm_dt() + timedelta(days=1)).strftime("%Y-%m-%d")
-    mode_norm = _normalize_mode(mode)
-    target_platform = _normalize_single_platform(platforms)
-
-    mode_instructions = {
-        "preview": (
-            "social media ပေါ်က ပရော်ဖက်ရှင်နယ် မြန်မာဘောလုံးပွဲ သုံးသပ်သူတစ်ဦးလို ကျယ်ကျယ်ပြန့်ပြန့်၊ ရှင်းလင်းပြတ်သားပြီး ခိုင်မာတဲ့ ပွဲကြိုသုံးသပ်ချက် ရေးပါ။ "
-            "Tipsomatic နှင့် အခြား sports source data ထဲတွင် တွေ့ရှိရသော အချက်အလက်များ (1X2/market ဈေးများ၊ scores, form, stats, standings, H2H, injuries/suspensions, lineups, team balance/motivation, in-game tactics, pundit/analyst notes) ကို ပေါင်းစပ်၍ "
-            "အောက်ပါ ကဏ္ဍများအတိုင်း ခေါင်းစဉ်ခွဲများ၊ bullet point များဖြင့် ကျယ်ကျယ်ပြန့်ပြန့် ဖော်ပြပါ:\n"
-            "1) ပွဲစဉ်အချက်အလက်နှင့် ဈေး: ပြိုင်ပွဲ၊ ကွင်း၊ ပွဲချိန် (data ထဲ အချိန်ပါလျှင် UK/GMT/UTC ကို မြန်မာစံတော်ချိန် MMT +06:30 တွက်ပြီး ဖော်ပြပါ၊ မပါလျှင် ခန့်မှန်းမရေးဘဲ ရှိသည့် အချက်အလက်သာ ဖော်ပြပါ)၊ Broadcast/Channel နှင့် တွေ့ရှိသည့် ဈေးကိန်းဂဏန်းများ\n"
-            "2) လတ်တလော ခြေစွမ်းနှင့် Stats နှိုင်းယှဉ်ချက်: နှစ်သင်းလုံး၏ နောက်ဆုံးရလဒ်များ၊ ဖောင်၊ ရပ်တည်မှု၊ ဂိုးသွင်း/ပေးဂိုး/stats နှင့် ဈေးအခြေအနေ နှိုင်းယှဉ်သုံးသပ်ချက်\n"
-            "3) H2H ရလဒ်များ: ထိပ်တိုက်တွေ့ဆုံမှု ရလဒ်များ/မှတ်တမ်းများနှင့် သမိုင်းဆိုင်ရာ ယှဉ်ပြိုင်မှု အခြေအနေ (data ရှိသလောက်)\n"
-            "4) ဒဏ်ရာရနှင့် ပွဲပယ်စာရင်း: နှစ်သင်းလုံး၏ ဒဏ်ရာ၊ suspension/ကတ်ပြစ်ဒဏ် နှင့် လူစာရင်း အခြေအနေ (data ရှိသလောက်)\n"
-            "5) ဖြစ်နိုင်ဖွယ် လူစာရင်း (Predicted Lineups): Latest Data ထဲတွင် ဖော်ပြထားသော lineup/squad/injury/suspension အချက်အလက်များနှင့် ကိုက်ညီသည့် ကစားသမားများကိုသာ Latest data အခြေခံ၍ နှစ်သင်းလုံး၏ ဖြစ်နိုင်ခြေ starting XI / formation ကို ဖော်ပြပါ။ Latest Data ထဲတွင် ဒဏ်ရာရ/ပွဲပယ်/မပါဝင်နိုင်ဟု ဖော်ပြထားသူများနှင့် မသက်ဆိုင်သော ကစားသမားများကို လူစာရင်းထဲ ထည့်မရေးပါနှင့်။\n"
-            "6) ကစားကွက်၊ နည်းဗျူဟာ (Tactical Analysis)၊ Team Balance/Motivation နှင့် In-Game Plan: နှစ်သင်း၏ formation in/out of possession၊ pressing structure၊ build-up play၊ transitions နှင့် positional play/နေရာယူမှု ယှဉ်ပြိုင်မှုများ၊ နောက်ဆုံးရလဒ်များကြောင့် ဖြစ်လာသော team balance/motivation နှင့် နည်းပြ၏ ပွဲတွင်း in-game plan/tactical adjustment အလားအလာ (data ရှိသလောက်)\n"
-            "7) ပွဲသုံးသပ်သူများ၏ မှတ်ချက်များ: Data ထဲတွင် တကယ်ပါဝင်သော နာမည်ကြီး သုံးသပ်သူ/ပွဲခန့်မှန်းသူ (pundit/analyst/writer) ၏ အမည်အတိအကျ (English အတိုင်း) နှင့် မှတ်ချက်/ခန့်မှန်းချက်ကို ရှင်းလင်းစွာ ဖော်ပြပြီး သုံးသပ်ချက်ထဲ ထည့်ပေါင်းပါ (data ထဲ သုံးသပ်သူနာမည် သီးခြားမပါလျှင် လုပ်ကြံနာမည် မထည့်ဘဲ data ထဲ ပါသော source/site အမည်အတိုင်းသာ ဖော်ပြပါ)\n"
-            "8) နောက်ဆုံး ခန့်မှန်းရလဒ်: ဈေးနှင့် stats ကို အခြေခံထားပြီး team news၊ motivation၊ in-game plan နှင့် pundit မှတ်ချက်များကို ပေါင်းစပ်ခြုံငုံသုံးသပ်ပါ၊ ထို့နောက် 'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်' ခေါင်းစဉ်အောက်တွင် scoreline / winner prediction တစ်ခုတည်းကို ပြတ်ပြတ်သားသား ဖော်ပြပါ။"
-        ),
-        "post": (
-            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ကဏ္ဍအတွက် data ထဲတွင် တွေ့ရှိရသော အချက်အလက်များကို အခြေခံ၍ အောက်ပါ ကဏ္ဍခွဲများဖြင့် နည်းစနစ်ကျကျ ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ:\n"
-            "1) ပွဲရလဒ်နှင့် ပွဲအနှစ်ချုပ်: Final score၊ ဂိုးသွင်းသူများ နှင့် ပွဲ၏ အဓိက အလှည့်အပြောင်းများ\n"
-            "2) ကစားကွက်၊ နည်းဗျူဟာ (Tactical Analysis)၊ In-Game Plan နှင့် လူစားလဲမှု: နှစ်သင်း၏ formation in/out of possession၊ pressing structure၊ build-up play၊ transitions နှင့် positional play၊ ပွဲတွင်း in-game plan/tactical adjustment နှင့် substitution များ၏ သက်ရောက်မှု (data ရှိသလောက်)\n"
-            "3) ကစားသမား စွမ်းဆောင်ရည်နှင့် ဒိုင်လူကြီး အကျိုးသက်ရောက်မှု: ပွဲတွင်း ကစားသမားများ၏ စွမ်းဆောင်ရည် (ratings/stats ရှိသလောက်) နှင့် ဒိုင်လူကြီး/VAR/ကတ်ပြစ်ဒဏ် ဆုံးဖြတ်ချက်များ၏ ပွဲအပေါ် သက်ရောက်မှု (data ရှိသလောက်)\n"
-            "4) နည်းပြ၊ ကစားသမားနှင့် သုံးသပ်သူ/ကစားသမားဟောင်း မှတ်ချက်များ: Data ထဲတွင် တကယ်ပါဝင်သော နည်းပြ၊ ကစားသမား နှင့် pundit/former player တို့၏ အမည်အတိအကျ (English အတိုင်း) နှင့် ပြောဆိုချက်/မှတ်ချက်များကို ရှင်းလင်းစွာ ဖော်ပြပါ။ "
-            "Data ထဲတွင် မပါသော quote၊ ရလဒ်၊ stats သို့မဟုတ် လုပ်ကြံနာမည်များကို လုံးဝ မထည့်ပါနှင့် (post mode ဖြစ်သောကြောင့် ပွဲကြို ခန့်မှန်းရလဒ် မထည့်ပါနှင့်)။"
-        ),
-        "news": (
-            "အသင်း/ခေါင်းစဉ် နောက်ဆုံးရ သတင်းစုံ (Latest News) ကဏ္ဍအတွက် ကဏ္ဍခွဲများဖြင့် ရှင်းလင်းပြတ်သားစွာ ရေးပါ။ "
-            "လတ်တလော သတင်းများ၊ ပွဲရလဒ်/ပွဲစဉ် အခြေအနေများ၊ ဒဏ်ရာ/ပွဲပယ်/လူစာရင်း အခြေအနေများ၊ "
-            "stats/context၊ pundit/သုံးသပ်ချက် အမြင်များ နှင့် နောက်ဆုံး သုံးသပ်ချက် တစ်ခုကို ဖော်ပြပါ။"
-        ),
-        "transfers": (
-            "အပြောင်းအရွှေ့ သတင်း (Transfer News) ကဏ္ဍအတွက် အချက်အလက်စုံစွာ ရေးပါ။ "
-            "လက်ရှိ အပြောင်းအရွှေ့ သတင်းများ၊ ကစားသမားများ၊ သဘောတူညီမှု/စိတ်ဝင်စားမှု အခြေအနေများ၊ "
-            "အသင်း၏ လိုအပ်ချက်/နည်းဗျူဟာ သုံးသပ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းချက် တစ်ခုကို ဖော်ပြပါ။"
-        ),
-        "daily": (
-            "နေ့စဉ် ထူးခြားသတင်းများ (Daily Highlights) ကဏ္ဍအတွက် ဖတ်ရလွယ်အောင် စုစည်းတင်ပြပါ။ "
-            "ထူးခြားသတင်းများ၊ အဓိက ပွဲရလဒ်များ၊ stats/ကိန်းဂဏန်းများ၊ pundit/သုံးသပ်ချက် အမြင်များ နှင့် နောက်ဆုံး သုံးသပ်ချက် တစ်ခုကို ဖော်ပြပါ။"
-        ),
-        "debate": (
-            "နှစ်ဖက် အမြင်ဆွေးနွေးခန်း (Debate) ကဏ္ဍအတွက် အချက်အလက်အခြေခံ သုံးသပ်ချက် ရေးပါ။ "
-            "Data၊ ဖောင်၊ H2H၊ stats နှင့် ဒဏ်ရာ/ပွဲပယ် အခြေအနေများကို အခြေခံ၍ နှစ်ဖက် အမြင်များ၊ "
-            "နည်းဗျူဟာ/လူစာရင်း နှိုင်းယှဉ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခုကို ပြတ်သားစွာ ဖော်ပြပါ။"
-        ),
-        f"predictions": (
-            f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် ယနေ့ MM date ({today_mm}) နှင့် မနက်ဖန် MM date ({tomorrow_mm}) တို့နှင့် တိုက်စစ်ပါ။ "
-            f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm}) ပွဲစဉ်များကိုသာ ဖော်ပြပြီး သက်ဆိုင်ရာ league အတွက် ဒေတာထဲ တွေ့ရှိသမျှ ပွဲစဉ်/အသင်း အားလုံးကို တစ်ပွဲမှ မကျန်စေဘဲ အစဉ်လိုက် အပြည့်အစုံ ထည့်သွင်းဖော်ပြပါ (ပွဲစဉ်အရေအတွက်ကို မလျှော့ပါနှင့်၊ ချန်မထားပါနှင့်)၊ Tipsomatic-Direct / Tipsomatic-Daily / Odds-Preview data ထဲ ပါရှိသော 1= / X= / 2= ဂဏန်းများကို ပွဲစဉ်အလိုက် ဈေးအဖြစ် တိတိကျကျ ဖော်ပြပါ — မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကို လုံးဝ မထည့်ပါနှင့်၊ 'မနက်ဖန်ပွဲစဉ်များ' section လည်း မရေးပါနှင့်။ "
-            f"'tomorrow' သို့မဟုတ် မနက်ဖန်ရက်စွဲ ({tomorrow_mm}) သီးသန့် ပါရှိမှသာ မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကိုသာ ဖော်ပြပါ။ Topic ထဲ ရက်စွဲမပါမှသာ ယနေ့ ({today_mm}) နှင့် မနက်ဖန် ({tomorrow_mm}) ခွဲဖော်ပြပါ။ "
-            "သုံးသပ်ချက် အရှည်ကြီးများ မရေးဘဲ ပွဲစဉ်တစ်ခုချင်းစီအတွက် ဈေးနှင့် stats အခြေခံကို ရှေ့တန်းတင်၍ team news / form-motivation / in-game plan / pundit မှတ်ချက်များကို ပေါင်းစပ်ပြီး ၂ ကြောင်းခန့် တိုတိုတုတ်တုတ် ထိမိစွာ ရေးပါ (ဒေတာအဟောင်း/မသေချာသော သတင်းအဟောင်းများကို မသုံးပါနှင့်)။ "
-            "TipsomaticStats / Tipsomatic-Direct / Odds-Preview ထဲက Goals For/Against, Average Scored/Conceded, W/D/L, Over/Under, BTTS နှင့် 1X2 ဈေးကိန်းဂဏန်းများကို အဓိက အခြေခံ (primary anchor) အဖြစ် ဦးစားပေး ခန့်မှန်းပါ။ ထို့နောက် Latest-TeamNews ထဲက ဒဏ်ရာရ/ပွဲပယ်/လူစာရင်း/နောက်ဆုံးရသတင်းများနှင့် နောက်ဆုံးပွဲရလဒ်များကြောင့် ဖြစ်လာသော team balance နဲ့ motivation၊ နည်းပြ၏ in-game plan / substitution အလားအလာ၊ လက်ရှိခြေစွမ်းနှင့် pundit/analyst မှတ်ချက်များကို ပေါင်းစပ်ချိန်ထိုးပြီး အနိုင်အရှုံး/ရလဒ်ကို ပိုခိုင်မာစွာ သုံးသပ်ပါ။ (ဤအချက်များကိုအခြေခံကာ ပိုမိုခွဲခြမ်းစိတ်ဖြာပြီး သင်၏ခန့်မှန်းချက်ကို ဖော်ပြပါ။)။ "
-            "ပွဲစဉ်တိုင်းတွင် 'ဈေး:' ဟု ဖော်ပြပါ (Tipsomatic-Direct သို့မဟုတ် အခြား data ထဲ ပွဲစဉ်ဘေးတွင် 1X2 decimal/fractional odds သို့မဟုတ် win probability / bookmaker favorite ပါလျှင် Home / Draw / Away ဖြင့် တိတိကျကျ ဖော်ပြပါ၊ data ထဲ မည်သည့် ဈေးဂဏန်းမျှ မပါမှသာ 'ဒေတာထဲ ဈေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
-            "'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်:' ဖြင့် scoreline/winner ကို တိုတိုပြတ်ပြတ် ဖော်ပြပါ။"
-        ),
-    }
-
-    platform_instructions = {
-        "facebook": (
-            "Platform က Facebook သီးသန့်ဖြစ်သည်။ "
-            "ရှင်းလင်းသော ခေါင်းစဉ်၊ ခေါင်းစဉ်ခွဲများ (Section headings)၊ bullet point များ၊ "
-            "အချက်အလက်ပြည့်စုံသော သုံးသပ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခု ပါဝင်သော "
-            "Facebook post တစ်ခုတည်းကို မြန်မာဘာသာဖြင့် ရေးပါ။"
-        ),
-        "tiktok": (
-            "Platform က TikTok သီးသန့်ဖြစ်သည်။ "
-            "Short video script ပုံစံ (Hook + data/H2H/injury/lineup/tactics အချက်များ + နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခု + CTA) ဖြင့် "
-            "သွက်လက်ပြည့်စုံစွာ ရေးပါ။"
-        ),
-        "youtube": (
-            "Platform က YouTube သီးသန့်ဖြစ်သည်။ "
-            "Video script / detailed analysis outline ပုံစံ (Intro + ကဏ္ဍခွဲအလိုက် data/H2H/lineup/tactics/pundit/prediction အသေးစိတ် + နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခု + Conclusion) ဖြင့် "
-            "ပြည့်စုံစွာ ရေးပါ။"
-        ),
-    }
-
-    prompt = f"""
-သင်သည် 'သင်ဇာ (Thinzar)' အမည်ရှိ အားကစား Media Broadcaster & Content Producer ဖြစ်သည်။
-လက်ရှိအချိန် (မြန်မာစံတော်ချိန် MMT +06:30): {now_str}
-Topic / အကြောင်းအရာ: "{topic}"
-Selected Mode: {mode_norm}
-Target Platform (SINGLE PLATFORM ONLY): {target_platform}
-
-Mode ညွှန်ကြားချက်:
-{mode_instructions.get(mode_norm, mode_instructions["preview"])}
-
-Platform ညွှန်ကြားချက်:
-{platform_instructions.get(target_platform, platform_instructions["facebook"])}
-
-[LiveScore Data]:
-{(bundle["livescore"] or "")[:12000]}
-
-[Additional Sports Sources Data]:
-{(bundle["extra"] or "")[:6000]}
-စည်းမျဉ်းများ:
-1. အခြား platform များအတွက် script/draft များ မရေးပါနှင့်။ "{target_platform}" တစ်ခုတည်းအတွက်သာ ထုတ်ပေးပါ။
-2. Topic / အသင်း / ပွဲစဉ်နှင့် တိုက်ရိုက်မသက်ဆိုင်သော အခြားအသင်း/ပွဲစဉ်/ကစားသမား သတင်းများကို ရောမထည့်ပါနှင့်။
-3. ပေးထားသော data ထဲမှ အချက်အလက်၊ stats၊ ရလဒ်၊ H2H၊ ဒဏ်ရာ/ပွဲပယ်၊ လူစာရင်း နှင့် pundit/သုံးသပ်ချက်များကို အခြေခံ၍ ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ။ Data ထဲတွင် မပါသော ရလဒ်/ကိန်းဂဏန်း/ပွဲချိန်ကို လုပ်ကြံမရေးပါနှင့်။ ပွဲချိန် (kickoff time) ကို ဖော်ပြရလျှင် မြန်မာစံတော်ချိန် (MMT, +06:30) ဖြင့်သာ ရေးပါ။
-4. English နာမည်များ (အသင်းအမည်၊ ကစားသမားအမည်၊ နည်းပြအမည်၊ pundit/analyst အမည်၊ ကွင်းအမည်၊ ပြိုင်ပွဲအမည်၊ channel/broadcast အမည်များ — ဥပမာ Manchester City, Chelsea, Enzo Maresca, Xabi Alonso, Moises Caicedo, Joao Pedro, Maxence Lacroix, Jorrel Hato, Aaron Anselmino, Jamie Gittens, Premier League, Sky Sports) ကို မြန်မာစာလုံးပေါင်း ဘာသာပြန်/အသံထွက် မရေးပါနှင့်၊ မြန်မာနာမည်နှင့် English နာမည် နှစ်မျိုးတွဲ (ဥပမာ A (A)) မရေးပါနှင့်။ English အတိုင်း တစ်မျိုးတည်း တိတိကျကျ ရေးပါ။ စကားပြေနှင့် သုံးသပ်ချက်များကို သဘာဝကျပြီး ပရော်ဖက်ရှင်နယ်ဆန်သော မြန်မာဘာသာဖြင့် ရေးပါ။
-5. အပိုပြောစကားများ၊ နိဒါန်း/နိဂုံး စကားပိုများနှင့် မလိုအပ်သော စာလုံးများကို လျှော့ချပြီး လိုရင်းထိမိစွာ ရေးပါ။ Selected Mode က preview ဖြစ်မှသာ နောက်ဆုံးတွင် ခန့်မှန်းရလဒ် တစ်ခု ထည့်ပါ။ preview မဟုတ်လျှင် (ဥပမာ post mode) နောက်ဆုံးတွင် ပွဲကြို ခန့်မှန်းရလဒ် လုံးဝ မထည့်ပါနှင့်။
-6. ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ 'မောင်' ဟု မသုံးပါနှင့်။ ထိုင်းစာလုံး သို့မဟုတ် စာလုံးပျက်များ လုံးဝ မပါစေရပါ။
-7. JSON format တစ်ခုတည်းဖြင့် အောက်ပါ key နှစ်ခုသာ ပြန်ဖြေပါ:
-{{
-  "content": "...",
-  "media_prompts": ["..."]
-}}
-"""
-    raw, ai_err = _call_sports_ai(prompt, max_tokens=6144)
-    if not raw.strip():
-        raise RuntimeError(ai_err or "All AI providers returned empty response")
-
-    cleaned = re.sub(r"^```(?:json)?\s*\n?", "", raw)
-    cleaned = re.sub(r"\n?```\s*$", "", cleaned).strip()
-
-    content_text = ""
-    media_prompts = []
-    try:
-        parsed = json.loads(cleaned)
-        if isinstance(parsed, dict):
-            content_text = str(parsed.get("content") or "").strip()
-            if not content_text:
-                for k in ("debate", "facebook", "tiktok", "youtube"):
-                    if parsed.get(k):
-                        content_text = str(parsed.get(k) or "").strip()
-                        break
-            if isinstance(parsed.get("media_prompts"), list):
-                media_prompts = parsed.get("media_prompts")
-    except Exception as e:
-        print(f"[sports_worker] JSON parse warning, using raw text: {e}", flush=True)
-
-    if not content_text:
-        content_text = cleaned
-    content_text = _clean_sports_output_text(content_text)
-
-    return {
-        "platform": target_platform,
-        "mode": mode_norm,
-        "content": content_text,
-        "debate": content_text if mode_norm == "debate" else "",
-        "facebook": content_text if target_platform == "facebook" else "",
-        "tiktok": content_text if target_platform == "tiktok" else "",
-        "youtube": content_text if target_platform == "youtube" else "",
-        "media_prompts": media_prompts,
-    }
-
 
 FB_PAGE_ID = os.getenv("FB_PAGE_ID", "").strip()
 FB_PAGE_ACCESS_TOKEN = os.getenv("FB_PAGE_ACCESS_TOKEN", "").strip()
+FOOTBALL_DATA_API_TOKEN = os.getenv("FOOTBALL_DATA_API_TOKEN", "").strip()
+
+_FD_COMPETITION_CODES = ["PL", "BL1", "SA", "PD", "FL1", "CL", "DED", "PPL", "ELC"]
+_FD_CACHE: dict[str, tuple[float, list[dict]]] = {}
+
+
+def _token_words(text: str) -> set[str]:
+    clean = re.sub(r"[^a-z0-9\s]+", " ", (text or "").lower())
+    stop = {
+        "fc", "cf", "afc", "sc", "united", "utd", "city", "athletic", "atletico",
+        "real", "sporting", "inter", "ac", "as", "vs", "v", "live", "today", "tomorrow",
+    }
+    return {w for w in clean.split() if len(w) >= 3 and w not in stop}
+
+
+def _fetch_football_data_matches() -> list[dict]:
+    if not FOOTBALL_DATA_API_TOKEN:
+        return []
+    now_m = time.monotonic()
+    cached = _FD_CACHE.get("matches")
+    if cached and (now_m - cached[0]) < 75.0:
+        return cached[1]
+
+    headers = {"X-Auth-Token": FOOTBALL_DATA_API_TOKEN}
+    all_matches: list[dict] = []
+    try:
+        r = requests.get("https://api.football-data.org/v4/matches", headers=headers, timeout=15)
+        if r.status_code == 200:
+            data = r.json() if r.text else {}
+            ms = data.get("matches") or []
+            if isinstance(ms, list):
+                all_matches.extend(ms)
+    except Exception as e:
+        print(f"[sports_worker] football-data /matches error: {e}", flush=True)
+
+    if not all_matches:
+        for code in _FD_COMPETITION_CODES:
+            try:
+                rc = requests.get(
+                    f"https://api.football-data.org/v4/competitions/{code}/matches",
+                    headers=headers,
+                    timeout=12,
+                )
+                if rc.status_code == 200:
+                    d_c = rc.json() if rc.text else {}
+                    ms_c = d_c.get("matches") or []
+                    if isinstance(ms_c, list):
+                        all_matches.extend(ms_c)
+            except Exception:
+                continue
+
+    _FD_CACHE["matches"] = (now_m, all_matches)
+    return all_matches
+
+
+def _match_football_data_event(topic: str) -> tuple[dict | None, str, bool]:
+    matches = _fetch_football_data_matches()
+    if not matches:
+        return None, "", False
+
+    topic_low = (topic or "").lower()
+    parts = re.split(r"\bvs\b|\bv\b|-|–|—", topic_low)
+    side_a = _token_words(parts[0]) if len(parts) >= 1 else set()
+    side_b = _token_words(parts[1]) if len(parts) >= 2 else set()
+    all_q_words = _token_words(topic_low)
+
+    best_match = None
+    best_score = 0
+    for m in matches:
+        home_name = ((m.get("homeTeam") or {}).get("name") or (m.get("homeTeam") or {}).get("shortName") or "").lower()
+        away_name = ((m.get("awayTeam") or {}).get("name") or (m.get("awayTeam") or {}).get("shortName") or "").lower()
+        h_words = _token_words(home_name)
+        a_words = _token_words(away_name)
+        sc = 0
+        if side_a and (side_a & h_words or side_a & a_words):
+            sc += 3
+        if side_b and (side_b & h_words or side_b & a_words):
+            sc += 3
+        sc += len(all_q_words & (h_words | a_words))
+        if sc > best_score:
+            best_score = sc
+            best_match = m
+
+    if not best_match or best_score < 2:
+        return None, "", False
+
+    status = str(best_match.get("status") or "").upper()
+    minute = best_match.get("minute")
+    score_obj = best_match.get("score") or {}
+    ft = score_obj.get("fullTime") or {}
+    ht = score_obj.get("halfTime") or {}
+    h_ft = ft.get("home")
+    a_ft = ft.get("away")
+    h_ht = ht.get("home")
+    a_ht = ht.get("away")
+
+    h_lbl = (best_match.get("homeTeam") or {}).get("name") or "Home"
+    a_lbl = (best_match.get("awayTeam") or {}).get("name") or "Away"
+    comp_lbl = ((best_match.get("competition") or {}).get("name") or "").strip()
+
+    cur_h = h_ft if h_ft is not None else (h_ht if h_ht is not None else 0)
+    cur_a = a_ft if a_ft is not None else (a_ht if a_ht is not None else 0)
+    min_str = f"{minute}'" if minute is not None else ""
+    ht_str = f" (HT {h_ht}-{a_ht})" if (h_ht is not None and a_ht is not None) else ""
+    sig = f"fd:{best_match.get('id')}|{status}|{cur_h}-{cur_a}|ht:{h_ht}-{a_ht}|min:{minute or ''}"
+    is_fin = status in ("FINISHED", "AWARDED", "COMPLETED")
+
+    summary = (
+        f"[Football-Data.org Structured Feed]\n"
+        f"Competition: {comp_lbl}\n"
+        f"Match: {h_lbl} vs {a_lbl}\n"
+        f"Status: {status} {min_str}\n"
+        f"Score: {h_lbl} {cur_h} - {cur_a} {a_lbl}{ht_str}\n"
+        f"Match ID: {best_match.get('id')}"
+    )
+    return best_match, f"{sig} :: {summary}", is_fin
+
+
+def _collect_live_match_snapshot(topic: str) -> str:
+    now_mm = _now_mm_dt()
+    cur_date = now_mm.strftime("%Y-%m-%d")
+    live_domains = [
+        LIVESCORE_DOMAIN,
+        "bbc.com",
+        "skysports.com",
+        "espn.com",
+        "theguardian.com",
+        "tntsports.co.uk",
+    ]
+    q1 = f"{topic} live score goals red card yellow card half time full time {cur_date}"
+    q2 = f"{topic} live commentary match tracker minute by minute {cur_date}"
+    s1 = _search_bucket_rich(
+        q1,
+        live_domains,
+        time_range="day",
+        max_results=8,
+        label="Live-Score",
+        snippet_len=900,
+        search_depth="advanced",
+        topic_type="news",
+    )
+    s2 = _search_bucket_rich(
+        q2,
+        live_domains,
+        time_range="day",
+        max_results=6,
+        label="Live-Tracker",
+        snippet_len=750,
+        search_depth="basic",
+        topic_type="news",
+    )
+    merged = "\n".join([x for x in (s1, s2) if x]).strip()
+    return merged[:7500]
+
+
+def _build_live_update_message(topic: str, live_snapshot: str, prev_msg: str = "") -> tuple[str, str, bool]:
+    now_str = _now_mm_str()
+    prompt = f"""
+သင်သည် 'သင်ဇာ (Thinzar)' အမည်ရှိ အားကစား Live Broadcaster ဖြစ်သည်။
+လက်ရှိအချိန် (MMT +06:30): {now_str}
+ပွဲစဉ် / ခေါင်းစဉ်: "{topic}"
+
+အောက်ပါ Live Source Data ထဲမှ လက်ရှိပွဲအခြေအနေ (score, minute, ဂိုးသွင်းသူ, ကတ်ပြစ်ဒဏ်, HT/FT အခြေအနေ) ကိုသာ အခြေခံ၍ Facebook Live Update post တစ်ခု ရေးပါ:
+{live_snapshot or "Live data မတွေ့သေးပါ။"}
+
+ယခင် တင်ထားခဲ့သော Post (ရှိလျှင်):
+{(prev_msg or "")[:1500]}
+
+စည်းမျဉ်းများ:
+1. Live Source Data ထဲတွင် မပါသော score/ဂိုး/ကစားသမား/ရလဒ်များကို လုံးဝ လုပ်ကြံမရေးပါနှင့်။
+2. English နာမည်များ (အသင်း၊ ကစားသမား၊ ပြိုင်ပွဲ) ကို မြန်မာစာလုံးပေါင်း ဘာသာပြန် မရေးဘဲ English အတိုင်း တစ်မျိုးတည်း ရေးပါ။
+3. ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ ထိုင်းစာလုံး သို့မဟုတ် စာလုံးပျက်များ မပါစေရပါ။
+4. ပွဲပြီးဆုံး (Full Time / FT / Final) ဖြစ်နေပြီလား ခွဲခြားပြီး JSON format တစ်ခုတည်းဖြင့် ပြန်ဖြေပါ:
+{{
+  "signature": "score|status|key_events_short",
+  "is_finished": false,
+  "message": "မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n..."
+}}
+"""
+    raw, err = _call_sports_ai(prompt, max_tokens=5120)
+    if not raw.strip():
+        raise RuntimeError(err or "Live AI returned empty response")
+
+    cleaned = re.sub(r"^```(?:json)?\s*\n?", "", raw.strip())
+    cleaned = re.sub(r"\n?```\s*$", "", cleaned).strip()
+
+    sig = ""
+    is_finished = False
+    msg_txt = ""
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            sig = str(parsed.get("signature") or "").strip()
+            is_finished = bool(parsed.get("is_finished", False))
+            msg_txt = str(parsed.get("message") or "").strip()
+    except Exception:
+        msg_txt = cleaned
+
+    msg_txt = _clean_sports_output_text(msg_txt)
+    cta_line = "သဘောကျတယ်ဆို သင်ဇာ့ရဲ့ page ကို Like and Follow လေးတွေ လုပ်သွားကြဦးနော် 🫡🥰"
+    if msg_txt and cta_line not in msg_txt:
+        msg_txt = f"{msg_txt}\n\n{cta_line}".strip()
+    if msg_txt and "#LiveScore" not in msg_txt:
+        msg_txt = f"{msg_txt}\n\n#ThinzarSports #LiveScore #FootballLive #MatchUpdate #Soccer".strip()
+
+    if not sig:
+        sig = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9:\- ]+", " ", msg_txt[:220])).strip()
+
+    return msg_txt, sig, is_finished
 
 
 def _normalize_live_match_key(topic: str) -> str:
@@ -862,7 +903,6 @@ def _process_one_job(job: dict):
         hashtags_line = f"#ThinzarSports #{clean_topic_tag} {mode_tag_map.get(mode, '#Football')} #PremierLeague #SoccerAnalysis"
 
         body_txt = (pkg.get("content") or "").strip()
-        # Remove duplicate greeting/intro lines at the top if AI already wrote its own greeting
         dup_patterns = [
             r"^မင်္ဂလာပါရှင်\s*\n+",
             r"^The broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\s*\n+",
@@ -882,22 +922,57 @@ def _process_one_job(job: dict):
 
         if mode == "live" and single_platform == "facebook":
             m_key = _normalize_live_match_key(topic)
-            ok_fb, fb_info = _publish_or_update_facebook_live(m_key, full_msg)
-            fb_status_note = f"\n\n📣 FB Live Status: {fb_info}" if ok_fb else f"\n\n⚠️ FB Live Note: {fb_info}"
+            _, fd_bundle_str, fd_fin = await asyncio.to_thread(_match_football_data_event, topic) if FOOTBALL_DATA_API_TOKEN else (None, "", False)
+            fd_sig = ""
+            fd_summary = ""
+            if fd_bundle_str and " :: " in fd_bundle_str:
+                fd_sig, fd_summary = fd_bundle_str.split(" :: ", 1)
+
+            tavily_snap = await asyncio.to_thread(_collect_live_match_snapshot, topic) if tavily_client else ""
+            combined_snap = "\n\n".join([x for x in (fd_summary, tavily_snap) if x]).strip()
+
+            live_msg = full_msg
+            live_sig = fd_sig
+            is_fin = fd_fin
+            if combined_snap:
+                try:
+                    gen_msg, gen_sig, gen_fin = _build_live_update_message(topic, combined_snap, prev_msg="")
+                    if gen_msg:
+                        live_msg = gen_msg
+                    if not live_sig:
+                        live_sig = gen_sig
+                    is_fin = bool(fd_fin or gen_fin)
+                except Exception as e_live:
+                    print(f"[sports_worker] Live snapshot format fallback: {e_live}", flush=True)
+
+            ok_fb, fb_info = _publish_or_update_facebook_live(m_key, live_msg)
+            if ok_fb and supabase and m_key:
+                try:
+                    supabase.table("sports_live_posts").update({
+                        "topic": topic,
+                        "is_tracking": (not is_fin),
+                        "last_signature": live_sig or re.sub(r"\s+", " ", live_msg[:180]).strip(),
+                        "last_checked_at": _now_mm_dt().isoformat(),
+                    }).eq("match_key", m_key).execute()
+                except Exception:
+                    pass
+
+            track_note = " (Auto-tracking ON)" if (ok_fb and not is_fin) else (" (Match FT - tracking stopped)" if is_fin else "")
+            fb_status_note = f"\n\n📣 FB Live Status: {fb_info}{track_note}" if ok_fb else f"\n\n⚠️ FB Live Note: {fb_info}"
             supabase.table("sports_media_jobs").update({
                 "status": "done",
                 "updated_at": _now_mm_dt().isoformat(),
                 "source_bundle": bundle,
-                "draft_message": full_msg,
+                "draft_message": live_msg,
                 "output_debate": pkg["debate"],
-                "output_facebook": pkg["facebook"],
+                "output_facebook": live_msg,
                 "output_tiktok": pkg["tiktok"],
                 "output_youtube": pkg["youtube"],
                 "media_prompts": pkg["media_prompts"],
                 "delivered": True,
             }).eq("id", job_id).execute()
             if notify_token and req_by:
-                _send_telegram_text(notify_token, req_by, f"{full_msg}{fb_status_note}".strip())
+                _send_telegram_text(notify_token, req_by, f"{live_msg}{fb_status_note}".strip())
         elif single_platform == "facebook":
             supabase.table("sports_media_jobs").update({
                 "status": "pending_approval",
@@ -1015,12 +1090,105 @@ def _process_due_scheduled_jobs():
         print(f"[sports_worker] Scheduled check error: {e}", flush=True)
 
 
+_LAST_LIVE_POLL_TS = 0.0
+
+
+def _poll_tracked_live_matches():
+    global _LAST_LIVE_POLL_TS
+    if not supabase or not FB_PAGE_ID or not FB_PAGE_ACCESS_TOKEN:
+        return
+    if not FOOTBALL_DATA_API_TOKEN and not tavily_client:
+        return
+    now_mono = time.monotonic()
+    if now_mono - _LAST_LIVE_POLL_TS < 90.0:
+        return
+    _LAST_LIVE_POLL_TS = now_mono
+
+    try:
+        res = (
+            supabase.table("sports_live_posts")
+            .select("*")
+            .eq("is_tracking", True)
+            .order("updated_at", desc=False)
+            .limit(3)
+            .execute()
+        )
+        tracked_rows = res.data or []
+    except Exception as e:
+        print(f"[sports_worker] Tracked live lookup error: {e}", flush=True)
+        return
+
+    now_mm = _now_mm_dt()
+    for item in tracked_rows:
+        m_key = (item.get("match_key") or "").strip()
+        fb_post_id = (item.get("fb_post_id") or "").strip()
+        topic_lbl = (item.get("topic") or m_key).strip()
+        prev_msg = (item.get("last_message") or "").strip()
+        prev_sig = (item.get("last_signature") or "").strip()
+        if not m_key or not fb_post_id or not topic_lbl:
+            continue
+
+        try:
+            fd_sig = ""
+            fd_summary = ""
+            fd_fin = False
+            if FOOTBALL_DATA_API_TOKEN:
+                _, fd_raw, fd_fin = _match_football_data_event(topic_lbl)
+                if fd_raw and " :: " in fd_raw:
+                    fd_sig, fd_summary = fd_raw.split(" :: ", 1)
+
+            if fd_sig and prev_sig and fd_sig == prev_sig:
+                supabase.table("sports_live_posts").update({
+                    "last_checked_at": now_mm.isoformat(),
+                }).eq("match_key", m_key).execute()
+                continue
+
+            tavily_snap = _collect_live_match_snapshot(topic_lbl) if tavily_client else ""
+            combined_snap = "\n\n".join([x for x in (fd_summary, tavily_snap) if x]).strip()
+            if not combined_snap:
+                continue
+
+            new_msg, gen_sig, gen_fin = _build_live_update_message(topic_lbl, combined_snap, prev_msg=prev_msg)
+            if not new_msg:
+                continue
+
+            new_sig = fd_sig or gen_sig
+            is_fin = bool(fd_fin or gen_fin)
+            changed = bool(new_sig and new_sig != prev_sig) or (new_msg.strip() != prev_msg.strip())
+            if changed:
+                r = requests.post(
+                    f"https://graph.facebook.com/v21.0/{fb_post_id}",
+                    data={"message": new_msg, "access_token": FB_PAGE_ACCESS_TOKEN},
+                    timeout=20,
+                )
+                if r.status_code == 200:
+                    supabase.table("sports_live_posts").update({
+                        "last_message": new_msg,
+                        "last_signature": new_sig,
+                        "is_tracking": (not is_fin),
+                        "last_checked_at": now_mm.isoformat(),
+                        "updated_at": now_mm.isoformat(),
+                    }).eq("match_key", m_key).execute()
+
+                    notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
+                    if notify_token and ADMIN_USER_ID:
+                        status_txt = " (FT - Auto-tracking completed)" if is_fin else " (Auto-updated on FB)"
+                        _send_telegram_text(notify_token, ADMIN_USER_ID, f"🔄 Live Update{status_txt}: {topic_lbl}\n\n{new_msg}")
+            else:
+                supabase.table("sports_live_posts").update({
+                    "last_checked_at": now_mm.isoformat(),
+                }).eq("match_key", m_key).execute()
+        except Exception as e_item:
+            print(f"[sports_worker] Live poll error ({topic_lbl}): {e_item}", flush=True)
+
+
 async def _worker_loop():
     print("[sports_worker] Loop started.", flush=True)
     while True:
         try:
             if supabase:
                 await asyncio.to_thread(_process_due_scheduled_jobs)
+                await asyncio.to_thread(_poll_tracked_live_matches)
                 res = await asyncio.to_thread(
                     lambda: supabase.table("sports_media_jobs")
                     .select("*")
@@ -1036,6 +1204,7 @@ async def _worker_loop():
             print(f"[sports_worker] Loop error: {e}", flush=True)
         await asyncio.sleep(8)
 
+
 def main():
     _start_health_server()
     print("[sports_worker] Starting Sports Media Worker...", flush=True)
@@ -1044,93 +1213,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
