@@ -922,13 +922,13 @@ def _process_one_job(job: dict):
 
         if mode == "live" and single_platform == "facebook":
             m_key = _normalize_live_match_key(topic)
-            _, fd_bundle_str, fd_fin = await asyncio.to_thread(_match_football_data_event, topic) if FOOTBALL_DATA_API_TOKEN else (None, "", False)
+            _, fd_bundle_str, fd_fin = _match_football_data_event(topic) if FOOTBALL_DATA_API_TOKEN else (None, "", False)
             fd_sig = ""
             fd_summary = ""
             if fd_bundle_str and " :: " in fd_bundle_str:
                 fd_sig, fd_summary = fd_bundle_str.split(" :: ", 1)
 
-            tavily_snap = await asyncio.to_thread(_collect_live_match_snapshot, topic) if tavily_client else ""
+            tavily_snap = _collect_live_match_snapshot(topic) if tavily_client else ""
             combined_snap = "\n\n".join([x for x in (fd_summary, tavily_snap) if x]).strip()
 
             live_msg = full_msg
