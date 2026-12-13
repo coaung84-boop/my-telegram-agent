@@ -453,7 +453,7 @@ async def _consume_pending_fb_draft_input(update: Update, context: ContextTypes.
     if not update.message or not update.effective_user:
         return False
     uid = update.effective_user.id
-    if uid != ADMIN_USER_ID or uid not in _PENDING_FB_DRAFT_INPUT:
+    if str(uid) != str(ADMIN_USER_ID) or uid not in _PENDING_FB_DRAFT_INPUT:
         return False
     txt = (update.message.text or "").strip()
     if not txt:
@@ -507,7 +507,7 @@ async def handle_fbpub_callback(update: Update, context: ContextTypes.DEFAULT_TY
     if not query or not query.from_user:
         return
     uid = query.from_user.id
-    if uid != ADMIN_USER_ID:
+    if str(uid) != str(ADMIN_USER_ID):
         await query.answer()
         return
     data = query.data or ""
