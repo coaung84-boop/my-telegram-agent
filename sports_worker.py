@@ -39,6 +39,9 @@ GEMINI_KEYS = [
     for k in [
         os.getenv("SPORTS_GEMINI_API_KEY", ""),
         os.getenv("SPORTS_GEMINI_API_KEY_2", ""),
+        os.getenv("SPORTS_GEMINI_API_KEY_3", ""),
+        os.getenv("SPORTS_GEMINI_API_KEY_4", ""),
+        os.getenv("SPORTS_GEMINI_API_KEY_5", ""),
         os.getenv("GEMINI_API_KEY", ""),
     ]
     if k and k.strip()
@@ -145,6 +148,7 @@ def _normalize_single_platform(platforms: list | None) -> str:
 
 
 _ROTATION_CURSOR = 0
+_BAD_SPORTS_KEYS: dict[int, float] = {}
 
 
 def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
@@ -152,17 +156,37 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
     if not GEMINI_KEYS:
         return "", "Gemini keys not set"
 
+    now_m = time.monotonic()
+    expired_k = [idx for idx, exp in _BAD_SPORTS_KEYS.items() if exp <= now_m]
+    for idx in expired_k:
+        _BAD_SPORTS_KEYS.pop(idx, None)
+
     errors = []
     combos = [
         (model, k_idx, key_val)
         for model in GEMINI_MODELS
         for k_idx, key_val in enumerate(GEMINI_KEYS, start=1)
+        if k_idx not in _BAD_SPORTS_KEYS
     ]
+    if not combos:
+        _BAD_SPORTS_KEYS.clear()
+        combos = [
+            (model, k_idx, key_val)
+            for model in GEMINI_MODELS
+            for k_idx, key_val in enumerate(GEMINI_KEYS, start=1)
+        ]
+
     n = len(combos)
     start = _ROTATION_CURSOR % n
     ordered = combos[start:] + combos[:start]
+    deadline = time.monotonic() + 95.0
 
     for step, (model, k_idx, key_val) in enumerate(ordered):
+        if time.monotonic() > deadline:
+            errors.append("AI fallback time budget reached")
+            break
+        if k_idx in _BAD_SPORTS_KEYS:
+            continue
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key_val}"
             payload = {
@@ -172,7 +196,7 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
                     "maxOutputTokens": max_tokens,
                 },
             }
-            r = requests.post(url, json=payload, timeout=105)
+            r = requests.post(url, json=payload, timeout=45)
             if r.status_code == 200:
                 parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
                 txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
@@ -183,6 +207,9 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
                 print(f"[sports_worker] {msg}", flush=True)
                 errors.append(msg)
             else:
+                low_err = (r.text or "").lower()
+                if r.status_code in (400, 403) and any(w in low_err for w in ("api_key_invalid", "api key not valid", "permission_denied")):
+                    _BAD_SPORTS_KEYS[k_idx] = time.monotonic() + 1800
                 msg = f"{model}(K{k_idx}) HTTP {r.status_code}: {r.text[:160]}"
                 print(f"[sports_worker] {msg}", flush=True)
                 errors.append(msg)
@@ -192,8 +219,7 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
             errors.append(msg)
 
     _ROTATION_CURSOR = (_ROTATION_CURSOR + 1) % n
-    return "", " | ".join(errors)
-
+    return "", " | ".join(errors[-6:])
 
 def _fetch_tipsomatic_deep_stats(url: str) -> str:
     if not url or not url.startswith("http") or "tipsomatic.com" not in url.lower():
@@ -684,6 +710,78 @@ Platform ညွှန်ကြားချက်:
     }
 
 
+FB_PAGE_ID = os.getenv("FB_PAGE_ID", "").strip()
+FB_PAGE_ACCESS_TOKEN = os.getenv("FB_PAGE_ACCESS_TOKEN", "").strip()
+
+
+def _normalize_live_match_key(topic: str) -> str:
+    clean = re.sub(r"\b\d{1,3}'|\b(?:goal|red card|yellow card|ht|half time|ft|full time|live)\b", " ", (topic or "").lower(), flags=re.I)
+    clean = re.sub(r"[-–—|]+", " ", clean)
+    clean = re.sub(r"\s+", " ", clean).strip()
+    return clean[:120]
+
+
+def _publish_or_update_facebook_live(match_key: str, message: str) -> tuple[bool, str]:
+    if not FB_PAGE_ID or not FB_PAGE_ACCESS_TOKEN:
+        return False, "FB_PAGE_ID or FB_PAGE_ACCESS_TOKEN not configured"
+
+    existing_post_id = None
+    if supabase and match_key:
+        try:
+            res = (
+                supabase.table("sports_live_posts")
+                .select("fb_post_id")
+                .eq("match_key", match_key)
+                .limit(1)
+                .execute()
+            )
+            if res.data:
+                existing_post_id = res.data[0].get("fb_post_id")
+        except Exception as e:
+            print(f"[sports_worker] Live post lookup warning: {e}", flush=True)
+
+    try:
+        if existing_post_id:
+            r = requests.post(
+                f"https://graph.facebook.com/v21.0/{existing_post_id}",
+                data={"message": message, "access_token": FB_PAGE_ACCESS_TOKEN},
+                timeout=20,
+            )
+            if r.status_code == 200:
+                if supabase and match_key:
+                    try:
+                        supabase.table("sports_live_posts").update({
+                            "last_message": message,
+                            "updated_at": _now_mm_dt().isoformat(),
+                        }).eq("match_key", match_key).execute()
+                    except Exception:
+                        pass
+                return True, f"Updated existing FB post: {existing_post_id}"
+
+        r = requests.post(
+            f"https://graph.facebook.com/v21.0/{FB_PAGE_ID}/feed",
+            data={"message": message, "access_token": FB_PAGE_ACCESS_TOKEN},
+            timeout=20,
+        )
+        data = r.json() if r.text else {}
+        post_id = data.get("id") or data.get("post_id")
+        if r.status_code == 200 and post_id:
+            if supabase and match_key:
+                try:
+                    supabase.table("sports_live_posts").upsert({
+                        "match_key": match_key,
+                        "fb_post_id": post_id,
+                        "last_message": message,
+                        "updated_at": _now_mm_dt().isoformat(),
+                    }, on_conflict="match_key").execute()
+                except Exception as e:
+                    print(f"[sports_worker] Live post save warning: {e}", flush=True)
+            return True, f"Created FB live post: {post_id}"
+        return False, f"FB Graph error HTTP {r.status_code}: {r.text[:200]}"
+    except Exception as e:
+        return False, f"FB request exception: {e}"
+
+
 def _send_telegram_text(bot_token: str, chat_id: str | int, text: str):
     if not bot_token or not chat_id or not text:
         return
@@ -753,10 +851,15 @@ def _process_one_job(job: dict):
             body_txt = f"{body_txt}\n\n{cta_line}".strip()
         full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n{intro_line}\n\n{body_txt}".strip()
 
+        fb_status_note = ""
+        if mode == "live" and single_platform == "facebook":
+            m_key = _normalize_live_match_key(topic)
+            ok_fb, fb_info = _publish_or_update_facebook_live(m_key, full_msg)
+            fb_status_note = f"\n\n📣 FB Live Status: {fb_info}" if ok_fb else f"\n\n⚠️ FB Live Note: {fb_info}"
+
         notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
         if notify_token and req_by:
-            _send_telegram_text(notify_token, req_by, full_msg)
-
+            _send_telegram_text(notify_token, req_by, f"{full_msg}{fb_status_note}".strip())
         print(f"[sports_worker] Done job #{job_id}", flush=True)
     except Exception as e:
         err_txt = f"{type(e).__name__}: {str(e)[:300]}"
