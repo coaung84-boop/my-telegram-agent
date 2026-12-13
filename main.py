@@ -13,6 +13,7 @@ from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
 )
+from telegram.constants import ParseMode
 from telegram.ext import (
     ApplicationBuilder,
     CommandHandler,
@@ -256,36 +257,28 @@ async def livescore_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _send_long_message(update.message, res_txt)
 
 
-async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
-        return
-    raw = (update.message.text or "").strip()
-    body = raw.split(None, 1)[1].strip() if len(raw.split(None, 1)) > 1 else ""
-    if not body:
-        await update.message.reply_text(
-            "အသုံးပြုပုံ:\n"
-            "/sports Chelsea | news | fb\n"
-            "/sports Man City vs Chelsea | preview | tiktok\n"
-            "/sports Chelsea | transfers | fb\n"
-            "/sports Man City | post | yt\n"
-            "/sports EPL | daily | fb\n"
-            "/sports Chelsea vs Man City | debate | fb"
-        )
-        return
+def _get_sports_db():
+    sp_url = os.getenv("SPORTS_SUPABASE_URL", "").strip()
+    sp_key = (
+        os.getenv("SPORTS_SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        or os.getenv("SPORTS_SUPABASE_KEY", "").strip()
+    )
+    return create_client(sp_url, sp_key) if (sp_url and sp_key) else supabase
 
-    parts = [p.strip() for p in body.split("|")]
+
+def _parse_and_normalize_sports_body(body: str) -> tuple[str, str, str]:
+    parts = [p.strip() for p in (body or "").split("|")]
     topic = parts[0] if parts and parts[0] else ""
-    if not topic:
-        await update.message.reply_text("⚠️ Topic သို့မဟုတ် အသင်း/ပွဲစဉ် အမည် ထည့်ပေးပါရှင်။")
-        return
-
     mode_raw = parts[1].lower() if len(parts) > 1 and parts[1] else "preview"
     mode_map = {
         "preview": "preview",
         "pre": "preview",
+        "prev": "preview",
         "post": "post",
         "after": "post",
         "analysis": "post",
+        "pm": "post",
+        "postmatch": "post",
         "news": "news",
         "team": "news",
         "update": "news",
@@ -297,7 +290,10 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "predictions": "predictions",
         "prediction": "predictions",
         "predict": "predictions",
+        "pred": "predictions",
         "picks": "predictions",
+        "pick": "predictions",
+        "odds": "predictions",
     }
     mode = mode_map.get(mode_raw, "preview")
 
@@ -312,18 +308,18 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "youtube": "youtube",
     }
     single_platform = plat_map.get(first_plat, "facebook")
+    return topic, mode, single_platform
 
-    sp_url = os.getenv("SPORTS_SUPABASE_URL", "").strip()
-    sp_key = (
-        os.getenv("SPORTS_SUPABASE_SERVICE_ROLE_KEY", "").strip()
-        or os.getenv("SPORTS_SUPABASE_KEY", "").strip()
-    )
-    sports_db = create_client(sp_url, sp_key) if (sp_url and sp_key) else supabase
 
+async def _enqueue_sports_job(user_id: int, body: str) -> tuple[bool, str]:
+    topic, mode, single_platform = _parse_and_normalize_sports_body(body)
+    if not topic:
+        return False, "⚠️ Topic သို့မဟုတ် အသင်း/ပွဲစဉ် အမည် ထည့်ပေးပါရှင်။"
+    sports_db = _get_sports_db()
     try:
         res = await asyncio.to_thread(
             lambda: sports_db.table("sports_media_jobs").insert({
-                "requested_by": update.effective_user.id,
+                "requested_by": user_id,
                 "topic": topic,
                 "platforms": [single_platform],
                 "job_type": mode,
@@ -332,24 +328,91 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             }).execute()
         )
         job_id = (res.data or [{}])[0].get("id")
-        _q_msg = await update.message.reply_text(
+        return True, (
             f"⚽ Sports Media Job #{job_id} ကို Queue ထဲ ထည့်ပေးလိုက်ပါပြီရှင်\n"
-            f"• Topic: `{topic}`\n"
-            f"• Mode: `{mode}`\n"
-            f"• Platform: `{single_platform}`"
+            f"• Topic: {topic}\n"
+            f"• Mode: {mode}\n"
+            f"• Platform: {single_platform}"
         )
-
-        async def _del_q(_m):
-            await asyncio.sleep(3)
-            try:
-                await _m.delete()
-            except Exception:
-                pass
-
-        asyncio.create_task(_del_q(_q_msg))
     except Exception as e:
-        await update.message.reply_text(f"❌ Job ထည့်ရာမှာ အဆင်မပြေပါရှင်: {e}")
+        return False, f"❌ Job ထည့်ရာမှာ အဆင်မပြေပါရှင်: {e}"
 
+
+def _build_sports_format_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("⚽ EPL Today (Predictions)", callback_data="sports_quick:Premier League today | predictions | fb"),
+            InlineKeyboardButton("⚽ Bundesliga Today", callback_data="sports_quick:Bundesliga today | predictions | fb"),
+        ],
+        [
+            InlineKeyboardButton("⚽ La Liga Today", callback_data="sports_quick:La Liga today | predictions | fb"),
+            InlineKeyboardButton("⚽ Serie A Today", callback_data="sports_quick:Serie A today | predictions | fb"),
+        ],
+    ])
+
+
+async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
+        return
+    raw = (update.message.text or "").strip()
+    body = raw.split(None, 1)[1].strip() if len(raw.split(None, 1)) > 1 else ""
+    if not body:
+        help_html = (
+            "⚽ <b>Sports Media Command Formats</b>\n"
+            "(စာသားကို တစ်ချက်နှိပ်ပြီး Copy ကူးနိုင်ပါသည်)\n\n"
+            "1️⃣ <b>ပွဲစဉ်စုံ ခန့်မှန်းချက် (Predictions):</b>\n"
+            "<code>/sports Premier League today | predictions | fb</code>\n"
+            "<code>/sports Premier League tomorrow | predictions | fb</code>\n\n"
+            "2️⃣ <b>ပွဲကြိုသုံးသပ်ချက် အကျယ် (Preview):</b>\n"
+            "<code>/sports Arsenal vs Chelsea | preview | fb</code>\n\n"
+            "3️⃣ <b>ပွဲပြီးသုံးသပ်ချက် (Post-Match):</b>\n"
+            "<code>/sports Arsenal vs Chelsea | post | fb</code>\n\n"
+            "4️⃣ <b>သတင်း / အပြောင်းအရွှေ့ / Debate:</b>\n"
+            "<code>/sports Manchester United | news | fb</code>\n"
+            "<code>/sports Liverpool | transfers | fb</code>\n"
+            "<code>/sports Real Madrid vs Barcelona | debate | fb</code>"
+        )
+        await update.message.reply_text(
+            help_html,
+            parse_mode=ParseMode.HTML,
+            reply_markup=_build_sports_format_keyboard(),
+        )
+        return
+
+    ok, msg = await _enqueue_sports_job(update.effective_user.id, body)
+    if not ok:
+        await update.message.reply_text(msg)
+        return
+
+    _q_msg = await update.message.reply_text(msg)
+
+    async def _del_q(_m):
+        await asyncio.sleep(3)
+        try:
+            await _m.delete()
+        except Exception:
+            pass
+
+    asyncio.create_task(_del_q(_q_msg))
+
+
+async def handle_sports_quick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.from_user:
+        return
+    if query.from_user.id != ADMIN_USER_ID:
+        await query.answer()
+        return
+    data = query.data or ""
+    if not data.startswith("sports_quick:"):
+        return
+    try:
+        await query.answer()
+    except Exception:
+        pass
+    body = data.split(":", 1)[1].strip()
+    ok, msg = await _enqueue_sports_job(query.from_user.id, body)
+    await query.message.reply_text(msg)
 async def skills_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
         return
@@ -1028,6 +1091,7 @@ def _build_application():
     app.add_handler(CommandHandler("news", news_command))
     app.add_handler(CommandHandler("livescore", livescore_command))
     app.add_handler(CommandHandler("sports", sports_command))
+    app.add_handler(CallbackQueryHandler(handle_sports_quick_callback, pattern=r"^sports_quick:"))
     app.add_handler(CommandHandler("skills", skills_command))
     app.add_handler(CommandHandler("setrule", setrule_command))
     app.add_handler(CommandHandler("patch", handle_patch_command))
