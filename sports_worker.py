@@ -946,7 +946,7 @@ def _process_one_job(job: dict):
                 _send_telegram_text(notify_token, req_by, full_msg)
 
         print(f"[sports_worker] Done job #{job_id}", flush=True)
-        except Exception as e:
+    except Exception as e:
         err_txt = f"{type(e).__name__}: {str(e)[:300]}"
         print(f"[sports_worker] Failed job #{job_id}: {err_txt}", flush=True)
         supabase.table("sports_media_jobs").update({
