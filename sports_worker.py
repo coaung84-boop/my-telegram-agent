@@ -39,10 +39,6 @@ GEMINI_KEYS = [
     for k in [
         os.getenv("SPORTS_GEMINI_API_KEY", ""),
         os.getenv("SPORTS_GEMINI_API_KEY_2", ""),
-        os.getenv("SPORTS_GEMINI_API_KEY_3", ""),
-        os.getenv("SPORTS_GEMINI_API_KEY_4", ""),
-        os.getenv("SPORTS_GEMINI_API_KEY_5", ""),
-        os.getenv("GEMINI_API_KEY", ""),
     ]
     if k and k.strip()
 ]
@@ -50,8 +46,8 @@ GEMINI_KEYS = [
 GEMINI_KEYS = list(dict.fromkeys(GEMINI_KEYS))
 
 GEMINI_MODELS = [
-    "gemini-4-hydrogen",
     "gemini-3.8-flash",
+    "gemini-4-hydrogen",
     "gemini-3.5-flash-lite",
 ]
 
@@ -178,8 +174,8 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
     n = len(combos)
     start = _ROTATION_CURSOR % n
     ordered = combos[start:] + combos[:start]
-    deadline = time.monotonic() + 70.0
-    capped_max_tokens = min(int(max_tokens or 4096), 4096)
+    deadline = time.monotonic() + 90.0
+    capped_max_tokens = min(max(int(max_tokens or 5120), 5120), 6144)
 
     for step, (model, k_idx, key_val) in enumerate(ordered):
         if time.monotonic() > deadline:
@@ -931,7 +927,7 @@ def _process_one_job(job: dict):
                 _send_telegram_with_markup(
                     notify_token,
                     req_by,
-                    f"📝 Draft Ready (Job #{job_id} · {mode})\nFB မှာ မတင်မီ Confirm/Edit/Schedule လုပ်ပါရှင်:\n\n{full_msg}",
+                    full_msg,
                     reply_markup=approval_markup,
                 )
         else:
