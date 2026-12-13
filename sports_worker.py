@@ -52,7 +52,6 @@ GEMINI_KEYS = list(dict.fromkeys(GEMINI_KEYS))
 GEMINI_MODELS = [
     "gemini-3.8-flash",
     "gemini-4-hydrogen",
-    "gemini-4-neon",
     "gemini-3.5-flash-lite",
 ]
 
@@ -179,8 +178,8 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
     n = len(combos)
     start = _ROTATION_CURSOR % n
     ordered = combos[start:] + combos[:start]
-    deadline = time.monotonic() + 85.0
-    capped_max_tokens = min(int(max_tokens or 6144), 6144)
+    deadline = time.monotonic() + 70.0
+    capped_max_tokens = min(int(max_tokens or 4096), 4096)
 
     for step, (model, k_idx, key_val) in enumerate(ordered):
         if time.monotonic() > deadline:
@@ -197,7 +196,7 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
                     "maxOutputTokens": capped_max_tokens,
                 },
             }
-            r = requests.post(url, json=payload, timeout=35)
+            r = requests.post(url, json=payload, timeout=18)
             if r.status_code == 200:
                 parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
                 txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
