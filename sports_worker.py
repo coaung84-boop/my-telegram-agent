@@ -67,6 +67,8 @@ EXTRA_SPORTS_DOMAINS = [
     "90min.com",
     "sportsmole.co.uk",
     "whoscored.com",
+    "themastermindsite.com",
+    "tacticalfootballanalysis.com",
 ]
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY) if (SUPABASE_URL and SUPABASE_KEY) else None
 tavily_client = TavilyClient(api_key=TAVILY_API_KEY) if TAVILY_API_KEY else None
@@ -374,8 +376,8 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             f"{topic} prediction pundit analysis tactics form stats standings kickoff time {cur_date}",
         ),
         "post": (
-            f"{topic} match result full time score stats goalscorers post match analysis report {cur_date}",
-            f"{topic} pundits analysis panel discussion reaction verdict review {cur_date}",
+            f"{topic} match result full time score player ratings substitutions referee VAR tactical analysis {cur_date}",
+            f"{topic} manager player post match quotes pundit reaction analysis {cur_date}",
         ),
         "news": (
             f"{topic} latest news injury squad update fixtures results standings {cur_date}",
@@ -472,29 +474,6 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             topic_type="general",
             inspect_odds_pages=True,
         )
-        topic_low = (topic or "").lower()
-        date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", topic_low)
-        if date_match:
-            target_odds_date = date_match.group(1)
-        elif "tomorrow" in topic_low:
-            target_odds_date = tom_date
-        else:
-            target_odds_date = cur_date
-
-        ts_direct = _fetch_tipsomatic_day_odds(target_odds_date)
-        if ts_direct:
-            ts_odds = f"{ts_odds}\n[Tipsomatic-Direct-{target_odds_date}]: {ts_direct}".strip()
-        ws_2 = _search_bucket_rich(
-            f"{topic} match odds prediction win draw 1x2 preview",
-            ["whoscored.com", "sportsmole.co.uk", "onefootball.com", "tipsomatic.com"],
-            "week",
-            15,
-            "Odds-Preview",
-            1300,
-            search_depth="advanced",
-            topic_type="general",
-            inspect_odds_pages=True,
-        )
         ts_h2h_stats = _search_bucket_rich(
             f"{clean_topic} Teams League Statistic Goals For Goals Against Average Scored Over 2.5 {target_odds_date}",
             ["tipsomatic.com"],
@@ -573,16 +552,17 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "3) H2H ရလဒ်များ: ထိပ်တိုက်တွေ့ဆုံမှု ရလဒ်များ/မှတ်တမ်းများနှင့် သမိုင်းဆိုင်ရာ ယှဉ်ပြိုင်မှု အခြေအနေ (data ရှိသလောက်)\n"
             "4) ဒဏ်ရာရနှင့် ပွဲပယ်စာရင်း: နှစ်သင်းလုံး၏ ဒဏ်ရာ၊ suspension/ကတ်ပြစ်ဒဏ် နှင့် လူစာရင်း အခြေအနေ (data ရှိသလောက်)\n"
             "5) ဖြစ်နိုင်ဖွယ် လူစာရင်း (Predicted Lineups): Latest Data ထဲတွင် ဖော်ပြထားသော lineup/squad/injury/suspension အချက်အလက်များနှင့် ကိုက်ညီသည့် ကစားသမားများကိုသာ Latest data အခြေခံ၍ နှစ်သင်းလုံး၏ ဖြစ်နိုင်ခြေ starting XI / formation ကို ဖော်ပြပါ။ Latest Data ထဲတွင် ဒဏ်ရာရ/ပွဲပယ်/မပါဝင်နိုင်ဟု ဖော်ပြထားသူများနှင့် မသက်ဆိုင်သော ကစားသမားများကို လူစာရင်းထဲ ထည့်မရေးပါနှင့်။\n"
-            "6) ကစားကွက်၊ Team Balance/Motivation နှင့် In-Game Plan သုံးသပ်ချက်: တိုက်စစ်/ခံစစ်/ကွင်းလယ် ယှဉ်ပြိုင်မှု၊ press/transition/set-piece၊ နောက်ဆုံးရလဒ်များကြောင့် ဖြစ်လာသော team balance/motivation နှင့် နည်းပြ၏ ပွဲတွင်း in-game plan/အပြောင်းအလဲ အလားအလာ\n"
+            "6) ကစားကွက်၊ နည်းဗျူဟာ (Tactical Analysis)၊ Team Balance/Motivation နှင့် In-Game Plan: နှစ်သင်း၏ formation in/out of possession၊ pressing structure၊ build-up play၊ transitions နှင့် positional play/နေရာယူမှု ယှဉ်ပြိုင်မှုများ၊ နောက်ဆုံးရလဒ်များကြောင့် ဖြစ်လာသော team balance/motivation နှင့် နည်းပြ၏ ပွဲတွင်း in-game plan/tactical adjustment အလားအလာ (data ရှိသလောက်)\n"
             "7) ပွဲသုံးသပ်သူများ၏ မှတ်ချက်များ: Data ထဲတွင် တကယ်ပါဝင်သော နာမည်ကြီး သုံးသပ်သူ/ပွဲခန့်မှန်းသူ (pundit/analyst/writer) ၏ အမည်အတိအကျ (English အတိုင်း) နှင့် မှတ်ချက်/ခန့်မှန်းချက်ကို ရှင်းလင်းစွာ ဖော်ပြပြီး သုံးသပ်ချက်ထဲ ထည့်ပေါင်းပါ (data ထဲ သုံးသပ်သူနာမည် သီးခြားမပါလျှင် လုပ်ကြံနာမည် မထည့်ဘဲ data ထဲ ပါသော source/site အမည်အတိုင်းသာ ဖော်ပြပါ)\n"
             "8) နောက်ဆုံး ခန့်မှန်းရလဒ်: ဈေးနှင့် stats ကို အခြေခံထားပြီး team news၊ motivation၊ in-game plan နှင့် pundit မှတ်ချက်များကို ပေါင်းစပ်ခြုံငုံသုံးသပ်ပါ၊ ထို့နောက် 'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်' ခေါင်းစဉ်အောက်တွင် scoreline / winner prediction တစ်ခုတည်းကို ပြတ်ပြတ်သားသား ဖော်ပြပါ။"
         ),
         "post": (
-            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ကဏ္ဍအတွက် data ထဲတွင် တွေ့ရှိရသော သုံးသပ်ချက်/ဆွေးနွေးချက်များထဲမှ အပြည့်စုံဆုံးနှင့် ကောင်းမွန်ဆုံး ဖြစ်သည့် တိကျသော site/source တစ်ခုတည်းကို အခြေခံ၍ "
-            "ထို site/source မှ ပြောသူ/သုံးသပ်သူ နာမည်အတိအကျများ (English အတိုင်း) ဖြင့် အပြန်အလှန် ဆွေးနွေးသုံးသပ်ခဲ့သည့်အတိုင်း အပြည့်အစုံ ဘာသာပြန် တင်ဆက်ပါ။ "
-            "'ဘယ် sports site/source မှ' ကဲ့သို့ ယေဘုယျဆန်သော စကားလုံးများ မသုံးဘဲ၊ data ထဲတွင် တွေ့ရသော တိကျသည့် site/source အမည်နှင့် ပြောသူ/သုံးသပ်သူ နာမည်အတိအကျများကိုသာ ဖော်ပြပါ "
-            "(ဥပမာ [Pundit/Speaker Name]: ... ပုံစံဖြင့် တစ်ဦးချင်း ပြောဆိုဆွေးနွေးချက်များကို အသေးစိတ် ဘာသာပြန်ပါ)။ "
-            "Data ထဲတွင် မပါသော အချက်အလက် သို့မဟုတ် လုပ်ကြံပြောသူနာမည်များကို လုံးဝ မထည့်ပါနှင့်။"
+            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ကဏ္ဍအတွက် data ထဲတွင် တွေ့ရှိရသော အချက်အလက်များကို အခြေခံ၍ အောက်ပါ ကဏ္ဍခွဲများဖြင့် နည်းစနစ်ကျကျ ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ:\n"
+            "1) ပွဲရလဒ်နှင့် ပွဲအနှစ်ချုပ်: Final score၊ ဂိုးသွင်းသူများ နှင့် ပွဲ၏ အဓိက အလှည့်အပြောင်းများ\n"
+            "2) ကစားကွက်၊ နည်းဗျူဟာ (Tactical Analysis)၊ In-Game Plan နှင့် လူစားလဲမှု: နှစ်သင်း၏ formation in/out of possession၊ pressing structure၊ build-up play၊ transitions နှင့် positional play၊ ပွဲတွင်း in-game plan/tactical adjustment နှင့် substitution များ၏ သက်ရောက်မှု (data ရှိသလောက်)\n"
+            "3) ကစားသမား စွမ်းဆောင်ရည်နှင့် ဒိုင်လူကြီး အကျိုးသက်ရောက်မှု: ပွဲတွင်း ကစားသမားများ၏ စွမ်းဆောင်ရည် (ratings/stats ရှိသလောက်) နှင့် ဒိုင်လူကြီး/VAR/ကတ်ပြစ်ဒဏ် ဆုံးဖြတ်ချက်များ၏ ပွဲအပေါ် သက်ရောက်မှု (data ရှိသလောက်)\n"
+            "4) နည်းပြ၊ ကစားသမားနှင့် သုံးသပ်သူ/ကစားသမားဟောင်း မှတ်ချက်များ: Data ထဲတွင် တကယ်ပါဝင်သော နည်းပြ၊ ကစားသမား နှင့် pundit/former player တို့၏ အမည်အတိအကျ (English အတိုင်း) နှင့် ပြောဆိုချက်/မှတ်ချက်များကို ရှင်းလင်းစွာ ဖော်ပြပါ။ "
+            "Data ထဲတွင် မပါသော quote၊ ရလဒ်၊ stats သို့မဟုတ် လုပ်ကြံနာမည်များကို လုံးဝ မထည့်ပါနှင့် (post mode ဖြစ်သောကြောင့် ပွဲကြို ခန့်မှန်းရလဒ် မထည့်ပါနှင့်)။"
         ),
         "news": (
             "အသင်း/ခေါင်းစဉ် နောက်ဆုံးရ သတင်းစုံ (Latest News) ကဏ္ဍအတွက် ကဏ္ဍခွဲများဖြင့် ရှင်းလင်းပြတ်သားစွာ ရေးပါ။ "
