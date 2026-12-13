@@ -721,6 +721,43 @@ def _normalize_live_match_key(topic: str) -> str:
     return clean[:120]
 
 
+def _publish_facebook_feed(message: str) -> tuple[bool, str, str | None]:
+    if not FB_PAGE_ID or not FB_PAGE_ACCESS_TOKEN:
+        return False, "FB_PAGE_ID or FB_PAGE_ACCESS_TOKEN not configured", None
+    try:
+        r = requests.post(
+            f"https://graph.facebook.com/v21.0/{FB_PAGE_ID}/feed",
+            data={"message": message, "access_token": FB_PAGE_ACCESS_TOKEN},
+            timeout=20,
+        )
+        data = r.json() if r.text else {}
+        post_id = data.get("id") or data.get("post_id")
+        if r.status_code == 200 and post_id:
+            return True, f"Published FB post: {post_id}", str(post_id)
+        return False, f"FB Graph error HTTP {r.status_code}: {r.text[:200]}", None
+    except Exception as e:
+        return False, f"FB request exception: {e}", None
+
+
+def _send_telegram_with_markup(bot_token: str, chat_id: str | int, text: str, reply_markup: dict | None = None):
+    if not bot_token or not chat_id or not text:
+        return
+    clean = text.strip()
+    chunks = [clean[i:i + 3800] for i in range(0, len(clean), 3800)]
+    for idx, chunk in enumerate(chunks):
+        payload = {"chat_id": str(chat_id), "text": chunk}
+        if reply_markup and idx == len(chunks) - 1:
+            payload["reply_markup"] = reply_markup
+        try:
+            requests.post(
+                f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                json=payload,
+                timeout=15,
+            )
+        except Exception as e:
+            print(f"[sports_worker] Telegram send error: {e}", flush=True)
+
+
 def _publish_or_update_facebook_live(match_key: str, message: str) -> tuple[bool, str]:
     if not FB_PAGE_ID or not FB_PAGE_ACCESS_TOKEN:
         return False, "FB_PAGE_ID or FB_PAGE_ACCESS_TOKEN not configured"
@@ -816,18 +853,6 @@ def _process_one_job(job: dict):
         bundle = _collect_sports_bundle(topic, mode=mode)
         pkg = _build_media_package(topic, [single_platform], bundle, mode=mode)
 
-        supabase.table("sports_media_jobs").update({
-            "status": "done",
-            "updated_at": _now_mm_dt().isoformat(),
-            "source_bundle": bundle,
-            "output_debate": pkg["debate"],
-            "output_facebook": pkg["facebook"],
-            "output_tiktok": pkg["tiktok"],
-            "output_youtube": pkg["youtube"],
-            "media_prompts": pkg["media_prompts"],
-            "delivered": True,
-        }).eq("id", job_id).execute()
-
         mode_intro_map = {
             "post": f"{topic} အသင်းတို့ရဲ့ ပွဲပြီးသုံးသပ်ချက်များကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
             "preview": f"{topic} အသင်းတို့ရဲ့ ပွဲကြိုသုံးသပ်ချက်များကို တင်ဆက်လိုက်ရပါတယ်ရှင်။",
@@ -835,7 +860,8 @@ def _process_one_job(job: dict):
             "transfers": f"{topic} နဲ့ပတ်သက်တဲ့ အပြောင်းအရွှေ့ သတင်းများကို တင်ဆက်လိုက်ပါတယ်ရှင်။",
             "daily": f"{topic} နဲ့ပတ်သက်တဲ့ ထူးခြားသတင်းများကို တင်ဆက်လိုက်ပါတယ်ရှင်။",
             "debate": f"{topic} နဲ့ပတ်သက်တဲ့ နှစ်ဖက် အမြင်ဆွေးနွေးသုံးသပ်ချက်များကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
-            "predictions": f"{topic} ပွဲစဉ်များရဲ့ လက်ရှိအခြေအနေနဲ့ ဈေးနှိုင်းယှဉ် ခန့်မှန်းချက်များကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
+            "predictions": f"{topic} ပွဲစဉ်များရဲ့ လက်ရှိအခြေအနေနဲ့ ဈေးနှိုင်းယှဉ် ခန့်မှန်းချက်များကို တင်ဆက်လိုက်ပါတယ်ရှင်။",
+            "live": f"{topic} ပွဲစဉ်ရဲ့ Live Update ကို တင်ဆက်ပေးလိုက်ပါတယ်ရှင်။",
         }
         intro_line = mode_intro_map.get(
             mode,
@@ -851,17 +877,76 @@ def _process_one_job(job: dict):
             body_txt = f"{body_txt}\n\n{cta_line}".strip()
         full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n{intro_line}\n\n{body_txt}".strip()
 
-        fb_status_note = ""
+        notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
+
         if mode == "live" and single_platform == "facebook":
             m_key = _normalize_live_match_key(topic)
             ok_fb, fb_info = _publish_or_update_facebook_live(m_key, full_msg)
             fb_status_note = f"\n\n📣 FB Live Status: {fb_info}" if ok_fb else f"\n\n⚠️ FB Live Note: {fb_info}"
+            supabase.table("sports_media_jobs").update({
+                "status": "done",
+                "updated_at": _now_mm_dt().isoformat(),
+                "source_bundle": bundle,
+                "draft_message": full_msg,
+                "output_debate": pkg["debate"],
+                "output_facebook": pkg["facebook"],
+                "output_tiktok": pkg["tiktok"],
+                "output_youtube": pkg["youtube"],
+                "media_prompts": pkg["media_prompts"],
+                "delivered": True,
+            }).eq("id", job_id).execute()
+            if notify_token and req_by:
+                _send_telegram_text(notify_token, req_by, f"{full_msg}{fb_status_note}".strip())
+        elif single_platform == "facebook":
+            supabase.table("sports_media_jobs").update({
+                "status": "pending_approval",
+                "updated_at": _now_mm_dt().isoformat(),
+                "source_bundle": bundle,
+                "draft_message": full_msg,
+                "output_debate": pkg["debate"],
+                "output_facebook": pkg["facebook"],
+                "output_tiktok": pkg["tiktok"],
+                "output_youtube": pkg["youtube"],
+                "media_prompts": pkg["media_prompts"],
+                "delivered": False,
+            }).eq("id", job_id).execute()
+            approval_markup = {
+                "inline_keyboard": [
+                    [
+                        {"text": "✅ Publish Now", "callback_data": f"fbpub:now:{job_id}"},
+                        {"text": "✏️ Edit Text", "callback_data": f"fbpub:edit:{job_id}"},
+                    ],
+                    [
+                        {"text": "🕒 Schedule", "callback_data": f"fbpub:sched:{job_id}"},
+                        {"text": "❌ Cancel", "callback_data": f"fbpub:cancel:{job_id}"},
+                    ],
+                ]
+            }
+            if notify_token and req_by:
+                _send_telegram_with_markup(
+                    notify_token,
+                    req_by,
+                    f"📝 Draft Ready (Job #{job_id} · {mode})\nFB မှာ မတင်မီ Confirm/Edit/Schedule လုပ်ပါရှင်:\n\n{full_msg}",
+                    reply_markup=approval_markup,
+                )
+        else:
+            supabase.table("sports_media_jobs").update({
+                "status": "done",
+                "updated_at": _now_mm_dt().isoformat(),
+                "source_bundle": bundle,
+                "draft_message": full_msg,
+                "output_debate": pkg["debate"],
+                "output_facebook": pkg["facebook"],
+                "output_tiktok": pkg["tiktok"],
+                "output_youtube": pkg["youtube"],
+                "media_prompts": pkg["media_prompts"],
+                "delivered": True,
+            }).eq("id", job_id).execute()
+            if notify_token and req_by:
+                _send_telegram_text(notify_token, req_by, full_msg)
 
-        notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
-        if notify_token and req_by:
-            _send_telegram_text(notify_token, req_by, f"{full_msg}{fb_status_note}".strip())
         print(f"[sports_worker] Done job #{job_id}", flush=True)
-    except Exception as e:
+        except Exception as e:
         err_txt = f"{type(e).__name__}: {str(e)[:300]}"
         print(f"[sports_worker] Failed job #{job_id}: {err_txt}", flush=True)
         supabase.table("sports_media_jobs").update({
@@ -879,11 +964,62 @@ def _process_one_job(job: dict):
             )
 
 
+def _process_due_scheduled_jobs():
+    if not supabase:
+        return
+    now_mm = _now_mm_dt()
+    try:
+        res = (
+            supabase.table("sports_media_jobs")
+            .select("*")
+            .eq("status", "scheduled")
+            .order("scheduled_at", desc=False)
+            .limit(5)
+            .execute()
+        )
+        for job in (res.data or []):
+            sched_raw = job.get("scheduled_at")
+            if not sched_raw:
+                continue
+            try:
+                sched_dt = datetime.fromisoformat(str(sched_raw).replace("Z", "+00:00"))
+                sched_mm = sched_dt.replace(tzinfo=MM_TZ) if sched_dt.tzinfo is None else sched_dt.astimezone(MM_TZ)
+            except Exception:
+                continue
+            if sched_mm <= now_mm:
+                job_id = job.get("id")
+                msg_txt = (job.get("draft_message") or job.get("output_facebook") or "").strip()
+                req_by = job.get("requested_by") or ADMIN_USER_ID
+                ok_fb, fb_info, fb_post_id = _publish_facebook_feed(msg_txt)
+                if ok_fb:
+                    supabase.table("sports_media_jobs").update({
+                        "status": "published",
+                        "fb_post_id": fb_post_id,
+                        "delivered": True,
+                        "updated_at": now_mm.isoformat(),
+                    }).eq("id", job_id).execute()
+                    notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
+                    if notify_token and req_by:
+                        _send_telegram_text(notify_token, req_by, f"✅ Scheduled FB Post Published (Job #{job_id})\n{fb_info}")
+                else:
+                    supabase.table("sports_media_jobs").update({
+                        "status": "failed",
+                        "error_log": fb_info[:300],
+                        "updated_at": now_mm.isoformat(),
+                    }).eq("id", job_id).execute()
+                    notify_token = SPORTS_BOT_TOKEN or MAIN_BOT_TOKEN
+                    if notify_token and req_by:
+                        _send_telegram_text(notify_token, req_by, f"❌ Scheduled FB Post Failed (Job #{job_id}): {fb_info}")
+    except Exception as e:
+        print(f"[sports_worker] Scheduled check error: {e}", flush=True)
+
+
 async def _worker_loop():
     print("[sports_worker] Loop started.", flush=True)
     while True:
         try:
             if supabase:
+                await asyncio.to_thread(_process_due_scheduled_jobs)
                 res = await asyncio.to_thread(
                     lambda: supabase.table("sports_media_jobs")
                     .select("*")
@@ -898,7 +1034,6 @@ async def _worker_loop():
         except Exception as e:
             print(f"[sports_worker] Loop error: {e}", flush=True)
         await asyncio.sleep(8)
-
 
 def main():
     _start_health_server()
