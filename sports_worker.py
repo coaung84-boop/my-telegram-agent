@@ -1495,7 +1495,7 @@ def _process_one_job(job: dict):
             }
             if notify_token and req_by:
                 if mode != "live":
-                    photo_bytes = await asyncio.to_thread(_prepare_post_photo_bytes, topic, mode) if False else _prepare_post_photo_bytes(topic, mode)
+                    photo_bytes = _prepare_post_photo_bytes(topic, mode)
                     _send_telegram_photo_with_markup(
                         notify_token,
                         req_by,
@@ -2011,6 +2011,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
