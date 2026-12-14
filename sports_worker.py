@@ -874,15 +874,17 @@ def _find_topic_image_url(topic: str, mode: str) -> str:
         return ""
     try:
         mode_norm = _normalize_mode(mode)
-        if mode_norm == "post":
+        if mode_norm == "banter":
+            q = f"{topic} football player reaction frustrated defeat stadium match"
+        elif mode_norm == "post":
             q = f"{topic} post match tactical analysis football stadium match"
         else:
             q = f"{topic} football {mode_norm} stadium match"
         res = tavily_client.search(
             query=q,
-            topic="news" if mode in ("breaking", "news", "transfers") else "general",
+            topic="news" if mode in ("breaking", "news", "transfers", "banter") else "general",
             search_depth="basic",
-            max_results=5,
+            max_results=6,
             include_images=True,
         )
         imgs = res.get("images") or []
@@ -943,8 +945,9 @@ def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
     return buf.getvalue()
 
 
-def _prepare_post_photo_bytes(topic: str, mode: str) -> bytes:
-    img_url = _find_topic_image_url(topic, mode)
+def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> bytes:
+    mode_norm = _normalize_mode(mode)
+    img_url = _find_topic_image_url(topic, mode_norm)
     src_img = None
     if img_url:
         try:
@@ -961,7 +964,7 @@ def _prepare_post_photo_bytes(topic: str, mode: str) -> bytes:
             print(f"[sports_worker] Image download fallback: {e}", flush=True)
 
     if src_img is None:
-        return _build_branded_graphic_bytes(topic, mode)
+        return _build_branded_graphic_bytes(topic, mode_norm)
 
     target_w, target_h = 1200, 630
     src_ratio = src_img.width / max(1, src_img.height)
@@ -977,21 +980,55 @@ def _prepare_post_photo_bytes(topic: str, mode: str) -> bytes:
     left = max(0, (new_w - target_w) // 2)
     top = max(0, (new_h - target_h) // 2)
     cropped = resized.crop((left, top, left + target_w, top + target_h))
-    cropped = ImageEnhance.Contrast(cropped).enhance(1.06)
+    contrast_boost = 1.18 if mode_norm == "banter" else 1.06
+    cropped = ImageEnhance.Contrast(cropped).enhance(contrast_boost)
 
     overlay = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
     odraw = ImageDraw.Draw(overlay)
-    for y in range(target_h - 140, target_h):
-        alpha = int(((y - (target_h - 140)) / 140.0) * 165)
-        odraw.line([(0, y), (target_w, y)], fill=(15, 23, 42, alpha))
-    odraw.rounded_rectangle([28, target_h - 74, 235, target_h - 26], radius=10, fill=(2, 132, 199, 220))
-    odraw.text((44, target_h - 58), "#Thebroadcaster", fill=(255, 255, 255, 255))
+    band_h = 210 if mode_norm == "banter" else 140
+    max_alpha = 215 if mode_norm == "banter" else 165
+    band_rgb = (24, 12, 24) if mode_norm == "banter" else (15, 23, 42)
+    for y in range(target_h - band_h, target_h):
+        alpha = int(((y - (target_h - band_h)) / float(band_h)) * max_alpha)
+        odraw.line([(0, y), (target_w, y)], fill=(band_rgb[0], band_rgb[1], band_rgb[2], alpha))
+
+    f_badge = _load_graphic_font(20, bold=True)
+    f_hook = _load_graphic_font(34, bold=True)
+    badge_bg = (225, 29, 72, 235) if mode_norm == "banter" else (2, 132, 199, 220)
+    badge_txt = "THE BROADCASTER | BANTER" if mode_norm == "banter" else "#Thebroadcaster"
+    badge_w = 340 if mode_norm == "banter" else 220
+    odraw.rounded_rectangle([28, target_h - band_h + 18, 28 + badge_w, target_h - band_h + 62], radius=10, fill=badge_bg)
+    odraw.text((42, target_h - band_h + 26), badge_txt, font=f_badge, fill=(255, 255, 255, 255))
+
+    if mode_norm == "banter":
+        clean_hook = re.sub(r"\s+", " ", (hook_line or topic or "").strip())[:95]
+        has_my = bool(re.search(r"[\u1000-\u109F]", clean_hook))
+        if has_my and getattr(f_hook, "path", None) is None:
+            clean_hook = re.sub(r"[^\x20-\x7E]+", " ", (topic or "Banter Alert")).strip()
+        if clean_hook:
+            words = clean_hook.split()
+            lines_h: list[str] = []
+            cur = ""
+            lim = 26 if has_my else 36
+            for w_item in words:
+                cand = f"{cur} {w_item}".strip()
+                if len(cand) <= lim:
+                    cur = cand
+                else:
+                    if cur:
+                        lines_h.append(cur)
+                    cur = w_item
+            if cur:
+                lines_h.append(cur)
+            y_h = target_h - band_h + 74
+            for ln in lines_h[:2]:
+                odraw.text((32, y_h), ln, font=f_hook, fill=(255, 250, 240, 255))
+                y_h += 46
 
     final_img = Image.alpha_composite(cropped.convert("RGBA"), overlay).convert("RGB")
     out_buf = io.BytesIO()
-    final_img.save(out_buf, format="JPEG", quality=86, optimize=True)
+    final_img.save(out_buf, format="JPEG", quality=88, optimize=True)
     return out_buf.getvalue()
-
 
 def _send_telegram_photo_with_markup(
     bot_token: str,
@@ -1490,7 +1527,10 @@ def _process_one_job(job: dict):
             if notify_token and req_by:
                 _send_telegram_text(notify_token, req_by, f"{live_msg}{fb_status_note}".strip())
         elif single_platform == "facebook":
-            photo_bytes = _prepare_post_photo_bytes(topic, mode) if mode != "live" else b""
+            first_hook = ""
+            if mode == "banter":
+                first_hook = next((ln.strip() for ln in body_txt.splitlines() if ln.strip() and not ln.strip().startswith("#")), topic)
+            photo_bytes = _prepare_post_photo_bytes(topic, mode, hook_line=first_hook) if mode != "live" else b""
             photo_b64 = base64.b64encode(photo_bytes).decode("ascii") if photo_bytes else None
             update_payload = {
                 "status": "pending_approval",
