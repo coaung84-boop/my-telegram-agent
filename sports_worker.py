@@ -409,8 +409,8 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             f"{topic} prediction pundit analysis tactics form stats standings kickoff time {cur_date}",
         ),
         "post": (
-            f"{topic} match result full time score player ratings substitutions referee VAR tactical analysis {cur_date}",
-            f"{topic} manager player post match quotes pundit reaction analysis {cur_date}",
+            f"{topic} post match tactical analysis pundit reaction skysports tacticalfootballanalysis themastermindsite goal {cur_date}",
+            f"{topic} manager player post match quotes tactics pressing half space transition analysis {cur_date}",
         ),
         "news": (
             f"{topic} latest news injury squad update fixtures results standings {cur_date}",
@@ -865,7 +865,11 @@ def _find_topic_image_url(topic: str, mode: str) -> str:
     if not tavily_client:
         return ""
     try:
-        q = f"{topic} football {mode} stadium match"
+        mode_norm = _normalize_mode(mode)
+        if mode_norm == "post":
+            q = f"{topic} post match tactical analysis football stadium match"
+        else:
+            q = f"{topic} football {mode_norm} stadium match"
         res = tavily_client.search(
             query=q,
             topic="news" if mode in ("breaking", "news", "transfers") else "general",
@@ -1156,11 +1160,14 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "8) နောက်ဆုံး ခန့်မှန်းရလဒ်: ဈေးနှင့် stats ကို အခြေခံထားပြီး team news၊ motivation၊ in-game plan နှင့် pundit မှတ်ချက်များကို ပေါင်းစပ်ခြုံငုံသုံးသပ်ပါ၊ ထို့နောက် 'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်' ခေါင်းစဉ်အောက်တွင် scoreline / winner prediction တစ်ခုတည်းကို ပြတ်ပြတ်သားသား ဖော်ပြပါ။"
         ),
         "post": (
-            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ကဏ္ဍအတွက် data ထဲတွင် တွေ့ရှိရသော အချက်အလက်များကို အခြေခံ၍ အောက်ပါ ကဏ္ဍခွဲများဖြင့် နည်းစနစ်ကျကျ ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ:\n"
-            "1) ပွဲရလဒ်နှင့် ပွဲအနှစ်ချုပ်: Final score၊ ဂိုးသွင်းသူများ နှင့် ပွဲ၏ အဓိက အလှည့်အပြောင်းများ\n"
-            "2) ကစားကွက်၊ နည်းဗျူဟာ (Tactical Analysis)၊ In-Game Plan နှင့် လူစားလဲမှု: နှစ်သင်း၏ formation in/out of possession၊ pressing structure၊ build-up play၊ transitions နှင့် positional play၊ ပွဲတွင်း in-game plan/tactical adjustment နှင့် substitution များ၏ သက်ရောက်မှု (data ရှိသလောက်)\n"
-            "3) ကစားသမား စွမ်းဆောင်ရည်နှင့် ဒိုင်လူကြီး အကျိုးသက်ရောက်မှု: ပွဲတွင်း ကစားသမားများ၏ စွမ်းဆောင်ရည် (ratings/stats ရှိသလောက်) နှင့် ဒိုင်လူကြီး/VAR/ကတ်ပြစ်ဒဏ် ဆုံးဖြတ်ချက်များ၏ ပွဲအပေါ် သက်ရောက်မှု (data ရှိသလောက်)\n"
-            "4) နည်းပြ၊ ကစားသမားနှင့် သုံးသပ်သူ/ကစားသမားဟောင်း မှတ်ချက်များ: Data ထဲတွင် တကယ်ပါဝင်သော နည်းပြ၊ ကစားသမား နှင့် pundit/former player တို့၏ အမည်အတိအကျ (English အတိုင်း) နှင့် ပြောဆိုချက်/မှတ်ချက်များကို ရှင်းလင်းစွာ ဖော်ပြပါ။ "
+            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ဆောင်းပါးအတွက် data ထဲတွင် တွေ့ရှိရသော အချက်အလက်များကို အခြေခံ၍ engagement ကောင်းပြီး နည်းစနစ်ကျကျ ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ:\n"
+            "- စာဖတ်သူကို ချက်ချင်းဆွဲဆောင်နိုင်မယ့် hook/အဖွင့်စာကြောင်းတစ်ခုဖြင့် စတင်ပါ။\n"
+            "- ဆွေးနွေးသူ/သုံးသပ်သူ (pundit, analyst, manager, player) နာမည်များနှင့် tactical terms (ဥပမာ high press, low block, half-space, rest defence, pivot, transition, counter-press, xG, build-up) များကို English အတိုင်း တိတိကျကျ ထည့်ရေးပြီး မြန်မာလို ရှင်းပြပါ။\n"
+            "1) ပွဲရလဒ်နှင့် ပွဲအနှစ်ချုပ်: Final score၊ ဂိုးသွင်းသူများ နှင့် ပွဲကို ပြောင်းလဲစေခဲ့သော အဓိက အလှည့်အပြောင်းများ\n"
+            "2) Tactical Breakdown & In-Game Adjustments: နှစ်သင်း၏ formation in/out of possession၊ pressing/counter-press၊ build-up play၊ half-space/transition နှင့် substitution/in-game adjustment များ၏ သက်ရောက်မှု (data ရှိသလောက်)\n"
+            "3) ကစားသမား စွမ်းဆောင်ရည်နှင့် ဒိုင်လူကြီး/VAR သက်ရောက်မှု: ကစားသမားများ၏ စွမ်းဆောင်ရည် (ratings/stats ရှိသလောက်) နှင့် ဒိုင်လူကြီး/VAR/ကတ်ပြစ်ဒဏ် ဆုံးဖြတ်ချက်များ၏ ပွဲအပေါ် သက်ရောက်မှု (data ရှိသလောက်)\n"
+            "4) Pundit / Analyst / Manager / Player မှတ်ချက်များ: Data ထဲတွင် တကယ်ပါဝင်သော pundit/analyst/manager/player တို့၏ English နာမည်အတိအကျ နှင့် သုံးသပ်ပြောဆိုချက်များကို ဖော်ပြပါ။\n"
+            "- နောက်ဆုံးတွင် ပရိသတ်များ comment ထဲ ဆွေးနွေးနိုင်မယ့် မေးခွန်းတစ်ခု ထည့်ရေးပါ။\n"
             "Data ထဲတွင် မပါသော quote၊ ရလဒ်၊ stats သို့မဟုတ် လုပ်ကြံနာမည်များကို လုံးဝ မထည့်ပါနှင့် (post mode ဖြစ်သောကြောင့် ပွဲကြို ခန့်မှန်းရလဒ် မထည့်ပါနှင့်)။"
         ),
         "news": (
