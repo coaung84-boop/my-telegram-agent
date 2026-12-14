@@ -483,7 +483,7 @@ async def _consume_pending_fb_draft_input(update: Update, context: ContextTypes.
             }).eq("id", job_id).execute()
         )
         await update.message.reply_text(
-            f"✏️ Draft #{job_id} ပြင်ပြီးပါပြီရှင်:\n\n{txt}\n\nConfirm / Schedule လုပ်ပါရှင်:",
+            f"✅ Draft #{job_id} ကို ပြင်ဆင်ပြီးပါပြီရှင်။ Confirm / Schedule လုပ်ပါရှင်:",
             reply_markup=_build_fb_draft_keyboard(job_id),
         )
         return True
@@ -562,10 +562,8 @@ async def handle_fbpub_callback(update: Update, context: ContextTypes.DEFAULT_TY
 
     if sub_act == "edit":
         _PENDING_FB_DRAFT_INPUT[uid] = {"action": "edit", "job_id": job_id}
-        cur_draft = (row.get("draft_message") or row.get("output_facebook") or "").strip()
-        await _send_long_message(
-            query.message,
-            f"✏️ Job #{job_id} အတွက် ပြင်လိုတဲ့ စာသားအသစ်ကို တစ်ဆက်တည်း ရိုက်ပို့ပေးပါရှင်။\n\nလက်ရှိ Draft:\n{cur_draft}",
+        await query.message.reply_text(
+            f"✏️ Job #{job_id} အတွက် ပြင်ဆင်ထားတဲ့ စာသားပေးပါရှင်။"
         )
         return
 
@@ -618,6 +616,10 @@ async def handle_fbpub_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 "updated_at": datetime.now(MM_TZ).isoformat(),
             }).eq("id", job_id).execute()
         )
+        try:
+            await query.message.edit_reply_markup(reply_markup=None)
+        except Exception:
+            pass
         await query.message.reply_text(f"🗑 Job #{job_id} Draft ကို Cancel လုပ်လိုက်ပါပြီရှင်။")
 
 
@@ -1382,6 +1384,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
