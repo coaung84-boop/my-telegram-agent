@@ -987,26 +987,23 @@ def _send_telegram_photo_with_markup(
     caption: str,
     reply_markup: dict | None = None,
 ):
-    if not bot_token or not chat_id or not photo_bytes:
+    if not bot_token or not chat_id:
         return
     clean_cap = (caption or "").strip()
-    if len(clean_cap) <= 1000:
-        data = {"chat_id": str(chat_id), "caption": clean_cap}
-        if reply_markup:
-            data["reply_markup"] = json.dumps(reply_markup)
+    if photo_bytes:
+        short_cap = clean_cap[:950] if len(clean_cap) <= 950 else "🖼️ Post Preview"
         try:
             r = requests.post(
                 f"https://api.telegram.org/bot{bot_token}/sendPhoto",
-                data=data,
+                data={"chat_id": str(chat_id), "caption": short_cap},
                 files={"photo": ("post_preview.jpg", io.BytesIO(photo_bytes), "image/jpeg")},
                 timeout=20,
             )
-            if r.status_code == 200:
-                return
+            if r.status_code != 200:
+                print(f"[sports_worker] Telegram sendPhoto HTTP {r.status_code}: {r.text[:160]}", flush=True)
         except Exception as e:
             print(f"[sports_worker] Telegram sendPhoto warning: {e}", flush=True)
 
-    # Fallback if caption exceeds 1024 chars or sendPhoto fails
     _send_telegram_with_markup(bot_token, chat_id, clean_cap, reply_markup=reply_markup)
 
 
@@ -2011,6 +2008,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
