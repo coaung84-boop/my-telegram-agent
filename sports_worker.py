@@ -2,6 +2,7 @@ import os
 import re
 import json
 import time
+import base64
 import asyncio
 import threading
 from datetime import datetime, timezone, timedelta
@@ -1466,7 +1467,9 @@ def _process_one_job(job: dict):
             if notify_token and req_by:
                 _send_telegram_text(notify_token, req_by, f"{live_msg}{fb_status_note}".strip())
         elif single_platform == "facebook":
-            supabase.table("sports_media_jobs").update({
+            photo_bytes = _prepare_post_photo_bytes(topic, mode) if mode != "live" else b""
+            photo_b64 = base64.b64encode(photo_bytes).decode("ascii") if photo_bytes else None
+            update_payload = {
                 "status": "pending_approval",
                 "updated_at": _now_mm_dt().isoformat(),
                 "source_bundle": bundle,
@@ -1477,7 +1480,17 @@ def _process_one_job(job: dict):
                 "output_youtube": pkg["youtube"],
                 "media_prompts": pkg["media_prompts"],
                 "delivered": False,
-            }).eq("id", job_id).execute()
+            }
+            if photo_b64:
+                update_payload["draft_photo_base64"] = photo_b64
+            try:
+                supabase.table("sports_media_jobs").update(update_payload).eq("id", job_id).execute()
+            except Exception as e_col:
+                if "draft_photo_base64" in str(e_col):
+                    update_payload.pop("draft_photo_base64", None)
+                    supabase.table("sports_media_jobs").update(update_payload).eq("id", job_id).execute()
+                else:
+                    raise
             approval_markup = {
                 "inline_keyboard": [
                     [
@@ -1491,12 +1504,18 @@ def _process_one_job(job: dict):
                 ]
             }
             if notify_token and req_by:
-                if mode != "live":
-                    photo_bytes = _prepare_post_photo_bytes(topic, mode)
+                if mode != "live" and photo_bytes:
                     _send_telegram_photo_with_markup(
                         notify_token,
                         req_by,
                         photo_bytes,
+                        full_msg,
+                        reply_markup=approval_markup,
+                    )
+                else:
+                    _send_telegram_with_markup(
+                        notify_token,
+                        req_by,
                         full_msg,
                         reply_markup=approval_markup,
                     )
