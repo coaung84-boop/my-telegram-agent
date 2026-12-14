@@ -297,6 +297,8 @@ def _parse_and_normalize_sports_body(body: str) -> tuple[str, str, str]:
             "pick": "predictions",
             "odds": "predictions",
             "live": "live",
+            "breaking": "breaking",
+            "break": "breaking",
         }
     mode = mode_map.get(mode_raw, "preview")
 
@@ -351,6 +353,9 @@ def _build_sports_format_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton("⚽ La Liga Today", callback_data="sports_quick:La Liga today | predictions | fb"),
             InlineKeyboardButton("⚽ Serie A Today", callback_data="sports_quick:Serie A today | predictions | fb"),
         ],
+        [
+            InlineKeyboardButton("🚨 Football Breaking News", callback_data="sports_quick:football transfer injury manager | breaking | fb"),
+        ],
     ])
 
 
@@ -375,7 +380,8 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "4️⃣ <b>သတင်း / အပြောင်းအရွှေ့ / Debate:</b>\n"
             "<code>/sports Chelsea | news | fb</code>\n"
             "<code>/sports Chelsea | transfers | fb</code>\n"
-            "<code>/sports Chelsea vs Arsenal | debate | fb</code>"
+            "<code>/sports Chelsea vs Arsenal | debate | fb</code>\n"
+            "<code>/sports Premier League | breaking | fb</code>"
         )
         await update.message.reply_text(
             help_html,
