@@ -1012,27 +1012,30 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "Data ထဲတွင် မပါသော quote၊ ရလဒ်၊ stats သို့မဟုတ် လုပ်ကြံနာမည်များကို လုံးဝ မထည့်ပါနှင့် (post mode ဖြစ်သောကြောင့် ပွဲကြို ခန့်မှန်းရလဒ် မထည့်ပါနှင့်)။"
         ),
         "news": (
-            "လတ်တလော သတင်းများအတွက် ရှည်လျားသော နိဒါန်းမပါဘဲ စိတ်ဝင်စားစေမယ့် ခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
-            "အဓိက သတင်းအချက်အလက် (ဒဏ်ရာ/လူစာရင်း/အသင်းအခြေအနေ) များကို တိုတိုတုတ်တုတ် ရှင်းလင်းစွာ ရေးပါ။ "
-            "ဖတ်ရလွယ်အောင် အပိုစကားလုံးများ လျှော့ချပါ။"
+            "သတင်းပုံစံ သက်သက်ဖြင့် စိတ်ဝင်စားစေမယ့် မြန်မာခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
+            "အဓိက သတင်းအချက်အလက်များ (ဒဏ်ရာ/လူစာရင်း/အသင်းသတင်း) ကို တိုတိုတုတ်တုတ် ရှင်းလင်းစွာ ရေးပါ။ "
+            "Analysis သို့မဟုတ် ရှည်လျားသော ဝေဖန်သုံးသပ်ချက် section များ မထည့်ပါနှင့်။ စာသားအားလုံးကို မြန်မာဘာသာဖြင့်သာ ရေးပါ။"
         ),
         "transfers": (
-            "အပြောင်းအရွှေ့ သတင်းများအတွက် စိတ်ဝင်စားစေမယ့် ခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
-            "ကစားသမား၊ အသင်း၊ သဘောတူညီမှု/အခြေအနေ နှင့် အသင်းအတွက် လိုအပ်ချက်ကို တိုတိုရှင်းရှင်း ထိမိစွာ ရေးပါ။"
+            "အပြောင်းအရွှေ့ သတင်းပုံစံဖြင့် စိတ်ဝင်စားစေမယ့် မြန်မာခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
+            "ကစားသမား၊ အသင်း၊ သဘောတူညီမှု/အခြေအနေ ကို တိုတိုရှင်းရှင်း သတင်းဆန်ဆန် ရေးပါ။ "
+            "Analysis section များ မထည့်ပါနှင့်။ စာသားအားလုံးကို မြန်မာဘာသာဖြင့်သာ ရေးပါ။"
         ),
         "daily": (
-            "နေ့စဉ် သတင်းအနှစ်ချုပ်အတွက် စိတ်ဝင်စားစေမယ့် ခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
-            "အဓိက ဖြစ်စဉ်/ရလဒ်များကို တိုတိုတုတ်တုတ် ဖတ်ရလွယ်အောင် ရေးပါ။"
+            "နေ့စဉ် သတင်းအနှစ်ချုပ်ပုံစံဖြင့် စိတ်ဝင်စားစေမယ့် မြန်မာခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
+            "အဓိက ဖြစ်စဉ်/ရလဒ်များကို တိုတိုတုတ်တုတ် ဖတ်ရလွယ်အောင် ရေးပါ။ "
+            "Analysis section များ မထည့်ပါနှင့်။ စာသားအားလုံးကို မြန်မာဘာသာဖြင့်သာ ရေးပါ။"
         ),
         "debate": (
             "နှစ်ဖက် အမြင်ဆွေးနွေးခန်း (Debate) ကဏ္ဍအတွက် အချက်အလက်အခြေခံ သုံးသပ်ချက် ကျယ်ကျယ်ပြန့်ပြန့် ရေးပါ။ "
             "Data၊ ဖောင်၊ H2H၊ stats နှင့် ဒဏ်ရာ/ပွဲပယ် အခြေအနေများကို အခြေခံ၍ နှစ်ဖက် အမြင်များ၊ "
-            "နည်းဗျူဟာ/လူစာရင်း နှိုင်းယှဉ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခုကို ပြတ်သားစွာ ဖော်ပြပါ။"
+            "နည်းဗျူဟာ/လူစာရင်း နှိုင်းယှဉ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခုကို ပြတ်သားစွာ ဖော်ပြပါ။ စာသားအားလုံးကို မြန်မာဘာသာဖြင့်သာ ရေးပါ။"
         ),
         "breaking": (
-            "Breaking News အတွက် နိဒါန်းရှည်မပါဘဲ စိတ်ဝင်စားစေမယ့် ခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
-            "အဓိက ဖြစ်စဉ်နှင့် သက်ရောက်မှုကို တိုတိုတုတ်တုတ် ပြတ်ပြတ်သားသား ရေးပါ။ "
-            "Data ထဲတွင် မပါသော အချက်အလက်များ၊ လုပ်ကြံရလဒ်များ သို့မဟုတ် အတည်မပြုနိုင်သေးသော ကောလာဟလများကို အတည်ပြုပြီးသားအဖြစ် မရေးပါနှင့်။"
+            "Breaking News သတင်းပုံစံဖြင့် စိတ်ဝင်စားစေမယ့် မြန်မာခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
+            "ဖြစ်ပေါ်နေသော သတင်းအချက်အလက်များကို တိုတိုတုတ်တုတ် ရှင်းလင်းပြတ်သားစွာ ရေးပါ။ "
+            "Analysis သို့မဟုတ် ရှည်လျားသော သုံးသပ်ချက် section များ မထည့်ပါနှင့်။ "
+            "Data ထဲတွင် မပါသော အချက်အလက်များကို မရေးပါနှင့်။ စာသားအားလုံးကို မြန်မာဘာသာဖြင့်သာ ရေးပါ (English အသင်း/ကစားသမား နာမည်များသာ English အတိုင်း ထားပါ)။"
         ),
         f"predictions": (
             f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် ယနေ့ MM date ({today_mm}) နှင့် မနက်ဖန် MM date ({tomorrow_mm}) တို့နှင့် တိုက်စစ်ပါ။ "
@@ -1086,7 +1089,7 @@ Platform ညွှန်ကြားချက်:
 1. အခြား platform များအတွက် script/draft များ မရေးပါနှင့်။ "{target_platform}" တစ်ခုတည်းအတွက်သာ ထုတ်ပေးပါ။
 2. Topic / အသင်း / ပွဲစဉ်နှင့် တိုက်ရိုက်မသက်ဆိုင်သော အခြားအသင်း/ပွဲစဉ်/ကစားသမား သတင်းများကို ရောမထည့်ပါနှင့်။
 3. ပေးထားသော data ထဲမှ အချက်အလက်၊ stats၊ ရလဒ်၊ H2H၊ ဒဏ်ရာ/ပွဲပယ်၊ လူစာရင်း နှင့် pundit/သုံးသပ်ချက်များကို အခြေခံ၍ ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ။ Data ထဲတွင် မပါသော ရလဒ်/ကိန်းဂဏန်း/ပွဲချိန်ကို လုပ်ကြံမရေးပါနှင့်။ ပွဲချိန် (kickoff time) ကို ဖော်ပြရလျှင် မြန်မာစံတော်ချိန် (MMT, +06:30) ဖြင့်သာ ရေးပါ။
-4. English နာမည်များ (အသင်းအမည်၊ ကစားသမားအမည်၊ နည်းပြအမည်၊ pundit/analyst အမည်၊ ကွင်းအမည်၊ ပြိုင်ပွဲအမည်၊ channel/broadcast အမည်များ — ဥပမာ Manchester City, Chelsea, Enzo Maresca, Xabi Alonso, Moises Caicedo, Joao Pedro, Maxence Lacroix, Jorrel Hato, Aaron Anselmino, Jamie Gittens, Premier League, Sky Sports) ကို မြန်မာစာလုံးပေါင်း ဘာသာပြန်/အသံထွက် မရေးပါနှင့်၊ မြန်မာနာမည်နှင့် English နာမည် နှစ်မျိုးတွဲ (ဥပမာ A (A)) မရေးပါနှင့်။ English အတိုင်း တစ်မျိုးတည်း တိတိကျကျ ရေးပါ။ စကားပြေနှင့် သုံးသပ်ချက်များကို သဘာဝကျပြီး ပရော်ဖက်ရှင်နယ်ဆန်သော မြန်မာဘာသာဖြင့် ရေးပါ။
+4. စာသားအားလုံး (ခေါင်းစဉ်၊ အချက်အလက်၊ စကားပြေများ) ကို သဘာဝကျပြီး ပရော်ဖက်ရှင်နယ်ဆန်သော မြန်မာဘာသာဖြင့် ရေးပါ။ — English စာပိုဒ်/အသေးစိတ်များ မရေးပါနှင့်။ သို့သော် English နာမည်များ (အသင်းအမည်၊ ကစားသမားအမည်၊ နည်းပြအမည်၊ pundit/analyst အမည်၊ ကွင်းအမည်၊ ပြိုင်ပွဲအမည်၊ channel/broadcast အမည်များ — ဥပမာ Manchester United, Manchester City, Chelsea, Arsenal, Liverpool, Real Madrid, Barcelona, Premier League, Sky Sports) ကို မြန်မာစာလုံးပေါင်း ဘာသာပြန်/အသံထွက် မရေးပါနှင့်၊ မြန်မာနာမည်နှင့် English နာမည် နှစ်မျိုးတွဲ မရေးပါနှင့်။ English အတိုင်း တစ်မျိုးတည်း တိတိကျကျ ထည့်ရေးပါ။
 5. အပိုပြောစကားများ၊ နိဒါန်း/နိဂုံး စကားပိုများနှင့် မလိုအပ်သော စာလုံးများကို လျှော့ချပြီး လိုရင်းထိမိစွာ ရေးပါ။ Selected Mode က preview ဖြစ်မှသာ နောက်ဆုံးတွင် ခန့်မှန်းရလဒ် တစ်ခု ထည့်ပါ။ preview မဟုတ်လျှင် (ဥပမာ post mode) နောက်ဆုံးတွင် ပွဲကြို ခန့်မှန်းရလဒ် လုံးဝ မထည့်ပါနှင့်။
 6. ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ 'မောင်' ဟု မသုံးပါနှင့်။ ထိုင်းစာလုံး သို့မဟုတ် စာလုံးပျက်များ လုံးဝ မပါစေရပါ။
 7. JSON format တစ်ခုတည်းဖြင့် အောက်ပါ key နှစ်ခုသာ ပြန်ဖြေပါ:
@@ -1164,21 +1167,42 @@ def _process_one_job(job: dict):
             "breaking": "#နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း",
         }
         topic_low = (topic or "").lower()
-        if "premier" in topic_low or "epl" in topic_low or "arsenal" in topic_low or "chelsea" in topic_low or "manchester" in topic_low or "liverpool" in topic_low:
+        if any(k in topic_low for k in ("premier", "epl")):
             league_tag = "#ပရီးမီးယားလိဂ်"
-        elif "la liga" in topic_low or "laliga" in topic_low or "real madrid" in topic_low or "barcelona" in topic_low or "atletico" in topic_low:
+        elif any(k in topic_low for k in ("la liga", "laliga")):
             league_tag = "#လာလီဂါ"
         elif "bundesliga" in topic_low:
             league_tag = "#ဘွန်ဒက်စ်လီဂါ"
         elif "serie a" in topic_low:
             league_tag = "#စီးရီးအေ"
-        elif "champions league" in topic_low or "ucl" in topic_low:
+        elif any(k in topic_low for k in ("champions league", "ucl")):
             league_tag = "#ချန်ပီယံလိဂ်"
         else:
             league_tag = "#ဘောလုံးပွဲ"
 
-        hashtags_line = f"#Thebroadcaster {league_tag} {mode_tag_map.get(mode, '#ဘောလုံးသတင်း')}"
+        # Derive topic tags dynamically from the searched topic itself
+        skip_tokens = {
+            "today", "tomorrow", "live", "news", "preview", "post", "match",
+            "vs", "v", "fc", "cf", "afc", "sc", "united", "city", "the", "and",
+            "for", "in", "on", "of", "to", "with", "transfer", "transfers",
+            "breaking", "predictions", "prediction", "debate", "daily",
+        }
+        topic_tags: list[str] = []
+        for raw_part in re.split(r"\bvs\b|\bv\b|,|/|\|", topic or "", flags=re.I):
+            cleaned_words = [
+                re.sub(r"[^A-Za-z0-9]+", "", w)
+                for w in raw_part.strip().split()
+            ]
+            kept = [w.capitalize() for w in cleaned_words if w and w.lower() not in skip_tokens and len(w) >= 2]
+            if kept:
+                tag_str = "#" + "".join(kept[:2])
+                if tag_str not in topic_tags and len(tag_str) > 1:
+                    topic_tags.append(tag_str)
+            if len(topic_tags) >= 2:
+                break
 
+        topic_tags_str = (" " + " ".join(topic_tags)) if topic_tags else ""
+        hashtags_line = f"#Thebroadcaster {league_tag} {mode_tag_map.get(mode, '#ဘောလုံးသတင်း')}{topic_tags_str}"
         body_txt = (pkg.get("content") or "").strip()
         dup_patterns = [
             r"^မင်္ဂလာပါရှင်\s*\n+",
@@ -1210,8 +1234,23 @@ def _process_one_job(job: dict):
 
         if "Like and Follow" not in body_txt:
             body_txt = f"{body_txt}\n\n{closing_block}".strip()
+        skip_br = {
+            "the", "and", "for", "in", "on", "of", "to", "with", "a", "an",
+            "breaking", "news", "official", "live", "update", "football", "soccer",
+            "league", "cup", "match", "report", "watch", "how", "why", "what",
+        }
+        br_tags: list[str] = []
+        for m_cap in re.findall(r"\b[A-Z][a-zA-Z]{2,}(?:\s+[A-Z][a-zA-Z]{2,})?\b", title or ""):
+            words_cap = [w for w in m_cap.split() if w.lower() not in skip_br]
+            if words_cap:
+                t_val = "#" + "".join(w.capitalize() for w in words_cap[:2])
+                if t_val not in br_tags and len(t_val) > 1:
+                    br_tags.append(t_val)
+            if len(br_tags) >= 2:
+                break
+        br_tag_str = (" " + " ".join(br_tags)) if br_tags else ""
         if "#Thebroadcaster" not in body_txt:
-            body_txt = f"{body_txt}\n\n{hashtags_line}".strip()
+            body_txt = f"{body_txt}\n\n#Thebroadcaster #နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း #အားကစား{br_tag_str}".strip()
 
         detailed_modes = {"preview", "debate", "post"}
         if mode in detailed_modes:
