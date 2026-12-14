@@ -52,8 +52,8 @@ GEMINI_KEYS = list(dict.fromkeys(GEMINI_KEYS))
 
 GEMINI_MODELS = [
     "gemini-3.8-flash",
-    "gemini-4-hydrogen",
     "gemini-3.5-flash-lite",
+    "gemini-4-hydrogen",
 ]
 
 LIVESCORE_DOMAIN = (os.getenv("LIVESCORE_DOMAIN") or "livescore.com").strip()
@@ -866,7 +866,22 @@ def _publish_facebook_feed(message: str) -> tuple[bool, str, str | None]:
 
 
 import io
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+
+
+def _load_graphic_font(size: int = 24, bold: bool = False):
+    font_candidates = [
+        "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    for fp in font_candidates:
+        if fp and os.path.exists(fp):
+            try:
+                return ImageFont.truetype(fp, size=size)
+            except Exception:
+                continue
+    return ImageFont.load_default()
 
 
 def _find_topic_image_url(topic: str, mode: str) -> str:
@@ -1842,11 +1857,11 @@ def _poll_breaking_news():
     if not supabase or not ADMIN_USER_ID:
         return
     now_mono = time.monotonic()
-    if _LAST_BREAKING_POLL_TS and (now_mono - _LAST_BREAKING_POLL_TS) < 1800.0:
+    if _LAST_BREAKING_POLL_TS and (now_mono - _LAST_BREAKING_POLL_TS) < 600.0:
         return
     _LAST_BREAKING_POLL_TS = now_mono
 
-    rss_items = _fetch_rss_breaking_items(limit_per_feed=10)
+    rss_items = _fetch_rss_breaking_items(limit_per_feed=12)
     candidates = [it for it in rss_items if _is_breaking_candidate(it)]
 
     new_candidates: list[dict] = []
@@ -1856,7 +1871,7 @@ def _poll_breaking_news():
             it["_dedup_key"] = dk
             new_candidates.append(it)
 
-    if not new_candidates and THENEWSAPI_TOKEN:
+    if THENEWSAPI_TOKEN:
         api_items = _fetch_the_news_api_items()
         for it in api_items:
             if _is_breaking_candidate(it):
@@ -1868,92 +1883,91 @@ def _poll_breaking_news():
     if not new_candidates:
         return
 
-    top_item = new_candidates[0]
-    dk = top_item["_dedup_key"]
-    title = top_item.get("title", "")
-    src_lbl = top_item.get("source", "Feed")
-    summary_txt = top_item.get("summary", "")
-    url_txt = top_item.get("link", "")
+    for top_item in new_candidates[:3]:
+        dk = top_item["_dedup_key"]
+        title = top_item.get("title", "")
+        src_lbl = top_item.get("source", "Feed")
+        summary_txt = top_item.get("summary", "")
+        url_txt = top_item.get("link", "")
 
-    tavily_extra = ""
-    if tavily_client:
+        tavily_extra = ""
+        if tavily_client:
+            try:
+                tavily_extra = _search_bucket_rich(
+                    f"{title} football breaking transfer injury news details",
+                    EXTRA_SPORTS_DOMAINS,
+                    time_range="day",
+                    max_results=3,
+                    label="Breaking-Verify",
+                    snippet_len=500,
+                    search_depth="basic",
+                    topic_type="news",
+                )
+            except Exception:
+                pass
+
+        bundle = {
+            "date": _now_mm_dt().strftime("%Y-%m-%d"),
+            "today_mm": _now_mm_dt().strftime("%Y-%m-%d"),
+            "tomorrow_mm": (_now_mm_dt() + timedelta(days=1)).strftime("%Y-%m-%d"),
+            "mode": "breaking",
+            "livescore": f"[{src_lbl}] {title}\n{summary_txt}\nURL: {url_txt}".strip(),
+            "extra": tavily_extra or "အပို sports source data မတွေ့ပါ။",
+        }
+
         try:
-            tavily_extra = _search_bucket_rich(
-                f"{title} football breaking news details",
-                EXTRA_SPORTS_DOMAINS,
-                time_range="day",
-                max_results=3,
-                label="Breaking-Verify",
-                snippet_len=500,
-                search_depth="basic",
-                topic_type="news",
-            )
-        except Exception:
-            pass
+            pkg = _build_media_package(title, ["facebook"], bundle, mode="breaking")
+            body_txt = (pkg.get("content") or "").strip()
+            body_txt = re.sub(r"သင်ဇာ့ရဲ့\s*page\s*ကို", "ဒီ page ကို", body_txt)
+            body_txt = re.sub(r"သင်ဇာ့?", "", body_txt)
+            body_txt = re.sub(r"[ \t]{2,}", " ", body_txt)
+            body_txt = re.sub(r"\n{3,}", "\n\n", body_txt).strip()
+            closing_block = "ဒီသတင်းက အသင်းနဲ့ ပြိုင်ပွဲအပေါ် ဘယ်လောက်အထိ သက်ရောက်မှု ရှိနိုင်လဲ။\nသဘောကျတယ်ဆို ဒီ page ကို Like and Follow လုပ်သွားကြဦးနော် — သင်ဇာ"
+            if "Like and Follow" not in body_txt:
+                body_txt = f"{body_txt}\n\n{closing_block}".strip()
+            if "#Thebroadcaster" not in body_txt:
+                body_txt = f"{body_txt}\n\n#Thebroadcaster #နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း #အားကစား".strip()
+            full_msg = body_txt.strip()
 
-    bundle = {
-        "date": _now_mm_dt().strftime("%Y-%m-%d"),
-        "today_mm": _now_mm_dt().strftime("%Y-%m-%d"),
-        "tomorrow_mm": (_now_mm_dt() + timedelta(days=1)).strftime("%Y-%m-%d"),
-        "mode": "breaking",
-        "livescore": f"[{src_lbl}] {title}\n{summary_txt}\nURL: {url_txt}".strip(),
-        "extra": tavily_extra or "အပို sports source data မတွေ့ပါ။",
-    }
+            now_iso = _now_mm_dt().isoformat()
+            ins = supabase.table("sports_media_jobs").insert({
+                "requested_by": int(ADMIN_USER_ID),
+                "topic": title[:250],
+                "platforms": ["facebook"],
+                "job_type": "breaking",
+                "status": "pending_approval",
+                "source_bundle": bundle,
+                "draft_message": full_msg,
+                "output_facebook": full_msg,
+                "media_prompts": pkg.get("media_prompts") or [],
+                "delivered": False,
+                "updated_at": now_iso,
+            }).execute()
+            job_id = (ins.data or [{}])[0].get("id")
+            _mark_seen_breaking(top_item, dk, job_id=job_id)
 
-    try:
-        pkg = _build_media_package(title, ["facebook"], bundle, mode="breaking")
-        body_txt = (pkg.get("content") or "").strip()
-        body_txt = re.sub(r"သင်ဇာ့ရဲ့\s*page\s*ကို", "ဒီ page ကို", body_txt)
-        body_txt = re.sub(r"သင်ဇာ့?", "", body_txt)
-        body_txt = re.sub(r"[ \t]{2,}", " ", body_txt)
-        body_txt = re.sub(r"\n{3,}", "\n\n", body_txt).strip()
-        closing_block = "ဒီသတင်းက အသင်းနဲ့ ပြိုင်ပွဲအပေါ် ဘယ်လောက်အထိ သက်ရောက်မှု ရှိနိုင်လဲ။\nသဘောကျတယ်ဆို ဒီ page ကို Like and Follow လုပ်သွားကြဦးနော် — သင်ဇာ"
-        if "Like and Follow" not in body_txt:
-            body_txt = f"{body_txt}\n\n{closing_block}".strip()
-        if "#Thebroadcaster" not in body_txt:
-            body_txt = f"{body_txt}\n\n#Thebroadcaster #နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း #အားကစား".strip()
-        full_msg = body_txt.strip()
-
-        now_iso = _now_mm_dt().isoformat()
-        ins = supabase.table("sports_media_jobs").insert({
-            "requested_by": int(ADMIN_USER_ID),
-            "topic": title[:250],
-            "platforms": ["facebook"],
-            "job_type": "breaking",
-            "status": "pending_approval",
-            "source_bundle": bundle,
-            "draft_message": full_msg,
-            "output_facebook": full_msg,
-            "media_prompts": pkg.get("media_prompts") or [],
-            "delivered": False,
-            "updated_at": now_iso,
-        }).execute()
-        job_id = (ins.data or [{}])[0].get("id")
-        _mark_seen_breaking(top_item, dk, job_id=job_id)
-
-        notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
-        if notify_token:
-            approval_markup = {
-                "inline_keyboard": [
-                    [
-                        {"text": "✅ Publish Now", "callback_data": f"fbpub:now:{job_id}"},
-                        {"text": "✏️ Edit Text", "callback_data": f"fbpub:edit:{job_id}"},
-                    ],
-                    [
-                        {"text": "🕒 Schedule", "callback_data": f"fbpub:sched:{job_id}"},
-                        {"text": "❌ Cancel", "callback_data": f"fbpub:cancel:{job_id}"},
-                    ],
-                ]
-            }
-            _send_telegram_with_markup(
-                notify_token,
-                ADMIN_USER_ID,
-                f"🚨 Breaking News Draft #{job_id} ({src_lbl})\n\n{full_msg}",
-                reply_markup=approval_markup,
-            )
-    except Exception as e:
-        print(f"[sports_worker] Breaking news job error: {e}", flush=True)
-
+            notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
+            if notify_token:
+                approval_markup = {
+                    "inline_keyboard": [
+                        [
+                            {"text": "✅ Publish Now", "callback_data": f"fbpub:now:{job_id}"},
+                            {"text": "✏️ Edit Text", "callback_data": f"fbpub:edit:{job_id}"},
+                        ],
+                        [
+                            {"text": "🕒 Schedule", "callback_data": f"fbpub:sched:{job_id}"},
+                            {"text": "❌ Cancel", "callback_data": f"fbpub:cancel:{job_id}"},
+                        ],
+                    ]
+                }
+                _send_telegram_with_markup(
+                    notify_token,
+                    ADMIN_USER_ID,
+                    f"🚨 Breaking News Draft #{job_id} ({src_lbl})\n\n{full_msg}",
+                    reply_markup=approval_markup,
+                )
+        except Exception as e:
+            print(f"[sports_worker] Breaking news job error: {e}", flush=True)
 
 _LAST_LIVE_POLL_TS = 0.0
 
