@@ -651,7 +651,7 @@ def _match_football_data_event(topic: str) -> tuple[dict | None, str, bool]:
 
     if not best_match or best_score < 4:
         return None, "", False
-        
+
     status = str(best_match.get("status") or "").upper()
     minute = best_match.get("minute")
     score_obj = best_match.get("score") or {}
@@ -822,6 +822,9 @@ JSON format တစ်ခုတည်းဖြင့် ပြန်ဖြေပ�
 
     if is_finished and farewell_line not in merged_msg:
         merged_msg = f"{merged_msg}\n\n{farewell_line}".strip()
+
+    if merged_msg and "#Thebroadcaster" not in merged_msg:
+        merged_msg = f"{merged_msg}\n\n#Thebroadcaster #တိုက်ရိုက်ရလဒ် #ဘောလုံး".strip()
 
     if not sig:
         sig = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9:\- ]+", " ", block_txt[:220])).strip()
@@ -1226,7 +1229,7 @@ def _process_one_job(job: dict):
                     is_fin = bool(fd_fin or (not has_active_fd and gen_fin and not re.search(r"\b\d{1,3}'\b", combined_snap)))
                 except Exception as e_live:
                     print(f"[sports_worker] Live snapshot format fallback: {e_live}", flush=True)
-                    
+
             ok_fb, fb_info = _publish_or_update_facebook_live(m_key, live_msg)
             if ok_fb and supabase and m_key:
                 try:
@@ -1618,7 +1621,7 @@ def _poll_breaking_news():
         if "#Thebroadcaster" not in body_txt:
             body_txt = f"{body_txt}\n\n#Thebroadcaster #နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း #အားကစား".strip()
         full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
-        
+
         now_iso = _now_mm_dt().isoformat()
         ins = supabase.table("sports_media_jobs").insert({
             "requested_by": int(ADMIN_USER_ID),
@@ -1788,6 +1791,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
