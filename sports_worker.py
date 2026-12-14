@@ -33,6 +33,10 @@ TAVILY_API_KEY = (
     os.getenv("SPORTS_TAVILY_API_KEY", "").strip()
     or os.getenv("TAVILY_API_KEY", "").strip()
 )
+THENEWSAPI_TOKEN = (
+    os.getenv("THENEWSAPI_TOKEN", "").strip()
+    or os.getenv("THE_NEWS_API_KEY", "").strip()
+)
 
 GEMINI_KEYS = [
     k.strip()
@@ -124,6 +128,8 @@ def _normalize_mode(raw_mode: str | None) -> str:
         "predict": "predictions",
         "picks": "predictions",
         "live": "live",
+        "breaking": "breaking",
+        "break": "breaking",
     }
     return mapping.get(m, "preview")
 
@@ -428,6 +434,10 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         "live": (
             f"{topic} live score goals red card yellow card half time full time {cur_date}",
             f"{topic} live commentary match tracker updates {cur_date}",
+        ),
+        "breaking": (
+            f"{topic} breaking news official transfer injury manager sacked deal {cur_date}",
+            f"{topic} latest football breaking updates announcement {cur_date}",
         ),
     }
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
@@ -1017,6 +1027,11 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "Data၊ ဖောင်၊ H2H၊ stats နှင့် ဒဏ်ရာ/ပွဲပယ် အခြေအနေများကို အခြေခံ၍ နှစ်ဖက် အမြင်များ၊ "
             "နည်းဗျူဟာ/လူစာရင်း နှိုင်းယှဉ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခုကို ပြတ်သားစွာ ဖော်ပြပါ။"
         ),
+        "breaking": (
+            "အရေးပေါ်/လတ်တလော Breaking News ကဏ္ဍအတွက် ရရှိထားသော အချက်အလက်များကို အခြေခံ၍ "
+            "ထိမိပြတ်သားသော ခေါင်းစဉ်၊ အဓိက ဖြစ်စဉ်အနှစ်ချုပ်၊ နောက်ခံအခြေအနေ/သက်ရောက်မှု နှင့် သုံးသပ်ချက် တိုတိုတုတ်တုတ် ရေးသားပါ။ "
+            "Data ထဲတွင် မပါသော အချက်အလက်များ၊ လုပ်ကြံရလဒ်များ သို့မဟုတ် အတည်မပြုနိုင်သေးသော ကောလာဟလများကို အတည်ပြုပြီးသားအဖြစ် မရေးပါနှင့်။"
+        ),
         f"predictions": (
             f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် ယနေ့ MM date ({today_mm}) နှင့် မနက်ဖန် MM date ({tomorrow_mm}) တို့နှင့် တိုက်စစ်ပါ။ "
             f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm}) ပွဲစဉ်များကိုသာ ဖော်ပြပြီး သက်ဆိုင်ရာ league အတွက် ဒေတာထဲ တွေ့ရှိသမျှ ပွဲစဉ်/အသင်း အားလုံးကို တစ်ပွဲမှ မကျန်စေဘဲ အစဉ်လိုက် အပြည့်အစုံ ထည့်သွင်းဖော်ပြပါ (ပွဲစဉ်အရေအတွက်ကို မလျှော့ပါနှင့်၊ ချန်မထားပါနှင့်)၊ Tipsomatic-Direct / Tipsomatic-Daily / Odds-Preview data ထဲ ပါရှိသော 1= / X= / 2= ဂဏန်းများကို ပွဲစဉ်အလိုက် ဈေးအဖြစ် တိတိကျကျ ဖော်ပြပါ — မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကို လုံးဝ မထည့်ပါနှင့်၊ 'မနက်ဖန်ပွဲစဉ်များ' section လည်း မရေးပါနှင့်။ "
@@ -1145,6 +1160,7 @@ def _process_one_job(job: dict):
             "daily": "#FootballDaily",
             "debate": "#FootballDebate",
             "live": "#LiveScore",
+            "breaking": "#BreakingNews",
         }
         hashtags_line = f"#ThinzarSports #{clean_topic_tag} {mode_tag_map.get(mode, '#Football')} #PremierLeague #SoccerAnalysis"
 
@@ -1337,10 +1353,295 @@ def _process_due_scheduled_jobs():
         print(f"[sports_worker] Scheduled check error: {e}", flush=True)
 
 
+import hashlib
+import xml.etree.ElementTree as ET
+
+_BREAKING_RSS_FEEDS = [
+    ("BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml"),
+    ("Sky Sports", "https://www.skysports.com/rss/11095"),
+    ("The Guardian", "https://www.theguardian.com/football/rss"),
+]
+_BREAKING_KEYWORDS = (
+    "breaking", "official", "confirmed", "transfer", "deal", "signed", "sign",
+    "sacked", "dismissed", "appointed", "manager", "injury", "injured",
+    "ruled out", "surgery", "ban", "banned", "suspended", "suspension",
+    "release clause", "medical", "contract",
+)
+_LAST_BREAKING_POLL_TS = 0.0
+_LAST_THE_NEWS_API_TS = 0.0
+_THE_NEWS_API_DAY_KEY = ""
+_THE_NEWS_API_DAY_COUNT = 0
+_THE_NEWS_API_MAX_DAILY = 25
+
+
+def _fetch_rss_breaking_items(limit_per_feed: int = 12) -> list[dict]:
+    items: list[dict] = []
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; ThinzarSportsBot/1.0)"}
+    for src_name, feed_url in _BREAKING_RSS_FEEDS:
+        try:
+            r = requests.get(feed_url, headers=headers, timeout=10)
+            if r.status_code != 200 or not r.text:
+                continue
+            root = ET.fromstring(r.text)
+            for elem in root.iter():
+                tag = elem.tag.lower().split("}")[-1]
+                if tag not in ("item", "entry"):
+                    continue
+                title = ""
+                link = ""
+                desc = ""
+                pub = ""
+                for ch in elem:
+                    ctag = ch.tag.lower().split("}")[-1]
+                    txt = (ch.text or "").strip()
+                    if ctag == "title" and not title:
+                        title = txt
+                    elif ctag == "link" and not link:
+                        link = txt or (ch.attrib.get("href") or "").strip()
+                    elif ctag in ("description", "summary", "content") and not desc:
+                        desc = re.sub(r"<[^>]+>", " ", txt)
+                        desc = re.sub(r"\s+", " ", desc).strip()
+                    elif ctag in ("pubdate", "published", "updated") and not pub:
+                        pub = txt
+                if title:
+                    items.append({
+                        "source": src_name,
+                        "title": title,
+                        "link": link,
+                        "summary": desc[:400],
+                        "published_at": pub,
+                    })
+                if len([x for x in items if x["source"] == src_name]) >= limit_per_feed:
+                    break
+        except Exception as e:
+            print(f"[sports_worker] RSS fetch warning ({src_name}): {e}", flush=True)
+    return items
+
+
+def _fetch_the_news_api_items(query: str = "football transfer injury manager official") -> list[dict]:
+    global _LAST_THE_NEWS_API_TS, _THE_NEWS_API_DAY_KEY, _THE_NEWS_API_DAY_COUNT
+    if not THENEWSAPI_TOKEN:
+        return []
+    now_mm = _now_mm_dt()
+    day_key = now_mm.strftime("%Y-%m-%d")
+    if _THE_NEWS_API_DAY_KEY != day_key:
+        _THE_NEWS_API_DAY_KEY = day_key
+        _THE_NEWS_API_DAY_COUNT = 0
+
+    if _THE_NEWS_API_DAY_COUNT >= _THE_NEWS_API_MAX_DAILY:
+        return []
+
+    now_mono = time.monotonic()
+    if _LAST_THE_NEWS_API_TS and (now_mono - _LAST_THE_NEWS_API_TS) < 2700.0:
+        return []
+
+    _LAST_THE_NEWS_API_TS = now_mono
+    _THE_NEWS_API_DAY_COUNT += 1
+
+    try:
+        r = requests.get(
+            "https://api.thenewsapi.com/v1/news/all",
+            params={
+                "api_token": THENEWSAPI_TOKEN,
+                "categories": "sports",
+                "language": "en",
+                "search": query,
+                "sort": "published_at",
+                "limit": 10,
+            },
+            timeout=15,
+        )
+        if r.status_code != 200:
+            print(f"[sports_worker] TheNewsAPI HTTP {r.status_code}: {(r.text or '')[:160]}", flush=True)
+            return []
+        payload = r.json() if r.text else {}
+        rows = payload.get("data") or []
+        out: list[dict] = []
+        for row in rows[:10]:
+            title = (row.get("title") or "").strip()
+            link = (row.get("url") or "").strip()
+            desc = (row.get("description") or row.get("snippet") or "").strip()
+            src_lbl = (row.get("source") or "TheNewsAPI").strip()
+            pub = (row.get("published_at") or "").strip()
+            if title:
+                out.append({
+                    "source": f"TheNewsAPI:{src_lbl}",
+                    "title": title,
+                    "link": link,
+                    "summary": re.sub(r"\s+", " ", desc)[:400],
+                    "published_at": pub,
+                })
+        return out
+    except Exception as e:
+        print(f"[sports_worker] TheNewsAPI fetch error: {e}", flush=True)
+        return []
+
+
+def _is_breaking_candidate(item: dict) -> bool:
+    hay = f"{item.get('title', '')} {item.get('summary', '')}".lower()
+    return any(kw in hay for kw in _BREAKING_KEYWORDS)
+
+
+def _breaking_dedup_key(item: dict) -> str:
+    link = (item.get("link") or "").strip().lower()
+    if link:
+        return hashlib.sha256(link.encode("utf-8")).hexdigest()[:32]
+    title_norm = re.sub(r"\W+", " ", (item.get("title") or "").lower()).strip()
+    return hashlib.sha256(title_norm.encode("utf-8")).hexdigest()[:32]
+
+
+def _already_seen_breaking(dedup_key: str) -> bool:
+    if not supabase or not dedup_key:
+        return False
+    try:
+        res = (
+            supabase.table("sports_breaking_seen")
+            .select("id")
+            .eq("dedup_key", dedup_key)
+            .limit(1)
+            .execute()
+        )
+        return bool(res.data)
+    except Exception as e:
+        print(f"[sports_worker] Breaking seen lookup warning: {e}", flush=True)
+        return False
+
+
+def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
+    if not supabase or not dedup_key:
+        return
+    try:
+        supabase.table("sports_breaking_seen").upsert({
+            "dedup_key": dedup_key,
+            "source_name": (item.get("source") or "")[:120],
+            "title": (item.get("title") or "")[:300],
+            "url": (item.get("link") or "")[:500],
+            "published_at": (item.get("published_at") or "")[:120],
+            "job_id": job_id,
+        }, on_conflict="dedup_key").execute()
+    except Exception as e:
+        print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+def _poll_breaking_news():
+    global _LAST_BREAKING_POLL_TS
+    if not supabase or not ADMIN_USER_ID:
+        return
+    now_mono = time.monotonic()
+    if _LAST_BREAKING_POLL_TS and (now_mono - _LAST_BREAKING_POLL_TS) < 1800.0:
+        return
+    _LAST_BREAKING_POLL_TS = now_mono
+
+    rss_items = _fetch_rss_breaking_items(limit_per_feed=10)
+    candidates = [it for it in rss_items if _is_breaking_candidate(it)]
+
+    new_candidates: list[dict] = []
+    for it in candidates:
+        dk = _breaking_dedup_key(it)
+        if not _already_seen_breaking(dk):
+            it["_dedup_key"] = dk
+            new_candidates.append(it)
+
+    if not new_candidates and THENEWSAPI_TOKEN:
+        api_items = _fetch_the_news_api_items()
+        for it in api_items:
+            if _is_breaking_candidate(it):
+                dk = _breaking_dedup_key(it)
+                if not _already_seen_breaking(dk):
+                    it["_dedup_key"] = dk
+                    new_candidates.append(it)
+
+    if not new_candidates:
+        return
+
+    top_item = new_candidates[0]
+    dk = top_item["_dedup_key"]
+    title = top_item.get("title", "")
+    src_lbl = top_item.get("source", "Feed")
+    summary_txt = top_item.get("summary", "")
+    url_txt = top_item.get("link", "")
+
+    tavily_extra = ""
+    if tavily_client:
+        try:
+            tavily_extra = _search_bucket_rich(
+                f"{title} football breaking news details",
+                EXTRA_SPORTS_DOMAINS,
+                time_range="day",
+                max_results=3,
+                label="Breaking-Verify",
+                snippet_len=500,
+                search_depth="basic",
+                topic_type="news",
+            )
+        except Exception:
+            pass
+
+    bundle = {
+        "date": _now_mm_dt().strftime("%Y-%m-%d"),
+        "today_mm": _now_mm_dt().strftime("%Y-%m-%d"),
+        "tomorrow_mm": (_now_mm_dt() + timedelta(days=1)).strftime("%Y-%m-%d"),
+        "mode": "breaking",
+        "livescore": f"[{src_lbl}] {title}\n{summary_txt}\nURL: {url_txt}".strip(),
+        "extra": tavily_extra or "အပို sports source data မတွေ့ပါ။",
+    }
+
+    try:
+        pkg = _build_media_package(title, ["facebook"], bundle, mode="breaking")
+        body_txt = (pkg.get("content") or "").strip()
+        cta_line = "သဘောကျတယ်ဆို သင်ဇာ့ရဲ့ page ကို Like and Follow လေးတွေ လုပ်သွားကြဦးနော် 🫡🥰"
+        if cta_line not in body_txt:
+            body_txt = f"{body_txt}\n\n{cta_line}".strip()
+        if "#ThinzarSports" not in body_txt:
+            body_txt = f"{body_txt}\n\n#ThinzarSports #BreakingNews #FootballNews #PremierLeague #Soccer".strip()
+        full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
+
+        now_iso = _now_mm_dt().isoformat()
+        ins = supabase.table("sports_media_jobs").insert({
+            "requested_by": int(ADMIN_USER_ID),
+            "topic": title[:250],
+            "platforms": ["facebook"],
+            "job_type": "breaking",
+            "status": "pending_approval",
+            "source_bundle": bundle,
+            "draft_message": full_msg,
+            "output_facebook": full_msg,
+            "media_prompts": pkg.get("media_prompts") or [],
+            "delivered": False,
+            "updated_at": now_iso,
+        }).execute()
+        job_id = (ins.data or [{}])[0].get("id")
+        _mark_seen_breaking(top_item, dk, job_id=job_id)
+
+        notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
+        if notify_token:
+            approval_markup = {
+                "inline_keyboard": [
+                    [
+                        {"text": "✅ Publish Now", "callback_data": f"fbpub:now:{job_id}"},
+                        {"text": "✏️ Edit Text", "callback_data": f"fbpub:edit:{job_id}"},
+                    ],
+                    [
+                        {"text": "🕒 Schedule", "callback_data": f"fbpub:sched:{job_id}"},
+                        {"text": "❌ Cancel", "callback_data": f"fbpub:cancel:{job_id}"},
+                    ],
+                ]
+            }
+            _send_telegram_with_markup(
+                notify_token,
+                ADMIN_USER_ID,
+                f"🚨 Breaking News Draft #{job_id} ({src_lbl})\n\n{full_msg}",
+                reply_markup=approval_markup,
+            )
+    except Exception as e:
+        print(f"[sports_worker] Breaking news job error: {e}", flush=True)
+
+
 _LAST_LIVE_POLL_TS = 0.0
 
 
 def _poll_tracked_live_matches():
+
     global _LAST_LIVE_POLL_TS
     if not supabase or not FB_PAGE_ID or not FB_PAGE_ACCESS_TOKEN:
         return
@@ -1439,6 +1740,7 @@ async def _worker_loop():
             if supabase:
                 await asyncio.to_thread(_process_due_scheduled_jobs)
                 await asyncio.to_thread(_poll_tracked_live_matches)
+                await asyncio.to_thread(_poll_breaking_news)
                 res = await asyncio.to_thread(
                     lambda: supabase.table("sports_media_jobs")
                     .select("*")
