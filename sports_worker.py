@@ -1512,7 +1512,7 @@ def _process_one_job(job: dict):
                         full_msg,
                         reply_markup=approval_markup,
                     )
-                else:
+                if not (mode != "live" and photo_bytes):
                     _send_telegram_with_markup(
                         notify_token,
                         req_by,
@@ -2027,6 +2027,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
