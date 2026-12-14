@@ -182,7 +182,7 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
     n = len(combos)
     start = _ROTATION_CURSOR % n
     ordered = combos[start:] + combos[:start]
-    deadline = time.monotonic() + 90.0
+    deadline = time.monotonic() + 150.0
     capped_max_tokens = min(max(int(max_tokens or 5120), 5120), 6144)
 
     for step, (model, k_idx, key_val) in enumerate(ordered):
@@ -200,7 +200,7 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
                     "maxOutputTokens": capped_max_tokens,
                 },
             }
-            r = requests.post(url, json=payload, timeout=30)
+            r = requests.post(url, json=payload, timeout=60)
             if r.status_code == 200:
                 parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
                 txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
@@ -2034,6 +2034,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
