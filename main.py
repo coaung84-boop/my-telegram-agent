@@ -367,13 +367,15 @@ async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "<code>/sports Premier League today | predictions | fb</code>\n"
             "<code>/sports Premier League tomorrow | predictions | fb</code>\n\n"
             "2️⃣ <b>ပွဲကြိုသုံးသပ်ချက် အကျယ် (Preview):</b>\n"
-            "<code>/sports Arsenal vs Chelsea | preview | fb</code>\n\n"
-            "3️⃣ <b>ပွဲပြီးသုံးသပ်ချက် (Post-Match):</b>\n"
-            "<code>/sports Arsenal vs Chelsea | post | fb</code>\n\n"
+            "<code>/sports Chelsea vs Arsenal | preview | fb</code>\n\n"
+            "3️⃣ <b>တိုက်ရိုက် Live Update (In-Place Auto-Edit):</b>\n"
+            "<code>/sports Chelsea vs Arsenal | live | fb</code>\n\n"
+            "4️⃣ <b>ပွဲပြီးသုံးသပ်ချက် (Post-Match):</b>\n"
+            "<code>/sports Chelsea vs Arsenal | post | fb</code>\n\n"
             "4️⃣ <b>သတင်း / အပြောင်းအရွှေ့ / Debate:</b>\n"
-            "<code>/sports Manchester United | news | fb</code>\n"
-            "<code>/sports Liverpool | transfers | fb</code>\n"
-            "<code>/sports Real Madrid vs Barcelona | debate | fb</code>"
+            "<code>/sports Chelsea | news | fb</code>\n"
+            "<code>/sports Chelsea | transfers | fb</code>\n"
+            "<code>/sports Chelsea vs Arsenal | debate | fb</code>"
         )
         await update.message.reply_text(
             help_html,
