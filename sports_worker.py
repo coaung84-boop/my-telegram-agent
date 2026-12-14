@@ -457,8 +457,9 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             target_odds_date = cur_date
             target_weekday_en = cur_weekday_en
 
+        mm_search_dates = " ".join(dict.fromkeys([cur_date, target_odds_date, tom_date]))
         ws_1 = _search_bucket_rich(
-            f"{clean_topic} fixtures odds prediction preview {cur_eng_date} {tom_eng_date}",
+            f"{clean_topic} fixtures odds prediction preview {cur_date} {cur_eng_date} {tom_date} {tom_eng_date}",
             ["whoscored.com"],
             "week",
             12,
@@ -467,7 +468,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             search_depth="advanced",
         )
         ts_odds = _search_bucket_rich(
-            f"{clean_topic} {target_odds_date} {target_weekday_en} 1 X 2 odds fixtures".strip(),
+            f"{clean_topic} {cur_date} {target_odds_date} {target_weekday_en} 1 X 2 odds fixtures".strip(),
             ["tipsomatic.com"],
             "week",
             15,
@@ -478,7 +479,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             inspect_odds_pages=True,
         )
         ts_deep = _search_bucket_rich(
-            f"tipsomatic games date-{target_odds_date} {clean_topic} odds",
+            f"tipsomatic games date-{target_odds_date} date-{cur_date} {clean_topic} odds",
             ["tipsomatic.com"],
             "week",
             10,
@@ -488,13 +489,16 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             topic_type="general",
             inspect_odds_pages=True,
         )
-        ts_direct = _fetch_tipsomatic_day_odds(target_odds_date, league_hint=clean_topic)
+        ts_direct_cur = _fetch_tipsomatic_day_odds(cur_date, league_hint=clean_topic)
+        ts_direct_tgt = _fetch_tipsomatic_day_odds(target_odds_date, league_hint=clean_topic) if target_odds_date != cur_date else ""
         parts_ts = [x for x in (ts_odds, ts_deep) if x]
-        if ts_direct:
-            parts_ts.append(f"[Tipsomatic-Direct-{target_odds_date}]: {ts_direct}")
+        if ts_direct_cur:
+            parts_ts.append(f"[Tipsomatic-Direct-MM-{cur_date}]: {ts_direct_cur}")
+        if ts_direct_tgt:
+            parts_ts.append(f"[Tipsomatic-Direct-Target-{target_odds_date}]: {ts_direct_tgt}")
         ts_odds = "\n".join(parts_ts)
         ws_news = _search_bucket_rich(
-            f"{clean_topic} team news injury suspension predicted lineup preview {target_odds_date}",
+            f"{clean_topic} team news injury suspension predicted lineup preview {mm_search_dates}",
             ["whoscored.com", "sportsmole.co.uk", "sportsgambler.com", "onefootball.com", "kicker.de", "goal.com"],
             "week",
             12,
@@ -505,7 +509,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             inspect_odds_pages=False,
         )
         ws_2 = _search_bucket_rich(
-            f"{clean_topic} match odds prediction win draw 1x2 preview {target_odds_date}",
+            f"{clean_topic} match odds prediction win draw 1x2 preview {mm_search_dates}",
             ["whoscored.com", "sportsmole.co.uk", "onefootball.com", "tipsomatic.com"],
             "week",
             15,
@@ -516,7 +520,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             inspect_odds_pages=True,
         )
         ts_h2h_stats = _search_bucket_rich(
-            f"{clean_topic} Teams League Statistic Goals For Goals Against Average Scored Over 2.5 {target_odds_date}",
+            f"{clean_topic} Teams League Statistic Goals For Goals Against Average Scored Over 2.5 {mm_search_dates}",
             ["tipsomatic.com"],
             "week",
             12,
@@ -1195,9 +1199,11 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "Data ထဲတွင် မပါသော အချက်အလက်များကို မရေးပါနှင့်။ စာသားအားလုံးကို မြန်မာဘာသာဖြင့်သာ ရေးပါ (English အသင်း/ကစားသမား နာမည်များသာ English အတိုင်း ထားပါ)။"
         ),
         f"predictions": (
-            f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် ယနေ့ MM date ({today_mm}) နှင့် မနက်ဖန် MM date ({tomorrow_mm}) တို့နှင့် တိုက်စစ်ပါ။ "
-            f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm}) ပွဲစဉ်များကိုသာ ဖော်ပြပြီး သက်ဆိုင်ရာ league အတွက် ဒေတာထဲ တွေ့ရှိသမျှ ပွဲစဉ်/အသင်း အားလုံးကို တစ်ပွဲမှ မကျန်စေဘဲ အစဉ်လိုက် အပြည့်အစုံ ထည့်သွင်းဖော်ပြပါ (ပွဲစဉ်အရေအတွက်ကို မလျှော့ပါနှင့်၊ ချန်မထားပါနှင့်)၊ Tipsomatic-Direct / Tipsomatic-Daily / Odds-Preview data ထဲ ပါရှိသော 1= / X= / 2= ဂဏန်းများကို ပွဲစဉ်အလိုက် ဈေးအဖြစ် တိတိကျကျ ဖော်ပြပါ — မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကို လုံးဝ မထည့်ပါနှင့်၊ 'မနက်ဖန်ပွဲစဉ်များ' section လည်း မရေးပါနှင့်။ "
-            f"'tomorrow' သို့မဟုတ် မနက်ဖန်ရက်စွဲ ({tomorrow_mm}) သီးသန့် ပါရှိမှသာ မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကိုသာ ဖော်ပြပါ။ Topic ထဲ ရက်စွဲမပါမှသာ ယနေ့ ({today_mm}) နှင့် မနက်ဖန် ({tomorrow_mm}) ခွဲဖော်ပြပါ။ "
+            f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် မြန်မာစံတော်ချိန် လက်ရှိအချိန် ({now_str})၊ ယနေ့ MM date ({today_mm}) နှင့် နောက်တစ်နေ့ MM date ({tomorrow_mm}) တို့ကို တိတိကျကျ အသုံးပြုပြီး ရှာဖွေစစ်ဆေးပါ။ "
+            f"ဥရောပပွဲစဉ်များ၏ ညဦးပိုင်း၊ ညနက်ပိုင်း (late night) နှင့် နောက်တစ်နေ့ မနက်အစောပိုင်း (early morning MMT +06:30) ပွဲစဉ်များကိုလည်း MMT အချိန်အလိုက် မှန်ကန်စွာ စစ်ထုတ်ပါ။ "
+            f"ကန်ပြီးသား ပွဲရလဒ်များ (FT / Full Time / completed results) သို့မဟုတ် သက်ဆိုင်ရာရက်စွဲ/အချိန်နှင့် မကိုက်ညီသော ပွဲစဉ်ဟောင်းများကို ခန့်မှန်းချက်ထဲ လုံးဝ မထည့်ပါနှင့်။ "
+            f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm}) MM date အခြေခံ ညဦး/ညနက်/နောက်တစ်နေ့မနက်အစောပိုင်းအထိ ကန်မည့် ပွဲစဉ်များကို စစ်ထုတ်ဖော်ပြပါ — ကန်ပြီးသားပွဲများကို လုံးဝ မထည့်ပါနှင့်။ "
+            f"'tomorrow' သို့မဟုတ် မနက်ဖန်ရက်စွဲ ({tomorrow_mm}) သီးသန့် ပါရှိမှသာ မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကို ဖော်ပြပါ။ Topic ထဲ ရက်စွဲမပါမှသာ ယနေ့ ({today_mm}) နှင့် မနက်ဖန် ({tomorrow_mm}) ခွဲဖော်ပြပါ။ "
             "သုံးသပ်ချက် အရှည်ကြီးများ မရေးဘဲ ပွဲစဉ်တစ်ခုချင်းစီအတွက် ဈေးနှင့် stats အခြေခံကို ရှေ့တန်းတင်၍ team news / form-motivation / in-game plan / pundit မှတ်ချက်များကို ပေါင်းစပ်ပြီး ၂ ကြောင်းခန့် တိုတိုတုတ်တုတ် ထိမိစွာ ရေးပါ (ဒေတာအဟောင်း/မသေချာသော သတင်းအဟောင်းများကို မသုံးပါနှင့်)။ "
             "TipsomaticStats / Tipsomatic-Direct / Odds-Preview ထဲက Goals For/Against, Average Scored/Conceded, W/D/L, Over/Under, BTTS နှင့် 1X2 ဈေးကိန်းဂဏန်းများကို အဓိက အခြေခံ (primary anchor) အဖြစ် ဦးစားပေး ခန့်မှန်းပါ။ ထို့နောက် Latest-TeamNews ထဲက ဒဏ်ရာရ/ပွဲပယ်/လူစာရင်း/နောက်ဆုံးရသတင်းများနှင့် နောက်ဆုံးပွဲရလဒ်များကြောင့် ဖြစ်လာသော team balance နဲ့ motivation၊ နည်းပြ၏ in-game plan / substitution အလားအလာ၊ လက်ရှိခြေစွမ်းနှင့် pundit/analyst မှတ်ချက်များကို ပေါင်းစပ်ချိန်ထိုးပြီး အနိုင်အရှုံး/ရလဒ်ကို ပိုခိုင်မာစွာ သုံးသပ်ပါ။ (ဤအချက်များကိုအခြေခံကာ ပိုမိုခွဲခြမ်းစိတ်ဖြာပြီး သင်၏ခန့်မှန်းချက်ကို ဖော်ပြပါ။)။ "
             "ပွဲစဉ်တိုင်းတွင် 'ဈေး:' ဟု ဖော်ပြပါ (Tipsomatic-Direct သို့မဟုတ် အခြား data ထဲ ပွဲစဉ်ဘေးတွင် 1X2 decimal/fractional odds သို့မဟုတ် win probability / bookmaker favorite ပါလျှင် Home / Draw / Away ဖြင့် တိတိကျကျ ဖော်ပြပါ၊ data ထဲ မည်သည့် ဈေးဂဏန်းမျှ မပါမှသာ 'ဒေတာထဲ ဈေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
