@@ -856,6 +856,160 @@ def _publish_facebook_feed(message: str) -> tuple[bool, str, str | None]:
         return False, f"FB request exception: {e}", None
 
 
+import io
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+
+
+def _find_topic_image_url(topic: str, mode: str) -> str:
+    if not tavily_client:
+        return ""
+    try:
+        q = f"{topic} football {mode} stadium match"
+        res = tavily_client.search(
+            query=q,
+            topic="news" if mode in ("breaking", "news", "transfers") else "general",
+            search_depth="basic",
+            max_results=5,
+            include_images=True,
+        )
+        imgs = res.get("images") or []
+        for im in imgs:
+            u = im.get("url") if isinstance(im, dict) else str(im or "")
+            u = (u or "").strip()
+            if u.startswith("http") and not any(bad in u.lower() for bad in ("logo", "icon", "avatar", "sprite", "svg")):
+                return u
+    except Exception as e:
+        print(f"[sports_worker] Image search warning: {e}", flush=True)
+    return ""
+
+
+def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
+    w, h = 1200, 630
+    img = Image.new("RGB", (w, h), (15, 23, 42))
+    draw = ImageDraw.Draw(img)
+
+    # Clean pitch/stadium accent bands
+    for y in range(h):
+        ratio = y / max(1, h - 1)
+        r = int(15 + ratio * 12)
+        g = int(23 + ratio * 42)
+        b = int(42 + ratio * 38)
+        draw.line([(0, y), (w, y)], fill=(r, g, b))
+
+    draw.rectangle([48, 48, w - 48, h - 48], outline=(56, 189, 248), width=2)
+    draw.rectangle([72, 76, 330, 122], fill=(2, 132, 199))
+    mode_lbl = (mode or "SPORTS").upper()
+    draw.text((88, 91), f"THE BROADCASTER | {mode_lbl}", fill=(255, 255, 255))
+
+    clean_topic = re.sub(r"\s+", " ", (topic or "Football Update").strip())[:70]
+    words = clean_topic.split()
+    lines: list[str] = []
+    cur = ""
+    for word in words:
+        cand = f"{cur} {word}".strip()
+        if len(cand) <= 28:
+            cur = cand
+        else:
+            if cur:
+                lines.append(cur)
+            cur = word
+    if cur:
+        lines.append(cur)
+
+    y_cursor = 185
+    for ln in lines[:4]:
+        draw.text((76, y_cursor), ln, fill=(248, 250, 252))
+        y_cursor += 68
+
+    draw.line([(76, h - 110), (w - 76, h - 110)], fill=(148, 163, 184), width=1)
+    draw.text((76, h - 88), "#Thebroadcaster", fill=(125, 211, 252))
+    draw.text((w - 260, h - 88), "Sports Media Update", fill=(203, 213, 225))
+
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=88, optimize=True)
+    return buf.getvalue()
+
+
+def _prepare_post_photo_bytes(topic: str, mode: str) -> bytes:
+    img_url = _find_topic_image_url(topic, mode)
+    src_img = None
+    if img_url:
+        try:
+            r = requests.get(
+                img_url,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; ThinzarSportsBot/1.0)"},
+                timeout=8,
+            )
+            if r.status_code == 200 and r.content and len(r.content) <= 8_000_000:
+                opened = Image.open(io.BytesIO(r.content))
+                if opened.width >= 400 and opened.height >= 250:
+                    src_img = opened.convert("RGB")
+        except Exception as e:
+            print(f"[sports_worker] Image download fallback: {e}", flush=True)
+
+    if src_img is None:
+        return _build_branded_graphic_bytes(topic, mode)
+
+    target_w, target_h = 1200, 630
+    src_ratio = src_img.width / max(1, src_img.height)
+    dst_ratio = target_w / target_h
+    if src_ratio > dst_ratio:
+        new_h = target_h
+        new_w = int(target_h * src_ratio)
+    else:
+        new_w = target_w
+        new_h = int(target_w / src_ratio)
+
+    resized = src_img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+    left = max(0, (new_w - target_w) // 2)
+    top = max(0, (new_h - target_h) // 2)
+    cropped = resized.crop((left, top, left + target_w, top + target_h))
+    cropped = ImageEnhance.Contrast(cropped).enhance(1.06)
+
+    overlay = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
+    odraw = ImageDraw.Draw(overlay)
+    for y in range(target_h - 140, target_h):
+        alpha = int(((y - (target_h - 140)) / 140.0) * 165)
+        odraw.line([(0, y), (target_w, y)], fill=(15, 23, 42, alpha))
+    odraw.rounded_rectangle([28, target_h - 74, 235, target_h - 26], radius=10, fill=(2, 132, 199, 220))
+    odraw.text((44, target_h - 58), "#Thebroadcaster", fill=(255, 255, 255, 255))
+
+    final_img = Image.alpha_composite(cropped.convert("RGBA"), overlay).convert("RGB")
+    out_buf = io.BytesIO()
+    final_img.save(out_buf, format="JPEG", quality=86, optimize=True)
+    return out_buf.getvalue()
+
+
+def _send_telegram_photo_with_markup(
+    bot_token: str,
+    chat_id: str | int,
+    photo_bytes: bytes,
+    caption: str,
+    reply_markup: dict | None = None,
+):
+    if not bot_token or not chat_id or not photo_bytes:
+        return
+    clean_cap = (caption or "").strip()
+    if len(clean_cap) <= 1000:
+        data = {"chat_id": str(chat_id), "caption": clean_cap}
+        if reply_markup:
+            data["reply_markup"] = json.dumps(reply_markup)
+        try:
+            r = requests.post(
+                f"https://api.telegram.org/bot{bot_token}/sendPhoto",
+                data=data,
+                files={"photo": ("post_preview.jpg", io.BytesIO(photo_bytes), "image/jpeg")},
+                timeout=20,
+            )
+            if r.status_code == 200:
+                return
+        except Exception as e:
+            print(f"[sports_worker] Telegram sendPhoto warning: {e}", flush=True)
+
+    # Fallback if caption exceeds 1024 chars or sendPhoto fails
+    _send_telegram_with_markup(bot_token, chat_id, clean_cap, reply_markup=reply_markup)
+
+
 def _send_telegram_with_markup(bot_token: str, chat_id: str | int, text: str, reply_markup: dict | None = None):
     if not bot_token or not chat_id or not text:
         return
@@ -1340,12 +1494,22 @@ def _process_one_job(job: dict):
                 ]
             }
             if notify_token and req_by:
-                _send_telegram_with_markup(
-                    notify_token,
-                    req_by,
-                    full_msg,
-                    reply_markup=approval_markup,
-                )
+                if mode != "live":
+                    photo_bytes = await asyncio.to_thread(_prepare_post_photo_bytes, topic, mode) if False else _prepare_post_photo_bytes(topic, mode)
+                    _send_telegram_photo_with_markup(
+                        notify_token,
+                        req_by,
+                        photo_bytes,
+                        full_msg,
+                        reply_markup=approval_markup,
+                    )
+                else:
+                    _send_telegram_with_markup(
+                        notify_token,
+                        req_by,
+                        full_msg,
+                        reply_markup=approval_markup,
+                    )
         else:
             supabase.table("sports_media_jobs").update({
                 "status": "done",
