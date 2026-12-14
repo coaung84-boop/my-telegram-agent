@@ -1,6 +1,8 @@
+import io
 import os
 import re
 import asyncio
+import base64
 import threading
 import requests
 from datetime import datetime, timedelta
@@ -420,25 +422,46 @@ def _build_fb_draft_keyboard(job_id: int) -> InlineKeyboardMarkup:
     ])
 
 
-def _publish_fb_page_now(message: str) -> tuple[bool, str, str | None]:
+def _decode_draft_photo_bytes(row: dict | None) -> bytes | None:
+    if not isinstance(row, dict):
+        return None
+    b64_val = (row.get("draft_photo_base64") or "").strip()
+    if b64_val:
+        try:
+            raw = base64.b64decode(b64_val, validate=False)
+            if raw:
+                return raw
+        except Exception:
+            pass
+    return None
+
+
+def _publish_fb_page_now(message: str, photo_bytes: bytes | None = None) -> tuple[bool, str, str | None]:
     page_id = os.getenv("FB_PAGE_ID", "").strip()
     token = os.getenv("FB_PAGE_ACCESS_TOKEN", "").strip()
     if not page_id or not token:
         return False, "FB_PAGE_ID or FB_PAGE_ACCESS_TOKEN missing", None
     try:
-        r = requests.post(
-            f"https://graph.facebook.com/v21.0/{page_id}/feed",
-            data={"message": message, "access_token": token},
-            timeout=20,
-        )
+        if photo_bytes:
+            r = requests.post(
+                f"https://graph.facebook.com/v21.0/{page_id}/photos",
+                data={"caption": message, "access_token": token},
+                files={"source": ("post_image.jpg", io.BytesIO(photo_bytes), "image/jpeg")},
+                timeout=30,
+            )
+        else:
+            r = requests.post(
+                f"https://graph.facebook.com/v21.0/{page_id}/feed",
+                data={"message": message, "access_token": token},
+                timeout=20,
+            )
         data = r.json() if r.text else {}
-        post_id = data.get("id") or data.get("post_id")
+        post_id = data.get("post_id") or data.get("id")
         if r.status_code == 200 and post_id:
             return True, f"FB Post ID: {post_id}", str(post_id)
         return False, f"FB HTTP {r.status_code}: {r.text[:200]}", None
     except Exception as e:
         return False, str(e), None
-
 
 def _parse_schedule_time_mm(raw_txt: str) -> datetime | None:
     s = (raw_txt or "").strip().lower()
@@ -545,7 +568,8 @@ async def handle_fbpub_callback(update: Update, context: ContextTypes.DEFAULT_TY
 
     if sub_act == "now":
         msg_txt = (row.get("draft_message") or row.get("output_facebook") or "").strip()
-        ok_fb, info_fb, post_id = await asyncio.to_thread(_publish_fb_page_now, msg_txt)
+        photo_bytes = _decode_draft_photo_bytes(row)
+        ok_fb, info_fb, post_id = await asyncio.to_thread(_publish_fb_page_now, msg_txt, photo_bytes)
         if ok_fb:
             await asyncio.to_thread(
                 lambda: sports_db.table("sports_media_jobs").update({
