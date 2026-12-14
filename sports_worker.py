@@ -1150,19 +1150,32 @@ def _process_one_job(job: dict):
         bundle = _collect_sports_bundle(topic, mode=mode)
         pkg = _build_media_package(topic, [single_platform], bundle, mode=mode)
 
-        clean_topic_tag = re.sub(r"[^A-Za-z0-9]+", "", (topic or "Football").split()[0] if (topic or "").strip() else "Football") or "Football"
         mode_tag_map = {
-            "predictions": "#FootballPredictions",
-            "preview": "#MatchPreview",
-            "post": "#PostMatchAnalysis",
-            "news": "#FootballNews",
-            "transfers": "#TransferNews",
-            "daily": "#FootballDaily",
-            "debate": "#FootballDebate",
-            "live": "#LiveScore",
-            "breaking": "#BreakingNews",
+            "predictions": "#ဘောလုံးခန့်မှန်းချက် #အားကစား",
+            "preview": "#ပွဲကြိုသုံးသပ်ချက် #ဘောလုံးသတင်း",
+            "post": "#ပွဲပြီးသုံးသပ်ချက် #ဘောလုံး",
+            "news": "#ဘောလုံးသတင်း #အားကစားသတင်း",
+            "transfers": "#အပြောင်းအရွှေ့ #ဘောလုံးသတင်း",
+            "daily": "#နေ့စဉ်သတင်း #ဘောလုံးသတင်း",
+            "debate": "#ဘောလုံးဆွေးနွေးခန်း #ဘောလုံး",
+            "live": "#တိုက်ရိုက်ရလဒ် #ဘောလုံး",
+            "breaking": "#နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း",
         }
-        hashtags_line = f"#ThinzarSports #{clean_topic_tag} {mode_tag_map.get(mode, '#Football')} #PremierLeague #SoccerAnalysis"
+        topic_low = (topic or "").lower()
+        if "premier" in topic_low or "epl" in topic_low or "arsenal" in topic_low or "chelsea" in topic_low or "manchester" in topic_low or "liverpool" in topic_low:
+            league_tag = "#ပရီးမီးယားလိဂ်"
+        elif "la liga" in topic_low or "laliga" in topic_low or "real madrid" in topic_low or "barcelona" in topic_low or "atletico" in topic_low:
+            league_tag = "#လာလီဂါ"
+        elif "bundesliga" in topic_low:
+            league_tag = "#ဘွန်ဒက်စ်လီဂါ"
+        elif "serie a" in topic_low:
+            league_tag = "#စီးရီးအေ"
+        elif "champions league" in topic_low or "ucl" in topic_low:
+            league_tag = "#ချန်ပီယံလိဂ်"
+        else:
+            league_tag = "#ဘောလုံးပွဲ"
+
+        hashtags_line = f"#Thebroadcaster {league_tag} {mode_tag_map.get(mode, '#ဘောလုံးသတင်း')}"
 
         body_txt = (pkg.get("content") or "").strip()
         dup_patterns = [
@@ -1174,10 +1187,16 @@ def _process_one_job(job: dict):
         for pat in dup_patterns:
             body_txt = re.sub(pat, "", body_txt, count=1).strip()
 
-        cta_line = "သဘောကျတယ်ဆို သင်ဇာ့ရဲ့ page ကို Like and Follow လေးတွေ လုပ်သွားကြဦးနော် 🫡🥰"
-        if cta_line not in body_txt:
+        # Keep 'သင်ဇာ' only in the opening line
+        body_txt = re.sub(r"သင်ဇာ့ရဲ့\s*page\s*ကို", "ဒီ page ကို", body_txt)
+        body_txt = re.sub(r"သင်ဇာ့?", "", body_txt)
+        body_txt = re.sub(r"[ \t]{2,}", " ", body_txt)
+        body_txt = re.sub(r"\n{3,}", "\n\n", body_txt).strip()
+
+        cta_line = "သဘောကျတယ်ဆို ဒီ page ကို Like and Follow လေးတွေ လုပ်သွားကြဦးနော် 🫡🥰"
+        if cta_line not in body_txt and "Like and Follow" not in body_txt:
             body_txt = f"{body_txt}\n\n{cta_line}".strip()
-        if "#ThinzarSports" not in body_txt:
+        if "#Thebroadcaster" not in body_txt:
             body_txt = f"{body_txt}\n\n{hashtags_line}".strip()
         full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
         notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
@@ -1589,13 +1608,17 @@ def _poll_breaking_news():
     try:
         pkg = _build_media_package(title, ["facebook"], bundle, mode="breaking")
         body_txt = (pkg.get("content") or "").strip()
-        cta_line = "သဘောကျတယ်ဆို သင်ဇာ့ရဲ့ page ကို Like and Follow လေးတွေ လုပ်သွားကြဦးနော် 🫡🥰"
-        if cta_line not in body_txt:
+        body_txt = re.sub(r"သင်ဇာ့ရဲ့\s*page\s*ကို", "ဒီ page ကို", body_txt)
+        body_txt = re.sub(r"သင်ဇာ့?", "", body_txt)
+        body_txt = re.sub(r"[ \t]{2,}", " ", body_txt)
+        body_txt = re.sub(r"\n{3,}", "\n\n", body_txt).strip()
+        cta_line = "သဘောကျတယ်ဆို ဒီ page ကို Like and Follow လေးတွေ လုပ်သွားကြဦးနော် 🫡🥰"
+        if cta_line not in body_txt and "Like and Follow" not in body_txt:
             body_txt = f"{body_txt}\n\n{cta_line}".strip()
-        if "#ThinzarSports" not in body_txt:
-            body_txt = f"{body_txt}\n\n#ThinzarSports #BreakingNews #FootballNews #PremierLeague #Soccer".strip()
+        if "#Thebroadcaster" not in body_txt:
+            body_txt = f"{body_txt}\n\n#Thebroadcaster #နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း #အားကစား".strip()
         full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
-
+        
         now_iso = _now_mm_dt().isoformat()
         ins = supabase.table("sports_media_jobs").insert({
             "requested_by": int(ADMIN_USER_ID),
