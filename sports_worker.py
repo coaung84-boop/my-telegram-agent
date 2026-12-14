@@ -1160,15 +1160,12 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "8) နောက်ဆုံး ခန့်မှန်းရလဒ်: ဈေးနှင့် stats ကို အခြေခံထားပြီး team news၊ motivation၊ in-game plan နှင့် pundit မှတ်ချက်များကို ပေါင်းစပ်ခြုံငုံသုံးသပ်ပါ၊ ထို့နောက် 'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်' ခေါင်းစဉ်အောက်တွင် scoreline / winner prediction တစ်ခုတည်းကို ပြတ်ပြတ်သားသား ဖော်ပြပါ။"
         ),
         "post": (
-            "ပွဲပြီး သုံးသပ်ချက် (Post-Match Analysis) ဆောင်းပါးအတွက် data ထဲတွင် တွေ့ရှိရသော အချက်အလက်များကို အခြေခံ၍ engagement ကောင်းပြီး နည်းစနစ်ကျကျ ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ:\n"
-            "- စာဖတ်သူကို ချက်ချင်းဆွဲဆောင်နိုင်မယ့် hook/အဖွင့်စာကြောင်းတစ်ခုဖြင့် စတင်ပါ။\n"
-            "- ဆွေးနွေးသူ/သုံးသပ်သူ (pundit, analyst, manager, player) နာမည်များနှင့် tactical terms (ဥပမာ high press, low block, half-space, rest defence, pivot, transition, counter-press, xG, build-up) များကို English အတိုင်း တိတိကျကျ ထည့်ရေးပြီး မြန်မာလို ရှင်းပြပါ။\n"
-            "1) ပွဲရလဒ်နှင့် ပွဲအနှစ်ချုပ်: Final score၊ ဂိုးသွင်းသူများ နှင့် ပွဲကို ပြောင်းလဲစေခဲ့သော အဓိက အလှည့်အပြောင်းများ\n"
-            "2) Tactical Breakdown & In-Game Adjustments: နှစ်သင်း၏ formation in/out of possession၊ pressing/counter-press၊ build-up play၊ half-space/transition နှင့် substitution/in-game adjustment များ၏ သက်ရောက်မှု (data ရှိသလောက်)\n"
-            "3) ကစားသမား စွမ်းဆောင်ရည်နှင့် ဒိုင်လူကြီး/VAR သက်ရောက်မှု: ကစားသမားများ၏ စွမ်းဆောင်ရည် (ratings/stats ရှိသလောက်) နှင့် ဒိုင်လူကြီး/VAR/ကတ်ပြစ်ဒဏ် ဆုံးဖြတ်ချက်များ၏ ပွဲအပေါ် သက်ရောက်မှု (data ရှိသလောက်)\n"
-            "4) Pundit / Analyst / Manager / Player မှတ်ချက်များ: Data ထဲတွင် တကယ်ပါဝင်သော pundit/analyst/manager/player တို့၏ English နာမည်အတိအကျ နှင့် သုံးသပ်ပြောဆိုချက်များကို ဖော်ပြပါ။\n"
-            "- နောက်ဆုံးတွင် ပရိသတ်များ comment ထဲ ဆွေးနွေးနိုင်မယ့် မေးခွန်းတစ်ခု ထည့်ရေးပါ။\n"
-            "Data ထဲတွင် မပါသော quote၊ ရလဒ်၊ stats သို့မဟုတ် လုပ်ကြံနာမည်များကို လုံးဝ မထည့်ပါနှင့် (post mode ဖြစ်သောကြောင့် ပွဲကြို ခန့်မှန်းရလဒ် မထည့်ပါနှင့်)။"
+            "ပေးထားသော source data ထဲက ပွဲပြီးသုံးသပ်ချက်များ (အထူးသဖြင့် tactical analysis, pundit/analyst/manager/player သုံးသပ်ချက်များ) ကို အခြေခံ၍ "
+            "ကိုယ်ပိုင်စိတ်ကူးယဉ် ခန့်မှန်းချက်များ မထည့်ဘဲ source တွေရဲ့ တကယ်သုံးသပ်ခဲ့တဲ့ အချက်တွေကို မြန်မာဘာသာသို့ သဘာဝကျကျ ဘာသာပြန်/ပြန်လည်သုံးသပ် ရေးသားပါ:\n"
+            "- ပုံသေနံပါတ်စဉ်/ပုံစံတစ်ခုတည်းကို အတင်းမချုပ်ဘဲ ဆောင်းပါးအကြောင်းအရာအလိုက် ဖတ်ရလွယ်ပြီး engagement ကောင်းအောင် (hook စာကြောင်း + အဓိက tactical takeaways + comment ဆွေးနွေးမေးခွန်း) စီးဆင်းအောင် ရေးပါ။\n"
+            "- Source data ထဲ ပါဝင်သော tactical analysis (pressing, build-up, space control, transitions, in-game tweaks, key moments) ကို အသေးစိတ် ဦးစားပေး ဖော်ပြပါ။\n"
+            "- Pundit, analyst, manager, player အမည်များနှင့် tactical terms (ဥပမာ high press, low block, half-space, rest defence, pivot, transition, counter-press, xG, build-up) များကို English အတိုင်း တိတိကျကျ ထည့်ရေးပြီး မြန်မာလို ရှင်းပြပါ။\n"
+            "- Source data ထဲတွင် မပါသော အချက်အလက်၊ quote၊ rating သို့မဟုတ် ပွဲကြို ခန့်မှန်းချက်များကို လုံးဝ မထည့်ပါနှင့်။"
         ),
         "news": (
             "သတင်းပုံစံ သက်သက်ဖြင့် စိတ်ဝင်စားစေမယ့် မြန်မာခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
@@ -2034,6 +2031,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
