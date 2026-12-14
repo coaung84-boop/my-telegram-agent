@@ -199,7 +199,7 @@ def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
                     "maxOutputTokens": capped_max_tokens,
                 },
             }
-            r = requests.post(url, json=payload, timeout=18)
+            r = requests.post(url, json=payload, timeout=30)
             if r.status_code == 200:
                 parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
                 txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
@@ -1394,7 +1394,7 @@ def _process_one_job(job: dict):
             "league", "cup", "match", "report", "watch", "how", "why", "what",
         }
         br_tags: list[str] = []
-        for m_cap in re.findall(r"\b[A-Z][a-zA-Z]{2,}(?:\s+[A-Z][a-zA-Z]{2,})?\b", title or ""):
+        for m_cap in re.findall(r"\b[A-Z][a-zA-Z]{2,}(?:\s+[A-Z][a-zA-Z]{2,})?\b", topic or ""):
             words_cap = [w for w in m_cap.split() if w.lower() not in skip_br]
             if words_cap:
                 t_val = "#" + "".join(w.capitalize() for w in words_cap[:2])
@@ -2011,6 +2011,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
