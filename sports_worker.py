@@ -1406,13 +1406,13 @@ def _process_one_job(job: dict):
         if "#Thebroadcaster" not in body_txt:
             body_txt = f"{body_txt}\n\n#Thebroadcaster #နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း #အားကစား{br_tag_str}".strip()
 
+        notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
         detailed_modes = {"preview", "debate", "post"}
         if mode in detailed_modes:
             full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
         else:
             # Headline-first concise post for breaking / transfers / news / daily / predictions
             full_msg = body_txt.strip()
-            notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
 
         if mode == "live" and single_platform == "facebook":
             m_key = _normalize_live_match_key(topic)
@@ -2011,6 +2011,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
