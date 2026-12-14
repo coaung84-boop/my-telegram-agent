@@ -1012,27 +1012,26 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "Data ထဲတွင် မပါသော quote၊ ရလဒ်၊ stats သို့မဟုတ် လုပ်ကြံနာမည်များကို လုံးဝ မထည့်ပါနှင့် (post mode ဖြစ်သောကြောင့် ပွဲကြို ခန့်မှန်းရလဒ် မထည့်ပါနှင့်)။"
         ),
         "news": (
-            "အသင်း/ခေါင်းစဉ် နောက်ဆုံးရ သတင်းစုံ (Latest News) ကဏ္ဍအတွက် ကဏ္ဍခွဲများဖြင့် ရှင်းလင်းပြတ်သားစွာ ရေးပါ။ "
-            "လတ်တလော သတင်းများ၊ ပွဲရလဒ်/ပွဲစဉ် အခြေအနေများ၊ ဒဏ်ရာ/ပွဲပယ်/လူစာရင်း အခြေအနေများ၊ "
-            "stats/context၊ pundit/သုံးသပ်ချက် အမြင်များ နှင့် နောက်ဆုံး သုံးသပ်ချက် တစ်ခုကို ဖော်ပြပါ။"
+            "လတ်တလော သတင်းများအတွက် ရှည်လျားသော နိဒါန်းမပါဘဲ စိတ်ဝင်စားစေမယ့် ခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
+            "အဓိက သတင်းအချက်အလက် (ဒဏ်ရာ/လူစာရင်း/အသင်းအခြေအနေ) များကို တိုတိုတုတ်တုတ် ရှင်းလင်းစွာ ရေးပါ။ "
+            "ဖတ်ရလွယ်အောင် အပိုစကားလုံးများ လျှော့ချပါ။"
         ),
         "transfers": (
-            "အပြောင်းအရွှေ့ သတင်း (Transfer News) ကဏ္ဍအတွက် အချက်အလက်စုံစွာ ရေးပါ။ "
-            "လက်ရှိ အပြောင်းအရွှေ့ သတင်းများ၊ ကစားသမားများ၊ သဘောတူညီမှု/စိတ်ဝင်စားမှု အခြေအနေများ၊ "
-            "အသင်း၏ လိုအပ်ချက်/နည်းဗျူဟာ သုံးသပ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းချက် တစ်ခုကို ဖော်ပြပါ။"
+            "အပြောင်းအရွှေ့ သတင်းများအတွက် စိတ်ဝင်စားစေမယ့် ခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
+            "ကစားသမား၊ အသင်း၊ သဘောတူညီမှု/အခြေအနေ နှင့် အသင်းအတွက် လိုအပ်ချက်ကို တိုတိုရှင်းရှင်း ထိမိစွာ ရေးပါ။"
         ),
         "daily": (
-            "နေ့စဉ် ထူးခြားသတင်းများ (Daily Highlights) ကဏ္ဍအတွက် ဖတ်ရလွယ်အောင် စုစည်းတင်ပြပါ။ "
-            "ထူးခြားသတင်းများ၊ အဓိက ပွဲရလဒ်များ၊ stats/ကိန်းဂဏန်းများ၊ pundit/သုံးသပ်ချက် အမြင်များ နှင့် နောက်ဆုံး သုံးသပ်ချက် တစ်ခုကို ဖော်ပြပါ။"
+            "နေ့စဉ် သတင်းအနှစ်ချုပ်အတွက် စိတ်ဝင်စားစေမယ့် ခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
+            "အဓိက ဖြစ်စဉ်/ရလဒ်များကို တိုတိုတုတ်တုတ် ဖတ်ရလွယ်အောင် ရေးပါ။"
         ),
         "debate": (
-            "နှစ်ဖက် အမြင်ဆွေးနွေးခန်း (Debate) ကဏ္ဍအတွက် အချက်အလက်အခြေခံ သုံးသပ်ချက် ရေးပါ။ "
+            "နှစ်ဖက် အမြင်ဆွေးနွေးခန်း (Debate) ကဏ္ဍအတွက် အချက်အလက်အခြေခံ သုံးသပ်ချက် ကျယ်ကျယ်ပြန့်ပြန့် ရေးပါ။ "
             "Data၊ ဖောင်၊ H2H၊ stats နှင့် ဒဏ်ရာ/ပွဲပယ် အခြေအနေများကို အခြေခံ၍ နှစ်ဖက် အမြင်များ၊ "
             "နည်းဗျူဟာ/လူစာရင်း နှိုင်းယှဉ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခုကို ပြတ်သားစွာ ဖော်ပြပါ။"
         ),
         "breaking": (
-            "အရေးပေါ်/လတ်တလော Breaking News ကဏ္ဍအတွက် ရရှိထားသော အချက်အလက်များကို အခြေခံ၍ "
-            "ထိမိပြတ်သားသော ခေါင်းစဉ်၊ အဓိက ဖြစ်စဉ်အနှစ်ချုပ်၊ နောက်ခံအခြေအနေ/သက်ရောက်မှု နှင့် သုံးသပ်ချက် တိုတိုတုတ်တုတ် ရေးသားပါ။ "
+            "Breaking News အတွက် နိဒါန်းရှည်မပါဘဲ စိတ်ဝင်စားစေမယ့် ခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
+            "အဓိက ဖြစ်စဉ်နှင့် သက်ရောက်မှုကို တိုတိုတုတ်တုတ် ပြတ်ပြတ်သားသား ရေးပါ။ "
             "Data ထဲတွင် မပါသော အချက်အလက်များ၊ လုပ်ကြံရလဒ်များ သို့မဟုတ် အတည်မပြုနိုင်သေးသော ကောလာဟလများကို အတည်ပြုပြီးသားအဖြစ် မရေးပါနှင့်။"
         ),
         f"predictions": (
@@ -1190,19 +1189,37 @@ def _process_one_job(job: dict):
         for pat in dup_patterns:
             body_txt = re.sub(pat, "", body_txt, count=1).strip()
 
-        # Keep 'သင်ဇာ' only in the opening line
+        # Remove any existing 'သင်ဇာ' inside body so 'သင်ဇာ' appears once at the closing sign-off
         body_txt = re.sub(r"သင်ဇာ့ရဲ့\s*page\s*ကို", "ဒီ page ကို", body_txt)
         body_txt = re.sub(r"သင်ဇာ့?", "", body_txt)
         body_txt = re.sub(r"[ \t]{2,}", " ", body_txt)
         body_txt = re.sub(r"\n{3,}", "\n\n", body_txt).strip()
 
-        cta_line = "သဘောကျတယ်ဆို ဒီ page ကို Like and Follow လေးတွေ လုပ်သွားကြဦးနော် 🫡🥰"
-        if cta_line not in body_txt and "Like and Follow" not in body_txt:
-            body_txt = f"{body_txt}\n\n{cta_line}".strip()
+        q_bank = {
+            "preview": "ဒီပွဲမှာ ပထမဆုံးဂိုးကို ဘယ်သူသွင်းမယ်ထင်လဲ။",
+            "post": "ဒီဒိုင်ဆုံးဖြတ်ချက်နဲ့ ပွဲရလဒ်အပေါ် ဘယ်လိုမြင်လဲ။",
+            "debate": "ဒီနှစ်သင်း ယှဉ်ပြိုင်ရင် ဘယ်ဘက်က အသာစီးရမယ်ထင်လဲ။",
+            "transfers": "ဒီ transfer သတင်းက အသင်းအတွက် တကယ်လိုအပ်တဲ့ ဖြည့်ဆည်းမှု ဖြစ်နိုင်လား။",
+            "breaking": "ဒီသတင်းက အသင်းနဲ့ ပြိုင်ပွဲအပေါ် ဘယ်လောက်အထိ သက်ရောက်မှု ရှိနိုင်လဲ။",
+            "news": "ဒီအခြေအနေအပေါ် ပရိသတ်တွေရဲ့ အမြင်ကို comment မှာ ပြောပြသွားပါဦး။",
+            "daily": "ဒီနေ့သတင်းတွေထဲမှာ ဘယ်အကြောင်းအရာကို အစိတ်ဝင်စားဆုံးလဲ။",
+            "predictions": "ဒီနေ့ပွဲစဉ်တွေထဲမှာ ဘယ်အသင်းတွေ အနိုင်ရမယ်လို့ ခန့်မှန်းမိလဲ။",
+        }
+        engage_q = q_bank.get(mode, "ဒီအကြောင်းအရာအပေါ် ဘယ်လိုထင်လဲ။ comment မှာ ရေးသွားခဲ့ကြဦးနော်။")
+        closing_block = f"{engage_q}\nသဘောကျတယ်ဆို ဒီ page ကို Like and Follow လုပ်သွားကြဦးနော် — သင်ဇာ"
+
+        if "Like and Follow" not in body_txt:
+            body_txt = f"{body_txt}\n\n{closing_block}".strip()
         if "#Thebroadcaster" not in body_txt:
             body_txt = f"{body_txt}\n\n{hashtags_line}".strip()
-        full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
-        notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
+
+        detailed_modes = {"preview", "debate", "post"}
+        if mode in detailed_modes:
+            full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
+        else:
+            # Headline-first concise post for breaking / transfers / news / daily / predictions
+            full_msg = body_txt.strip()
+            notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
 
         if mode == "live" and single_platform == "facebook":
             m_key = _normalize_live_match_key(topic)
@@ -1615,12 +1632,12 @@ def _poll_breaking_news():
         body_txt = re.sub(r"သင်ဇာ့?", "", body_txt)
         body_txt = re.sub(r"[ \t]{2,}", " ", body_txt)
         body_txt = re.sub(r"\n{3,}", "\n\n", body_txt).strip()
-        cta_line = "သဘောကျတယ်ဆို ဒီ page ကို Like and Follow လေးတွေ လုပ်သွားကြဦးနော် 🫡🥰"
-        if cta_line not in body_txt and "Like and Follow" not in body_txt:
-            body_txt = f"{body_txt}\n\n{cta_line}".strip()
+        closing_block = "ဒီသတင်းက အသင်းနဲ့ ပြိုင်ပွဲအပေါ် ဘယ်လောက်အထိ သက်ရောက်မှု ရှိနိုင်လဲ။\nသဘောကျတယ်ဆို ဒီ page ကို Like and Follow လုပ်သွားကြဦးနော် — သင်ဇာ"
+        if "Like and Follow" not in body_txt:
+            body_txt = f"{body_txt}\n\n{closing_block}".strip()
         if "#Thebroadcaster" not in body_txt:
             body_txt = f"{body_txt}\n\n#Thebroadcaster #နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း #အားကစား".strip()
-        full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
+        full_msg = body_txt.strip()
 
         now_iso = _now_mm_dt().isoformat()
         ins = supabase.table("sports_media_jobs").insert({
