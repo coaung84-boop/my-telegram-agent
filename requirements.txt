@@ -8,3 +8,4 @@ gTTS
 edge-tts
 beautifulsoup4
 tavily-python
+Pillow>=13.0.0
