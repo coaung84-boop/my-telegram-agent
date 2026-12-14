@@ -713,26 +713,54 @@ def _collect_live_match_snapshot(topic: str) -> str:
 
 def _build_live_update_message(topic: str, live_snapshot: str, prev_msg: str = "") -> tuple[str, str, bool]:
     now_str = _now_mm_str()
+    is_initial = not bool((prev_msg or "").strip())
     prompt = f"""
 သင်သည် 'သင်ဇာ (Thinzar)' အမည်ရှိ အားကစား Live Broadcaster ဖြစ်သည်။
 လက်ရှိအချိန် (MMT +06:30): {now_str}
 ပွဲစဉ် / ခေါင်းစဉ်: "{topic}"
+Is Initial Post: {str(is_initial).lower()}
 
-အောက်ပါ Live Source Data ထဲမှ လက်ရှိပွဲအခြေအနေ (score, minute, ဂိုးသွင်းသူ, ကတ်ပြစ်ဒဏ်, HT/FT အခြေအနေ) ကိုသာ အခြေခံ၍ Facebook Live Update post တစ်ခု ရေးပါ:
+Live Source Data:
 {live_snapshot or "Live data မတွေ့သေးပါ။"}
 
-ယခင် တင်ထားခဲ့သော Post (ရှိလျှင်):
-{(prev_msg or "")[:1500]}
+Previous Post History (ရှိပြီးသားစာသားများ - လုံးဝ မဖျက်ပါနှင့်၊ အသစ်ဖြစ်သည့် event ကိုသာ နောက်မှ ထပ်ပေါင်းပါ):
+{(prev_msg or "")[:3000]}
 
-စည်းမျဉ်းများ:
-1. Live Source Data ထဲတွင် မပါသော score/ဂိုး/ကစားသမား/ရလဒ်များကို လုံးဝ လုပ်ကြံမရေးပါနှင့်။
-2. English နာမည်များ (အသင်း၊ ကစားသမား၊ ပြိုင်ပွဲ) ကို မြန်မာစာလုံးပေါင်း ဘာသာပြန် မရေးဘဲ English အတိုင်း တစ်မျိုးတည်း ရေးပါ။
-3. ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ ထိုင်းစာလုံး သို့မဟုတ် စာလုံးပျက်များ မပါစေရပါ။
-4. ပွဲပြီးဆုံး (Full Time / FT / Final) ဖြစ်နေပြီလား ခွဲခြားပြီး JSON format တစ်ခုတည်းဖြင့် ပြန်ဖြေပါ:
+အရေးကြီး စည်းမျဉ်းများ:
+1. ခဏခဏ update မလုပ်ပါနှင့်။ ပွဲစ (Kickoff)၊ ဂိုး (Goal)၊ အနီကတ် (Red Card)၊ Half Time (HT)၊ Full Time (FT) စသည့် အဓိက ဖြစ်စဉ်များအတွက်သာ block တစ်ခု ရေးပါ။
+2. ရှေ့က ရှိပြီးသား update များကို မဖျက်ပါနှင့်၊ ပြန်မရေးပါနှင့်။ အသစ်ဖြစ်လာသော event block ကိုသာ `append_block` ထဲ ထည့်ပေးပါ။
+3. Event block ပုံစံကို ရိုးရိုးရှင်းရှင်း ဤပုံစံအတိုင်းသာ ရေးပါ:
+   - ပွဲစ (Initial / Kickoff):
+     {topic} ပွဲ စတင်နေပါပြီရှင်
+
+     ⚽ Kickoff live
+   - ဂိုး (Goal):
+     Goal
+     37'
+     Scorer Name (Assist Name)
+     Home Team 4 : 0 Away Team
+     (Assist မရှိလျှင် Scorer Name တစ်ခုတည်း ရေးပါ)
+   - အနီကတ် (Red Card):
+     Red Card
+     65'
+     Player Name
+     Team Name
+   - Half Time:
+     Half Time
+     Home Team 2 : 0 Away Team
+   - Full Time:
+     Full Time
+     Home Team 4 : 1 Away Team
+4. Data ထဲတွင် မပါသော ဂိုး၊ ကစားသမား၊ အနီကတ်၊ ရလဒ်ကို လုံးဝ မလုပ်ကြံပါနှင့်။
+5. English နာမည်များ (အသင်း၊ ကစားသမား) ကို မြန်မာစာလုံးပေါင်း ဘာသာပြန် မရေးဘဲ English အတိုင်း တစ်မျိုးတည်း ရေးပါ။
+6. `has_new_event` ကို ပွဲစ / ဂိုး / အနီကတ် / HT / FT ဖြစ်စဉ်သစ် တကယ်ရှိမှ `true` ထားပါ။ ထူးခြားဖြစ်စဉ်သစ် မရှိလျှင် `has_new_event: false` ဟု ထည့်ပါ။
+
+JSON format တစ်ခုတည်းဖြင့် ပြန်ဖြေပါ:
 {{
-  "signature": "score|status|key_events_short",
+  "has_new_event": true,
+  "signature": "event_type|minute|score|player",
   "is_finished": false,
-  "message": "မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n..."
+  "append_block": "..."
 }}
 """
     raw, err = _call_sports_ai(prompt, max_tokens=5120)
@@ -742,30 +770,53 @@ def _build_live_update_message(topic: str, live_snapshot: str, prev_msg: str = "
     cleaned = re.sub(r"^```(?:json)?\s*\n?", "", raw.strip())
     cleaned = re.sub(r"\n?```\s*$", "", cleaned).strip()
 
+    has_new_event = True
     sig = ""
     is_finished = False
-    msg_txt = ""
+    block_txt = ""
     try:
         parsed = json.loads(cleaned)
         if isinstance(parsed, dict):
+            has_new_event = bool(parsed.get("has_new_event", True))
             sig = str(parsed.get("signature") or "").strip()
             is_finished = bool(parsed.get("is_finished", False))
-            msg_txt = str(parsed.get("message") or "").strip()
+            block_txt = str(parsed.get("append_block") or parsed.get("message") or "").strip()
     except Exception:
-        msg_txt = cleaned
+        block_txt = cleaned
 
-    msg_txt = _clean_sports_output_text(msg_txt)
-    cta_line = "သဘောကျတယ်ဆို သင်ဇာ့ရဲ့ page ကို Like and Follow လေးတွေ လုပ်သွားကြဦးနော် 🫡🥰"
-    if msg_txt and cta_line not in msg_txt:
-        msg_txt = f"{msg_txt}\n\n{cta_line}".strip()
-    if msg_txt and "#LiveScore" not in msg_txt:
-        msg_txt = f"{msg_txt}\n\n#ThinzarSports #LiveScore #FootballLive #MatchUpdate #Soccer".strip()
+    block_txt = _clean_sports_output_text(block_txt)
+    if not has_new_event or not block_txt:
+        return "", sig, is_finished
+
+    farewell_line = (
+        "ဒီပွဲစဉ်နဲ့ ပတ်သက်ပြီး ဘယ်လိုထင်လဲ။\n\n"
+        "comment မှာ ရေးသွားခဲ့ကြဦးနော်။"
+    )
+    base_prev = (prev_msg or "").strip()
+    if farewell_line in base_prev:
+        base_prev = base_prev.replace(farewell_line, "").strip()
+
+    if is_initial or not base_prev:
+        intro = "မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။"
+        kickoff_line = f"{topic} ပွဲ စတင်နေပါပြီရှင်\n\n⚽ Kickoff live"
+        if block_txt.startswith("မင်္ဂလာပါရှင်"):
+            merged_msg = block_txt
+        elif "kickoff live" in block_txt.lower() or "စတင်နေပါပြီ" in block_txt:
+            merged_msg = f"{intro}\n\n{block_txt}".strip()
+        else:
+            merged_msg = f"{intro}\n\n{kickoff_line}".strip()
+    else:
+        if block_txt in base_prev:
+            return "", sig, is_finished
+        merged_msg = f"{base_prev}\n\n{block_txt}".strip()
+
+    if is_finished and farewell_line not in merged_msg:
+        merged_msg = f"{merged_msg}\n\n{farewell_line}".strip()
 
     if not sig:
-        sig = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9:\- ]+", " ", msg_txt[:220])).strip()
+        sig = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9:\- ]+", " ", block_txt[:220])).strip()
 
-    return msg_txt, sig, is_finished
-
+    return merged_msg, sig, is_finished
 
 def _normalize_live_match_key(topic: str) -> str:
     clean = re.sub(r"\b\d{1,3}'|\b(?:goal|red card|yellow card|ht|half time|ft|full time|live)\b", " ", (topic or "").lower(), flags=re.I)
@@ -1126,7 +1177,7 @@ def _process_one_job(job: dict):
             tavily_snap = _collect_live_match_snapshot(topic) if tavily_client else ""
             combined_snap = "\n\n".join([x for x in (fd_summary, tavily_snap) if x]).strip()
 
-            live_msg = full_msg
+            live_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{topic} ပွဲ စတင်နေပါပြီရှင်\n\n⚽ Kickoff live"
             live_sig = fd_sig
             is_fin = fd_fin
             if combined_snap:
@@ -1140,7 +1191,7 @@ def _process_one_job(job: dict):
                     is_fin = bool(fd_fin or (not has_active_fd and gen_fin and not re.search(r"\b\d{1,3}'\b", combined_snap)))
                 except Exception as e_live:
                     print(f"[sports_worker] Live snapshot format fallback: {e_live}", flush=True)
-
+                    
             ok_fb, fb_info = _publish_or_update_facebook_live(m_key, live_msg)
             if ok_fb and supabase and m_key:
                 try:
