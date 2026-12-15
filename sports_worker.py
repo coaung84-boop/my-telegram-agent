@@ -662,7 +662,8 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             search_depth="advanced",
             topic_type="news",
         )
-        ls_res = "\n".join([x for x in (ls_res, ls_reports) if x])
+        fd_events_txt = _collect_finished_fd_events_for_window(yest_date, cur_date)
+        ls_res = "\n".join([x for x in (f"[Football-Data-Events]:\n{fd_events_txt}" if fd_events_txt else "", ls_res, ls_reports) if x])
         if ts_yest_odds:
             _cache_prematch_odds(yest_date, ts_yest_odds, competition=topic, source="tipsomatic")
         if ts_cur_odds:
@@ -770,6 +771,97 @@ def _fetch_football_data_matches() -> list[dict]:
 
     _FD_CACHE["matches"] = (now_m, all_matches)
     return all_matches
+
+
+def _fetch_football_data_match_events(match_id: int | str) -> str:
+    if not FOOTBALL_DATA_API_TOKEN or not match_id:
+        return ""
+    try:
+        r = requests.get(
+            f"https://api.football-data.org/v4/matches/{match_id}",
+            headers={"X-Auth-Token": FOOTBALL_DATA_API_TOKEN},
+            timeout=12,
+        )
+        if r.status_code != 200 or not r.text:
+            return ""
+        data = r.json() if r.text else {}
+        h_name = ((data.get("homeTeam") or {}).get("name") or (data.get("homeTeam") or {}).get("shortName") or "Home").strip()
+        a_name = ((data.get("awayTeam") or {}).get("name") or (data.get("awayTeam") or {}).get("shortName") or "Away").strip()
+        comp_name = ((data.get("competition") or {}).get("name") or "").strip()
+        status = str(data.get("status") or "").upper()
+        sc = ((data.get("score") or {}).get("fullTime") or {})
+        h_ft = sc.get("home")
+        a_ft = sc.get("away")
+
+        event_lines = []
+        for g in (data.get("goals") or []):
+            scorer = ((g.get("scorer") or {}).get("name") or "").strip()
+            assist = ((g.get("assist") or {}).get("name") or "").strip()
+            minute = g.get("minute")
+            inj = g.get("injuryTime")
+            min_txt = f"{minute}+{inj}'" if (minute is not None and inj) else (f"{minute}'" if minute is not None else "")
+            g_type = str(g.get("type") or "").upper()
+            tag = " (OG)" if "OWN" in g_type else (" (PEN)" if "PENALTY" in g_type else "")
+            assist_txt = f" ({assist})" if assist else ""
+            if scorer:
+                event_lines.append(f"Goal: {min_txt} {scorer}{tag}{assist_txt}".strip())
+
+        for b in (data.get("bookings") or []):
+            card = str(b.get("card") or "").upper()
+            if "RED" in card:
+                player = ((b.get("player") or {}).get("name") or "").strip()
+                minute = b.get("minute")
+                inj = b.get("injuryTime")
+                min_txt = f"{minute}+{inj}'" if (minute is not None and inj) else (f"{minute}'" if minute is not None else "")
+                if player:
+                    event_lines.append(f"Red Card: {min_txt} {player}".strip())
+
+        if not event_lines and h_ft is None and a_ft is None:
+            return ""
+        score_txt = f"{h_name} {h_ft} - {a_ft} {a_name}" if (h_ft is not None and a_ft is not None) else f"{h_name} vs {a_name}"
+        ev_str = " | ".join(event_lines) if event_lines else "No detailed goal/card events in feed"
+        return f"[{comp_name}] {score_txt} ({status}) -> {ev_str}"
+    except Exception:
+        return ""
+
+
+def _collect_finished_fd_events_for_window(yest_date: str, cur_date: str) -> str:
+    if not FOOTBALL_DATA_API_TOKEN:
+        return ""
+    matches = _fetch_football_data_matches()
+    if not matches:
+        return ""
+    lines = []
+    seen_ids = set()
+    for m in matches:
+        mid = m.get("id")
+        if not mid or mid in seen_ids:
+            continue
+        status = str(m.get("status") or "").upper()
+        if status not in ("FINISHED", "AWARDED", "COMPLETED"):
+            continue
+        utc_raw = str(m.get("utcDate") or "")
+        if not utc_raw:
+            continue
+        try:
+            dt_mm = datetime.fromisoformat(utc_raw.replace("Z", "+00:00")).astimezone(MM_TZ)
+            d_str = dt_mm.strftime("%Y-%m-%d")
+            # Window: yesterday evening/night (>=14:00 MMT) up to today morning (<=08:00 MMT)
+            in_win = (
+                (d_str == yest_date and dt_mm.hour >= 14)
+                or (d_str == cur_date and dt_mm.hour <= 8)
+            )
+            if not in_win:
+                continue
+        except Exception:
+            continue
+        seen_ids.add(mid)
+        detail = _fetch_football_data_match_events(mid)
+        if detail:
+            lines.append(detail)
+        if len(lines) >= 24:
+            break
+    return "\n".join(lines)
 
 
 def _match_football_data_event(topic: str) -> tuple[dict | None, str, bool]:
@@ -1407,16 +1499,18 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "- ရှည်လျားတဲ့ ခန့်မှန်းချက်အရှည်ကြီး မရေးဘဲ ဖတ်ရလွယ်ပြီး ထိမိတဲ့ paragraph တိုများဖြင့် ရေးပါ၊ အဆုံးသတ်မှာ ပရိသတ်တွေ ဝင်ငြင်း/စနောက်ကြမယ့် မေးခွန်းတစ်ခု ထည့်ပါ။"
         ),
         "results_odds": (
-            f"မြန်မာစံတော်ချိန် (MMT +06:30) အရ ယမန်နေ့ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ညနေ/ညပိုင်းမှ စတင်၍ ယနေ့ ({today_mm}) မနက် ၀၆:၃၀ ခန့်အထိ အမှန်တကယ် ပြီးဆုံးခဲ့သော (Full Time / ပြီးပြီးသား) ပွဲစဉ်အားလုံးကို ဖော်ပြပါ။ ယနေ့ ({today_mm}) ညနေ/ညပိုင်းမှ ယှဉ်ပြိုင်မည့်ပွဲများ သို့မဟုတ် ရက်စွဲမကိုက်ညီသော ပွဲဟောင်းများကို လုံးဝ မထည့်ပါနှင့်။\n"
+            f"မြန်မာစံတော်ချိန် (MMT +06:30) အရ ယမန်နေ့ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ညနေ/ညပိုင်းမှ စတင်၍ ယနေ့ ({today_mm}) မနက် ၀၆:၃၀ ခန့်အထိ အမှန်တကယ် ပြီးဆုံးခဲ့သော (Full Time / ပြီးပြီးသား) ပွဲစဉ်အားလုံးကိုသာ ဖော်ပြပါ။ ယနေ့ ({today_mm}) ညနေ/ညပိုင်းမှ ယှဉ်ပြိုင်မည့်ပွဲများ သို့မဟုတ် ရက်စွဲမကိုက်ညီသော ပွဲဟောင်းများကို လုံးဝ မထည့်ပါနှင့်။\n"
+            "အပေါ်နိဒါန်းစာ၊ အောက်သုံးသပ်ချက် section၊ နောက်ဆက်တွဲစာကြောင်း သို့မဟုတ် ရှည်လျားသော စကားပြေများ လုံးဝ မရေးပါနှင့်။\n"
+            "အောက်ပါ format အတိုင်းသာ တိတိကျကျ ဖော်ပြပါ:\n"
             "📊 ယမန်နေ့ <League/Cup Name> ပွဲပြီးရလဒ်များ\n\n"
             "• Home Team X - Y Away Team\n"
             "- ⚽ Scorer Minute' (Assist Name)\n"
             "- 🟥 Red Card Player Minute'\n"
             "- ပေါက်ဈေး: 1.62 / 4.42 / 4.90\n\n"
             f"စည်းမျဉ်းများ:\n"
-            f"- LiveScore Data ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')} ညမှ {today_mm} မနက်ထိ) နှင့် Additional Sports Sources Data ထဲတွင် တွေ့ရှိသော ဂိုးသွင်းသူ (goalscorers)၊ မိနစ်၊ assist နှင့် red card / sending off အချက်အလက်များကို ပွဲစဉ်အောက်တွင် တိတိကျကျ ထည့်ဖော်ပြပါ။\n"
+            f"- Football-Data-Events၊ LiveScore Data နှင့် Additional Sports Sources Data ထဲတွင် တွေ့ရှိသော ဂိုးသွင်းသူ (goalscorers)၊ မိနစ်၊ assist နှင့် red card / sending off အချက်အလက်များကို ပွဲစဉ်အောက်တွင် ထည့်ဖော်ပြပါ။\n"
             "- Assist မပါလျှင် '- ⚽ Scorer Minute'' ဟုသာ ရေးပါ؛ scorer/minute/red card မသေချာသော ပွဲများအတွက် လုပ်ကြံမရေးဘဲ ရှိသည့် အချက်အလက်ကိုသာ ထည့်ပါ။\n"
-            "- ပေါက်ဈေး ကို 1 / X / 2 ဈေးကိန်းဂဏန်း ၃ ခု တွေ့ရှိလျှင် 'ပေါက်ဈေး: X.XX / Y.YY / Z.ZZ' ဟု ရေးပါ (မတွေ့လျှင် 'ပေါက်ဈေး: မတွေ့ရှိပါ')။\n"
+            "- ပေါက်ဈေး ကို 1 / X / 2 ဈေးကိန်းဂဏန်း ၃ ခု တွေ့ရှိလျှင် 'ပေါက်ဈေး: X.XX / Y.YY / Z.ZZ' ဟု ရေးပါ (Tipsomatic-Direct သို့မဟုတ် Cached-Prematch-Odds ထဲ ရှိလျှင် ဦးစားပေး ယူပါ؛ မတွေ့လျှင် 'ပေါက်ဈေး: မတွေ့ရှိပါ')။\n"
             "- အသင်း/ကစားသမား နာမည်များကို English အတိုင်းသာ ရေးပါ။"
         ),
         "predictions": (
@@ -1645,10 +1739,15 @@ def _process_one_job(job: dict):
         if mode in detailed_modes:
             full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
         elif mode == "results_odds":
-            clean_res = re.sub(r"\n*ယမန်နေ့ ရလဒ်တွေထဲမှာ[^\n]*", "", body_txt).strip()
+            m_chart = re.search(r"📊[^\n]*\n[\s\S]*", body_txt)
+            clean_res = m_chart.group(0).strip() if m_chart else body_txt
+            clean_res = re.sub(r"\n*🔍\s*သုံးသပ်ချက်[\s\S]*?(?=\n*ယမန်နေ့ ရလဒ်တွေထဲမှာ|\n*#Thebroadcaster|$)", "", clean_res).strip()
+            clean_res = re.sub(r"\n*နောက်ထပ် ရလဒ်အချက်အလက်များ[^\n]*", "", clean_res).strip()
+            clean_res = re.sub(r"\n*ယမန်နေ့ ရလဒ်တွေထဲမှာ[^\n]*", "", clean_res).strip()
             clean_res = re.sub(r"\n*သဘောကျတယ်ဆို ဒီ page ကို Like and Follow[^\n]*", "", clean_res).strip()
             clean_res = re.sub(r"(?:\n*#[A-Za-z0-9_\u1000-\u109F]+(?:\s+#[A-Za-z0-9_\u1000-\u109F]+)*)+\s*$", "", clean_res).strip()
-            full_msg = f"{clean_res}\n\n#Thebroadcaster #ပွဲပြီးရလဒ် #ဘောလုံး".strip()
+            one_line_end = "ယမန်နေ့ ရလဒ်တွေထဲမှာ ဘယ်ပွဲက အံ့အားအသင့်ဆုံး ဖြစ်ခဲ့လဲ။"
+            full_msg = f"{clean_res}\n\n{one_line_end}\n\n#Thebroadcaster #ပွဲပြီးရလဒ် #ဘောလုံး".strip()
         else:
             # Headline-first concise post for breaking / transfers / news / daily / predictions
             full_msg = body_txt.strip()
@@ -2289,6 +2388,28 @@ def _poll_tracked_live_matches():
 
 
 _LAST_DAILY_RESULTS_DATE = ""
+_LAST_PREMATCH_ODDS_CACHE_KEY = ""
+
+
+def _poll_prematch_odds_cache():
+    global _LAST_PREMATCH_ODDS_CACHE_KEY
+    if not supabase:
+        return
+    now_mm = _now_mm_dt()
+    if now_mm.hour < 15:
+        return
+    slot_key = f"{now_mm.strftime('%Y-%m-%d')}-{now_mm.hour // 3}"
+    if _LAST_PREMATCH_ODDS_CACHE_KEY == slot_key:
+        return
+    _LAST_PREMATCH_ODDS_CACHE_KEY = slot_key
+    cur_d = now_mm.strftime("%Y-%m-%d")
+    tom_d = (now_mm + timedelta(days=1)).strftime("%Y-%m-%d")
+    for d_str in (cur_d, tom_d):
+        blob = _fetch_tipsomatic_day_odds(d_str, league_hint="European Football")
+        if blob:
+            saved = _cache_prematch_odds(d_str, blob, competition="European Football", source="evening_precache")
+            if saved:
+                print(f"[sports_worker] Pre-cached {saved} odds rows for {d_str}", flush=True)
 
 
 def _poll_daily_results_odds():
@@ -2338,6 +2459,7 @@ async def _worker_loop():
         try:
             if supabase:
                 await asyncio.to_thread(_process_due_scheduled_jobs)
+                await asyncio.to_thread(_poll_prematch_odds_cache)
                 await asyncio.to_thread(_poll_daily_results_odds)
                 await asyncio.to_thread(_poll_tracked_live_matches)
                 await asyncio.to_thread(_poll_breaking_news)
