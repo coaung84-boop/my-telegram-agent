@@ -653,12 +653,12 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             topic_type="news",
         )
         ls_reports = _search_bucket_rich(
-            f"{topic} match report goals scored assist red card {yest_date} {cur_date} {yest_eng_date}",
-            ["bbc.com", "skysports.com", "theguardian.com", "espn.com"],
+            f"{topic} goalscorers scored by minute assist red card full time {yest_date} {cur_date} {yest_eng_date} {cur_eng_date}",
+            ["bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com", LIVESCORE_DOMAIN],
             "week",
-            12,
+            15,
             "Match-Reports",
-            1600,
+            1800,
             search_depth="advanced",
             topic_type="news",
         )
@@ -1499,7 +1499,8 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "- ရှည်လျားတဲ့ ခန့်မှန်းချက်အရှည်ကြီး မရေးဘဲ ဖတ်ရလွယ်ပြီး ထိမိတဲ့ paragraph တိုများဖြင့် ရေးပါ၊ အဆုံးသတ်မှာ ပရိသတ်တွေ ဝင်ငြင်း/စနောက်ကြမယ့် မေးခွန်းတစ်ခု ထည့်ပါ။"
         ),
         "results_odds": (
-            f"မြန်မာစံတော်ချိန် (MMT +06:30) အရ ယမန်နေ့ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ညနေ/ညပိုင်းမှ စတင်၍ ယနေ့ ({today_mm}) မနက် ၀၆:၃၀ ခန့်အထိ အမှန်တကယ် ပြီးဆုံးခဲ့သော (Full Time / ပြီးပြီးသား) ပွဲစဉ်အားလုံးကိုသာ ဖော်ပြပါ။ ယနေ့ ({today_mm}) ညနေ/ညပိုင်းမှ ယှဉ်ပြိုင်မည့်ပွဲများ သို့မဟုတ် ရက်စွဲမကိုက်ညီသော ပွဲဟောင်းများကို လုံးဝ မထည့်ပါနှင့်။\n"
+            f"ယနေ့ မြန်မာစံတော်ချိန်ရက်စွဲမှာ ({today_mm}) ဖြစ်ပြီး ယမန်နေ့ရက်စွဲမှာ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ဖြစ်သည်။\n"
+            f"မြန်မာစံတော်ချိန် (MMT +06:30) အရ ယမန်နေ့ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ညနေ/ညပိုင်းမှ စတင်၍ ယနေ့ ({today_mm}) မနက် ၀၆:၃၀ ခန့်အထိ အမှန်တကယ် ပြီးဆုံးခဲ့သော (Full Time / ပြီးပြီးသား) ပွဲစဉ်များကိုသာ ဖော်ပြပါ။ ({today_mm}) ညနေ/ညပိုင်းမှ ယှဉ်ပြိုင်မည့်ပွဲများ သို့မဟုတ် ရက်စွဲမကိုက်ညီသော ပွဲဟောင်းများကို လုံးဝ မထည့်ပါနှင့်။\n"
             "အပေါ်နိဒါန်းစာ၊ အောက်သုံးသပ်ချက် section၊ နောက်ဆက်တွဲစာကြောင်း သို့မဟုတ် ရှည်လျားသော စကားပြေများ လုံးဝ မရေးပါနှင့်။\n"
             "အောက်ပါ format အတိုင်းသာ တိတိကျကျ ဖော်ပြပါ:\n"
             "📊 ယမန်နေ့ <League/Cup Name> ပွဲပြီးရလဒ်များ\n\n"
@@ -1508,8 +1509,8 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "- 🟥 Red Card Player Minute'\n"
             "- ပေါက်ဈေး: 1.62 / 4.42 / 4.90\n\n"
             f"စည်းမျဉ်းများ:\n"
-            f"- Football-Data-Events၊ LiveScore Data နှင့် Additional Sports Sources Data ထဲတွင် တွေ့ရှိသော ဂိုးသွင်းသူ (goalscorers)၊ မိနစ်၊ assist နှင့် red card / sending off အချက်အလက်များကို ပွဲစဉ်အောက်တွင် ထည့်ဖော်ပြပါ။\n"
-            "- Assist မပါလျှင် '- ⚽ Scorer Minute'' ဟုသာ ရေးပါ؛ scorer/minute/red card မသေချာသော ပွဲများအတွက် လုပ်ကြံမရေးဘဲ ရှိသည့် အချက်အလက်ကိုသာ ထည့်ပါ။\n"
+            f"- Football-Data-Events၊ LiveScore Data နှင့် Additional Sports Sources Data ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')} ညမှ {today_mm} မနက်ထိ) ထဲတွင် တွေ့ရှိသော ဂိုးသွင်းသူ (goalscorers)၊ မိနစ်၊ assist နှင့် red card / sending off အချက်အလက်များကို ပွဲစဉ်အောက်တွင် ထည့်ဖော်ပြပါ။\n"
+            "- ဂိုးသွင်းသူ/မိနစ်/assist/red card ပါရှိသော ပွဲများအတွက် '- ⚽ Scorer Minute' (Assist Name)' သို့မဟုတ် '- ⚽ Scorer Minute'' ဖြင့် ရှိသည့်အတိုင်း ပြည့်စုံစွာ ထည့်ပါ (assist မပါလျှင် '- ⚽ Scorer Minute'' ဟုသာ ရေးပါ؛ မသေချာသော အချက်ကို လုပ်ကြံမရေးပါနှင့်)။\n"
             "- ပေါက်ဈေး ကို 1 / X / 2 ဈေးကိန်းဂဏန်း ၃ ခု တွေ့ရှိလျှင် 'ပေါက်ဈေး: X.XX / Y.YY / Z.ZZ' ဟု ရေးပါ (Tipsomatic-Direct သို့မဟုတ် Cached-Prematch-Odds ထဲ ရှိလျှင် ဦးစားပေး ယူပါ؛ မတွေ့လျှင် 'ပေါက်ဈေး: မတွေ့ရှိပါ')။\n"
             "- အသင်း/ကစားသမား နာမည်များကို English အတိုင်းသာ ရေးပါ။"
         ),
