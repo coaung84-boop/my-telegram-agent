@@ -1097,8 +1097,3 @@ def _poll_daily_results_odds():
         print(f"[sports_worker] Enqueued daily 07:00 MMT results_odds job for {today_key}", flush=True)
     except Exception as e:
         print(f"[sports_worker] Daily results_odds enqueue error: {e}", flush=True)
-```[cite: 9]
-
----
-
-အဆင်ပြေရင် **အဆင့် (၂) `sports_publisher.py`** (AI Content Generation, Image/Graphic Composer & Facebook/Telegram Delivery) ကို ဆက်ရေးပေးပါမယ်ရှင်။
