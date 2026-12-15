@@ -295,13 +295,16 @@ def _parse_and_normalize_sports_body(body: str) -> tuple[str, str, str]:
         "prediction": "predictions",
         "predict": "predictions",
         "pred": "predictions",
-            "picks": "predictions",
-            "pick": "predictions",
-            "odds": "predictions",
-            "live": "live",
-            "breaking": "breaking",
-            "break": "breaking",
-        }
+        "picks": "predictions",
+        "pick": "predictions",
+        "odds": "predictions",
+        "live": "live",
+        "breaking": "breaking",
+        "break": "breaking",
+        "results_odds": "results_odds",
+        "results": "results_odds",
+        "odds_results": "results_odds",
+    }
     mode = mode_map.get(mode_raw, "preview")
 
     plat_raw = parts[2].lower() if len(parts) > 2 and parts[2] else "facebook"
@@ -359,6 +362,16 @@ def _build_sports_format_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton("🚨 Football Breaking News", callback_data="sports_quick:football transfer injury manager | breaking | fb"),
         ],
     ])
+
+
+async def results_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
+        return
+    raw = (update.message.text or "").strip()
+    arg = raw.split(None, 1)[1].strip() if len(raw.split(None, 1)) > 1 else ""
+    topic = arg or "Premier League La Liga Serie A Bundesliga Ligue 1 Champions League Europa League Conference League"
+    ok, msg = await _enqueue_sports_job(update.effective_user.id, f"{topic} | results_odds | fb")
+    await update.message.reply_text(msg)
 
 
 async def sports_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1346,6 +1359,7 @@ def _build_application():
     app.add_handler(CommandHandler("groupsummary", groupsummary_command))
     app.add_handler(CommandHandler("news", news_command))
     app.add_handler(CommandHandler("livescore", livescore_command))
+    app.add_handler(CommandHandler("results", results_command))
     app.add_handler(CommandHandler("sports", sports_command))
     app.add_handler(CallbackQueryHandler(handle_sports_quick_callback, pattern=r"^sports_quick:"))
     app.add_handler(CallbackQueryHandler(handle_fbpub_callback, pattern=r"^fbpub:"))
@@ -1410,6 +1424,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
