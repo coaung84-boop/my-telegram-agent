@@ -639,15 +639,26 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             inspect_odds_pages=True,
         )
         ls_res = _search_bucket_rich(
-            f"{topic} results goals scorers assist red card {yest_date} {cur_date}",
-            [LIVESCORE_DOMAIN, "bbc.com", "skysports.com", "theguardian.com", "espn.com"],
+            f"{topic} full time result goals scored assisted by red card sent off {yest_date} {cur_date}",
+            [LIVESCORE_DOMAIN, "bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com"],
             "week",
-            12,
+            15,
             "Results-Scorers",
-            1200,
+            1600,
             search_depth="advanced",
             topic_type="news",
         )
+        ls_reports = _search_bucket_rich(
+            f"{topic} match report goal minute assist red card {yest_date}",
+            ["bbc.com", "skysports.com", "theguardian.com", "espn.com"],
+            "week",
+            10,
+            "Match-Reports",
+            1500,
+            search_depth="advanced",
+            topic_type="news",
+        )
+        ls_res = "\n".join([x for x in (ls_res, ls_reports) if x])
         if ts_yest_odds:
             _cache_prematch_odds(yest_date, ts_yest_odds, competition=topic, source="tipsomatic")
         if ts_cur_odds:
@@ -961,7 +972,7 @@ JSON format တစ်ခုတည်းဖြင့် ပြန်ဖြေပ�
     if is_finished and farewell_line not in merged_msg:
         merged_msg = f"{merged_msg}\n\n{farewell_line}".strip()
 
-    if merged_msg and "#Thebroadcaster" not in merged_msg:
+    if merged_msg and "#Thebroadcaster" not in merged_msg and mode_norm != "results_odds":
         merged_msg = f"{merged_msg}\n\n#Thebroadcaster #တိုက်ရိုက်ရလဒ် #ဘောလုံး".strip()
 
     if not sig:
@@ -1391,14 +1402,15 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
         ),
         "results_odds": (
             "သုံးသပ်ချက်၊ ခန့်မှန်းချက်၊ အမြင် သို့မဟုတ် ရှည်လျားသော စကားပြေများ လုံးဝ မရေးပါနှင့်။\n"
-            "ပွဲပြီးရလဒ် နှင့် ပေါက်ဈေး ကိုသာ အောက်ပါ format အတိုင်း ရိုးရိုးရှင်းရှင်း ဖော်ပြပါ:\n"
+            "ပွဲပြီးရလဒ်၊ ဂိုးသွင်းသူ/assist/အနီကတ် နှင့် ပေါက်ဈေး ကိုသာ အောက်ပါ format အတိုင်း ဖော်ပြပါ:\n"
             "📊 ယမန်နေ့ <League/Cup Name> ပွဲပြီးရလဒ်များ\n\n"
             "• Home Team X - Y Away Team\n"
             "- ⚽ Scorer Minute' (Assist Name)\n"
             "- 🟥 Red Card Player Minute'\n"
             "- ပေါက်ဈေး: 1.62 / 4.42 / 4.90\n\n"
             "စည်းမျဉ်းများ:\n"
-            "- Data ထဲတွင် တကယ်ပါဝင်သော ပွဲရလဒ်၊ ဂိုးသွင်းသူ၊ မိနစ်၊ assist နှင့် အနီကတ်များကိုသာ ဖော်ပြပါ (မပါလျှင် လုပ်ကြံမရေးပါနှင့်၊ assist မပါလျှင် '- ⚽ Scorer Minute'' ဟုသာ ရေးပါ)။\n"
+            "- LiveScore Data နှင့် Additional Sports Sources Data ထဲတွင် တွေ့ရှိသော ဂိုးသွင်းသူ (goalscorers)၊ မိနစ်၊ assist နှင့် red card / sending off အချက်အလက်များကို ပွဲစဉ်အောက်တွင် တိတိကျကျ ထည့်ဖော်ပြပါ။\n"
+            "- Assist မပါလျှင် '- ⚽ Scorer Minute'' ဟုသာ ရေးပါ؛ scorer/minute/red card မသေချာသော ပွဲများအတွက် လုပ်ကြံမရေးဘဲ ရှိသည့် အချက်အလက်ကိုသာ ထည့်ပါ။\n"
             "- ပေါက်ဈေး ကို 1 / X / 2 ဈေးကိန်းဂဏန်း ၃ ခု တွေ့ရှိလျှင် 'ပေါက်ဈေး: X.XX / Y.YY / Z.ZZ' ဟု ရေးပါ (မတွေ့လျှင် 'ပေါက်ဈေး: မတွေ့ရှိပါ')။\n"
             "- အသင်း/ကစားသမား နာမည်များကို English အတိုင်းသာ ရေးပါ။"
         ),
@@ -1629,7 +1641,7 @@ def _process_one_job(job: dict):
             full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
         elif mode == "results_odds":
             clean_res = re.sub(r"\n*သဘောကျတယ်ဆို ဒီ page ကို Like and Follow[^\n]*", "", body_txt).strip()
-            clean_res = re.sub(r"\n*#[A-Za-z0-9_\u1000-\u109F\s]+$", "", clean_res).strip()
+            clean_res = re.sub(r"(?:\n*#[A-Za-z0-9_\u1000-\u109F]+(?:\s+#[A-Za-z0-9_\u1000-\u109F]+)*)+\s*$", "", clean_res).strip()
             full_msg = f"{clean_res}\n\n#Thebroadcaster #ပွဲပြီးရလဒ် #ဘောလုံး".strip()
         else:
             # Headline-first concise post for breaking / transfers / news / daily / predictions
