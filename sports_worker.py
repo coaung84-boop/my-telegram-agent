@@ -846,10 +846,10 @@ def _collect_finished_fd_events_for_window(yest_date: str, cur_date: str) -> str
         try:
             dt_mm = datetime.fromisoformat(utc_raw.replace("Z", "+00:00")).astimezone(MM_TZ)
             d_str = dt_mm.strftime("%Y-%m-%d")
-            # Window: yesterday evening/night (>=14:00 MMT) up to today morning (<=08:00 MMT)
+            # Strict MMT window: yesterday 15:00 MMT up to today 06:30 MMT
             in_win = (
-                (d_str == yest_date and dt_mm.hour >= 14)
-                or (d_str == cur_date and dt_mm.hour <= 8)
+                (d_str == yest_date and dt_mm.hour >= 15)
+                or (d_str == cur_date and (dt_mm.hour < 6 or (dt_mm.hour == 6 and dt_mm.minute <= 30)))
             )
             if not in_win:
                 continue
@@ -858,11 +858,10 @@ def _collect_finished_fd_events_for_window(yest_date: str, cur_date: str) -> str
         seen_ids.add(mid)
         detail = _fetch_football_data_match_events(mid)
         if detail:
-            lines.append(detail)
+            lines.append(f"[{dt_mm.strftime('%Y-%m-%d %H:%M MMT')}] {detail}")
         if len(lines) >= 24:
             break
     return "\n".join(lines)
-
 
 def _match_football_data_event(topic: str) -> tuple[dict | None, str, bool]:
     matches = _fetch_football_data_matches()
@@ -1499,8 +1498,9 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "- ရှည်လျားတဲ့ ခန့်မှန်းချက်အရှည်ကြီး မရေးဘဲ ဖတ်ရလွယ်ပြီး ထိမိတဲ့ paragraph တိုများဖြင့် ရေးပါ၊ အဆုံးသတ်မှာ ပရိသတ်တွေ ဝင်ငြင်း/စနောက်ကြမယ့် မေးခွန်းတစ်ခု ထည့်ပါ။"
         ),
         "results_odds": (
-            f"ယနေ့ မြန်မာစံတော်ချိန်ရက်စွဲမှာ ({today_mm}) ဖြစ်ပြီး ယမန်နေ့ရက်စွဲမှာ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ဖြစ်သည်။\n"
-            f"မြန်မာစံတော်ချိန် (MMT +06:30) အရ ယမန်နေ့ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ညနေ/ညပိုင်းမှ စတင်၍ ယနေ့ ({today_mm}) မနက် ၀၆:၃၀ ခန့်အထိ အမှန်တကယ် ပြီးဆုံးခဲ့သော (Full Time / ပြီးပြီးသား) ပွဲစဉ်များကိုသာ ဖော်ပြပါ။ ({today_mm}) ညနေ/ညပိုင်းမှ ယှဉ်ပြိုင်မည့်ပွဲများ သို့မဟုတ် ရက်စွဲမကိုက်ညီသော ပွဲဟောင်းများကို လုံးဝ မထည့်ပါနှင့်။\n"
+            f"လက်ရှိ မြန်မာစံတော်ချိန်ရက်စွဲမှာ ({today_mm}) ဖြစ်ပြီး ယမန်နေ့ရက်စွဲမှာ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ဖြစ်သည်။\n"
+            f"ယူရမယ့် အချိန်အပိုင်းအခြားမှာ မြန်မာစံတော်ချိန် (MMT +06:30) အရ ယမန်နေ့ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ညနေ 3:00 (15:00 MMT) မှ စတင်၍ ယနေ့ ({today_mm}) မနက် 6:30 (06:30 MMT) အတွင်း အမှန်တကယ် ပြီးဆုံးခဲ့သော (Full Time / FT) ပွဲစဉ်များသာ ဖြစ်သည်။\n"
+            f"ထို ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')} 15:00 MMT မှ {today_mm} 06:30 MMT) window ပြင်ပရှိ ပွဲဟောင်းများ သို့မဟုတ် ယနေ့ညနေ/ညပိုင်း ယှဉ်ပြိုင်မည့်ပွဲများကို လုံးဝ မထည့်ပါနှင့်။\n"
             "အပေါ်နိဒါန်းစာ၊ အောက်သုံးသပ်ချက် section၊ နောက်ဆက်တွဲစာကြောင်း သို့မဟုတ် ရှည်လျားသော စကားပြေများ လုံးဝ မရေးပါနှင့်။\n"
             "အောက်ပါ format အတိုင်းသာ တိတိကျကျ ဖော်ပြပါ:\n"
             "📊 ယမန်နေ့ <League/Cup Name> ပွဲပြီးရလဒ်များ\n\n"
@@ -1509,9 +1509,9 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "- 🟥 Red Card Player Minute'\n"
             "- ပေါက်ဈေး: 1.62 / 4.42 / 4.90\n\n"
             f"စည်းမျဉ်းများ:\n"
-            f"- Football-Data-Events၊ LiveScore Data နှင့် Additional Sports Sources Data ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')} ညမှ {today_mm} မနက်ထိ) ထဲတွင် တွေ့ရှိသော ဂိုးသွင်းသူ (goalscorers)၊ မိနစ်၊ assist နှင့် red card / sending off အချက်အလက်များကို ပွဲစဉ်အောက်တွင် ထည့်ဖော်ပြပါ။\n"
-            "- ဂိုးသွင်းသူ/မိနစ်/assist/red card ပါရှိသော ပွဲများအတွက် '- ⚽ Scorer Minute' (Assist Name)' သို့မဟုတ် '- ⚽ Scorer Minute'' ဖြင့် ရှိသည့်အတိုင်း ပြည့်စုံစွာ ထည့်ပါ (assist မပါလျှင် '- ⚽ Scorer Minute'' ဟုသာ ရေးပါ؛ မသေချာသော အချက်ကို လုပ်ကြံမရေးပါနှင့်)။\n"
-            "- ပေါက်ဈေး ကို 1 / X / 2 ဈေးကိန်းဂဏန်း ၃ ခု တွေ့ရှိလျှင် 'ပေါက်ဈေး: X.XX / Y.YY / Z.ZZ' ဟု ရေးပါ (Tipsomatic-Direct သို့မဟုတ် Cached-Prematch-Odds ထဲ ရှိလျှင် ဦးစားပေး ယူပါ؛ မတွေ့လျှင် 'ပေါက်ဈေး: မတွေ့ရှိပါ')။\n"
+            f"- Football-Data-Events၊ LiveScore Data နှင့် Additional Sports Sources Data ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')} 15:00 MMT မှ {today_mm} 06:30 MMT) ထဲတွင် တွေ့ရှိသော ဂိုးသွင်းသူ (goalscorers)၊ မိနစ်၊ assist နှင့် red card / sending off အချက်အလက်များကို ပွဲစဉ်အောက်တွင် ထည့်ဖော်ပြပါ။\n"
+            "- ဂိုးသွင်းသူ/မိနစ်/assist/red card ပါရှိသော ပွဲများအတွက် '- ⚽ Scorer Minute' (Assist Name)' သို့မဟုတ် '- ⚽ Scorer Minute'' ဖြင့် ရှိသည့်အတိုင်း ထည့်ပါ (assist မပါလျှင် '- ⚽ Scorer Minute'' ဟုသာ ရေးပါ؛ ဂိုးသွင်းသူ/မိနစ် အချက်အလက် မရှိလျှင် '- ⚽' လိုင်းကို လုံးဝ မထည့်ပါနှင့်၊ မလုပ်ကြံပါနှင့်)။\n"
+            "- ပေါက်ဈေး ကို 1 / X / 2 ဈေးကိန်းဂဏန်း ၃ ခု တွေ့ရှိလျှင် '- ပေါက်ဈေး: X.XX / Y.YY / Z.ZZ' ဟု ရေးပါ (မတွေ့လျှင် '- ပေါက်ဈေး: မတွေ့ရှိပါ')။ '- ⚽' ဘေးတွင် ပေါက်ဈေးဂဏန်းများ လုံးဝ မရေးပါနှင့်။\n"
             "- အသင်း/ကစားသမား နာမည်များကို English အတိုင်းသာ ရေးပါ။"
         ),
         "predictions": (
@@ -1747,6 +1747,18 @@ def _process_one_job(job: dict):
             clean_res = re.sub(r"\n*ယမန်နေ့ ရလဒ်တွေထဲမှာ[^\n]*", "", clean_res).strip()
             clean_res = re.sub(r"\n*သဘောကျတယ်ဆို ဒီ page ကို Like and Follow[^\n]*", "", clean_res).strip()
             clean_res = re.sub(r"(?:\n*#[A-Za-z0-9_\u1000-\u109F]+(?:\s+#[A-Za-z0-9_\u1000-\u109F]+)*)+\s*$", "", clean_res).strip()
+            # Fix malformed "- ⚽ 1.68 / 1.90 / 1.48" lines into "- ပေါက်ဈေး: ..." or drop if no player name
+            fixed_lines = []
+            for ln in clean_res.splitlines():
+                s_ln = ln.strip()
+                m_ball_odds = re.match(r"^-\s*⚽\s*(\d+\.\d{2}\s*/\s*\d+\.\d{2}\s*/\s*\d+\.\d{2})$", s_ln)
+                if m_ball_odds:
+                    fixed_lines.append(f"- ပေါက်ဈေး: {m_ball_odds.group(1)}")
+                    continue
+                if re.match(r"^-\s*⚽\s*(?:ပေါက်ဈေး|မတွေ့ရှိပါ|\d+\.\d{2})", s_ln) and not re.search(r"[A-Za-z]{2,}", re.sub(r"ပေါက်ဈေး|မတွေ့ရှိပါ", "", s_ln)):
+                    continue
+                fixed_lines.append(ln)
+            clean_res = "\n".join(fixed_lines).strip()
             one_line_end = "ယမန်နေ့ ရလဒ်တွေထဲမှာ ဘယ်ပွဲက အံ့အားအသင့်ဆုံး ဖြစ်ခဲ့လဲ။"
             full_msg = f"{clean_res}\n\n{one_line_end}\n\n#Thebroadcaster #ပွဲပြီးရလဒ် #ဘောလုံး".strip()
         else:
