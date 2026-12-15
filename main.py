@@ -301,6 +301,10 @@ def _parse_and_normalize_sports_body(body: str) -> tuple[str, str, str]:
         "live": "live",
         "breaking": "breaking",
         "break": "breaking",
+        "banter": "banter",
+        "troll": "banter",
+        "roast": "banter",
+        "stir": "banter",
         "results_odds": "results_odds",
         "results": "results_odds",
         "odds_results": "results_odds",
@@ -1424,6 +1428,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
