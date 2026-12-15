@@ -399,7 +399,91 @@ def _search_bucket_rich(
         return ""
 
 
+def _normalize_odds_match_key(home_team: str, away_team: str) -> str:
+    h = re.sub(r"[^a-z0-9]+", "_", (home_team or "").lower()).strip("_")
+    a = re.sub(r"[^a-z0-9]+", "_", (away_team or "").lower()).strip("_")
+    return f"{h}_vs_{a}".strip("_")
+
+
+def _cache_prematch_odds(match_date: str, text_blob: str, competition: str = "", source: str = "tipsomatic") -> int:
+    if not supabase or not match_date or not text_blob:
+        return 0
+    saved = 0
+    now_iso = _now_mm_dt().isoformat()
+    seen_keys = set()
+    for line in text_blob.splitlines():
+        ln = line.strip()
+        if not ln:
+            continue
+        odds_matches = re.findall(r"\b(\d+\.\d{2})\b", ln)
+        if len(odds_matches) < 3:
+            continue
+        o1, ox, o2 = odds_matches[0], odds_matches[1], odds_matches[2]
+        head_part = re.split(r"\b\d+\.\d{2}\b", ln, maxsplit=1)[0]
+        teams_m = re.search(r"([A-Za-z0-9 .'\-]{2,35}?)\s+(?:vs?\.?|[-–])\s+([A-Za-z0-9 .'\-]{2,35})", head_part, re.I)
+        if teams_m:
+            home_t = re.sub(r"^[\s•\-\*\|:0-9]+", "", teams_m.group(1)).strip()
+            away_t = re.sub(r"\s+[\|\-:].*$", "", teams_m.group(2)).strip()
+            m_key = _normalize_odds_match_key(home_t, away_t)
+        else:
+            home_t, away_t = "", ""
+            m_key = re.sub(r"[^a-z0-9]+", "_", ln[:60].lower()).strip("_")
+        if not m_key or m_key in seen_keys:
+            continue
+        seen_keys.add(m_key)
+        row = {
+            "match_date": match_date,
+            "match_key": m_key[:120],
+            "competition": (competition or "")[:120],
+            "home_team": home_t[:80],
+            "away_team": away_t[:80],
+            "odds_1": o1,
+            "odds_x": ox,
+            "odds_2": o2,
+            "raw_odds_text": f"{home_t} vs {away_t}: {o1} / {ox} / {o2}".strip(": ")[:240],
+            "source": source,
+            "updated_at": now_iso,
+        }
+        try:
+            supabase.table("sports_prematch_odds").upsert(row, on_conflict="match_date,match_key").execute()
+            saved += 1
+        except Exception:
+            pass
+    return saved
+
+
+def _load_cached_prematch_odds(match_dates: list[str], limit: int = 30) -> str:
+    if not supabase or not match_dates:
+        return ""
+    lines = []
+    for d in match_dates:
+        if not d:
+            continue
+        try:
+            res = (
+                supabase.table("sports_prematch_odds")
+                .select("match_date, competition, home_team, away_team, odds_1, odds_x, odds_2, raw_odds_text")
+                .eq("match_date", d)
+                .limit(limit)
+                .execute()
+            )
+            for r in (res.data or []):
+                txt = (r.get("raw_odds_text") or "").strip()
+                if not txt:
+                    h = (r.get("home_team") or "").strip()
+                    a = (r.get("away_team") or "").strip()
+                    o1, ox, o2 = r.get("odds_1") or "-", r.get("odds_x") or "-", r.get("odds_2") or "-"
+                    txt = f"{h} vs {a}: {o1} / {ox} / {o2}"
+                comp = (r.get("competition") or "").strip()
+                prefix = f"[{d} | {comp}] " if comp else f"[{d}] "
+                lines.append(f"{prefix}{txt}")
+        except Exception:
+            pass
+    return "\n".join(lines)
+
+
 def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
+    return f"{h}_vs_{a}".strip("_")
     now_mm = _now_mm_dt()
     yest_mm = now_mm - timedelta(days=1)
     tom_mm = now_mm + timedelta(days=1)
@@ -565,9 +649,17 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             search_depth="advanced",
             topic_type="news",
         )
+        if ts_yest_odds:
+            _cache_prematch_odds(yest_date, ts_yest_odds, competition=topic, source="tipsomatic")
+        if ts_cur_odds:
+            _cache_prematch_odds(cur_date, ts_cur_odds, competition=topic, source="tipsomatic")
+        if ts_search:
+            _cache_prematch_odds(yest_date, ts_search, competition=topic, source="tipsomatic_search")
+        cached_odds = _load_cached_prematch_odds([yest_date, cur_date])
         odds_parts = [x for x in (
             f"[Tipsomatic-Direct-{yest_date}]: {ts_yest_odds}" if ts_yest_odds else "",
             f"[Tipsomatic-Direct-{cur_date}]: {ts_cur_odds}" if ts_cur_odds else "",
+            f"[Cached-Prematch-Odds]:\n{cached_odds}" if cached_odds else "",
             ts_search,
         ) if x]
         livescore_txt = "\n".join(odds_parts) or "Odds data မတွေ့ပါ။"
@@ -583,6 +675,8 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 8, f"Sports-{mode_norm.upper()}", 750)
         ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "week", 6, "Sports-DeepStats", 650)
         extra_txt = "\n".join([x for x in (ex_1, ex_2) if x])
+        if mode_norm in ("preview", "predictions", "post"):
+            _cache_prematch_odds(cur_date, f"{livescore_txt}\n{extra_txt}", competition=topic, source=f"bundle_{mode_norm}")
     return {
         "date": cur_date,
         "today_mm": cur_date,
