@@ -1,15 +1,20 @@
 import os
 import re
+import io
 import json
 import time
 import base64
 import asyncio
+import hashlib
 import threading
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
+import requests
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 from supabase import create_client
 from tavily import TavilyClient
-import requests
 
 MM_TZ = timezone(timedelta(hours=6, minutes=30))
 MYANMAR_WEEKDAYS = ["တနင်္လာ", "အင်္ဂါ", "ဗုဒ္ဓဟူး", "ကြာသပတေး", "သောကြာ", "စနေ", "တနင်္ဂနွေ"]
@@ -47,7 +52,6 @@ GEMINI_KEYS = [
     ]
     if k and k.strip()
 ]
-# Deduplicate while preserving order
 GEMINI_KEYS = list(dict.fromkeys(GEMINI_KEYS))
 
 GEMINI_MODELS = [
@@ -129,7 +133,7 @@ def _normalize_mode(raw_mode: str | None) -> str:
         "predict": "predictions",
         "picks": "predictions",
         "live": "live",
-       "breaking": "breaking",
+        "breaking": "breaking",
         "break": "breaking",
         "banter": "banter",
         "troll": "banter",
@@ -489,6 +493,10 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     yest_date = yest_mm.strftime("%Y-%m-%d")
     cur_date = now_mm.strftime("%Y-%m-%d")
     tom_date = tom_mm.strftime("%Y-%m-%d")
+    cur_weekday_en = now_mm.strftime("%A")
+    tom_weekday_en = tom_mm.strftime("%A")
+    cur_eng_date = now_mm.strftime("%B %d %Y")
+    tom_eng_date = tom_mm.strftime("%B %d %Y")
     mode_norm = _normalize_mode(mode)
 
     mode_queries = {
@@ -625,9 +633,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         livescore_txt = "\n".join([x for x in (ts_odds, ts_h2h_stats, ws_news, ws_1, ws_2) if x])
         extra_txt = ""
     elif mode_norm == "results_odds":
-        yest_weekday_en = yest_mm.strftime("%A")
         yest_eng_date = yest_mm.strftime("%B %d %Y")
-        cur_eng_date = now_mm.strftime("%B %d %Y")
         window_label = f"{yest_date} 15:00 MMT to {cur_date} 06:30 MMT"
         ts_yest_odds = _fetch_tipsomatic_day_odds(yest_date, league_hint=topic)
         ts_cur_odds = _fetch_tipsomatic_day_odds(cur_date, league_hint=topic)
@@ -635,38 +641,47 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             f"{topic} {yest_date} {cur_date} {yest_eng_date} {cur_eng_date} 1 X 2 odds results",
             ["tipsomatic.com"],
             "week",
-            12,
+            10,
             "Tipsomatic-ResultsOdds",
-            1800,
-            search_depth="advanced",
+            1600,
+            search_depth="basic",
             topic_type="general",
-            inspect_odds_pages=True,
+            inspect_odds_pages=False,
         )
         ls_res = _search_bucket_rich(
-            f"{topic} results full time score goal minute assist red card {yest_date} {cur_date} {yest_eng_date} {cur_eng_date}",
+            f"{topic} full time results scorers assists red card {yest_date} {yest_eng_date}",
             [LIVESCORE_DOMAIN, "bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com"],
             "week",
-            15,
+            12,
             "Results-Scorers",
-            1700,
-            search_depth="advanced",
+            1600,
+            search_depth="basic",
             topic_type="news",
         )
         ls_reports = _search_bucket_rich(
-            f"{topic} goalscorers scored by minute assist red card full time {yest_date} {cur_date} {yest_eng_date} {cur_eng_date}",
+            f"{topic} goalscorers scored by minute assist red card full time {yest_date} {yest_eng_date}",
             ["bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com", LIVESCORE_DOMAIN],
             "week",
-            15,
+            12,
             "Match-Reports",
-            1800,
-            search_depth="advanced",
+            1600,
+            search_depth="basic",
             topic_type="news",
         )
         fd_events_txt = _collect_finished_fd_events_for_window(yest_date, cur_date)
         if fd_events_txt:
-            ls_res = f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]:\n{fd_events_txt}\n\n[Supplementary-Search-Reports]:\n{ls_res}\n{ls_reports}".strip()
+            ls_res = (
+                f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]:\n"
+                f"{fd_events_txt}\n\n"
+                f"[Supplementary-Goalscorer-Search-Reports]:\n"
+                f"{ls_res}\n{ls_reports}"
+            ).strip()
         else:
-            ls_res = "\n".join([x for x in (ls_res, ls_reports) if x])
+            ls_res = (
+                f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]: None found in football-data feed.\n"
+                f"[Supplementary-Goalscorer-Search-Reports]:\n"
+                f"{ls_res}\n{ls_reports}"
+            ).strip()
         if ts_yest_odds:
             _cache_prematch_odds(yest_date, ts_yest_odds, competition=topic, source="tipsomatic")
         if ts_cur_odds:
@@ -705,6 +720,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         "livescore": livescore_txt or "LiveScore data မတွေ့ပါ။",
         "extra": extra_txt or "အပို sports source data မတွေ့ပါ။",
     }
+
 
 FB_PAGE_ID = os.getenv("FB_PAGE_ID", "").strip()
 FB_PAGE_ACCESS_TOKEN = os.getenv("FB_PAGE_ACCESS_TOKEN", "").strip()
@@ -796,7 +812,7 @@ def _fetch_football_data_match_events(match_id: int | str) -> str:
         h_ft = sc.get("home")
         a_ft = sc.get("away")
 
-        event_lines = []
+        goal_lines = []
         for g in (data.get("goals") or []):
             scorer = ((g.get("scorer") or {}).get("name") or "").strip()
             assist = ((g.get("assist") or {}).get("name") or "").strip()
@@ -806,9 +822,10 @@ def _fetch_football_data_match_events(match_id: int | str) -> str:
             g_type = str(g.get("type") or "").upper()
             tag = " (OG)" if "OWN" in g_type else (" (PEN)" if "PENALTY" in g_type else "")
             assist_txt = f" ({assist})" if assist else ""
-            if scorer:
-                event_lines.append(f"Goal: {min_txt} {scorer}{tag}{assist_txt}".strip())
+            if scorer and min_txt:
+                goal_lines.append(f"- ⚽ {scorer} {min_txt}{tag}{assist_txt}".strip())
 
+        card_lines = []
         for b in (data.get("bookings") or []):
             card = str(b.get("card") or "").upper()
             if "RED" in card:
@@ -816,14 +833,14 @@ def _fetch_football_data_match_events(match_id: int | str) -> str:
                 minute = b.get("minute")
                 inj = b.get("injuryTime")
                 min_txt = f"{minute}+{inj}'" if (minute is not None and inj) else (f"{minute}'" if minute is not None else "")
-                if player:
-                    event_lines.append(f"Red Card: {min_txt} {player}".strip())
+                if player and min_txt:
+                    card_lines.append(f"- 🟥 {player} {min_txt}".strip())
 
-        if not event_lines and h_ft is None and a_ft is None:
+        if h_ft is None and a_ft is None:
             return ""
-        score_txt = f"{h_name} {h_ft} - {a_ft} {a_name}" if (h_ft is not None and a_ft is not None) else f"{h_name} vs {a_name}"
-        ev_str = " | ".join(event_lines) if event_lines else "No detailed goal/card events in feed"
-        return f"[{comp_name}] {score_txt} ({status}) -> {ev_str}"
+        score_txt = f"• {h_name} {h_ft} - {a_ft} {a_name}"
+        parts = [f"[{comp_name}] ({status})", score_txt] + goal_lines + card_lines
+        return "\n".join(parts)
     except Exception:
         return ""
 
@@ -864,10 +881,11 @@ def _collect_finished_fd_events_for_window(yest_date: str, cur_date: str) -> str
         seen_ids.add(mid)
         detail = _fetch_football_data_match_events(mid)
         if detail:
-            lines.append(f"[{mm_stamp}] {detail}")
+            lines.append(f"Kickoff: {mm_stamp}\n{detail}")
         if len(lines) >= 30:
             break
-    return "\n".join(lines)
+    return "\n\n".join(lines)
+
 
 def _match_football_data_event(topic: str) -> tuple[dict | None, str, bool]:
     matches = _fetch_football_data_matches()
@@ -1075,13 +1093,14 @@ JSON format တစ်ခုတည်းဖြင့် ပြန်ဖြေပ�
     if is_finished and farewell_line not in merged_msg:
         merged_msg = f"{merged_msg}\n\n{farewell_line}".strip()
 
-    if merged_msg and "#Thebroadcaster" not in merged_msg and mode_norm != "results_odds":
+    if merged_msg and "#Thebroadcaster" not in merged_msg:
         merged_msg = f"{merged_msg}\n\n#Thebroadcaster #တိုက်ရိုက်ရလဒ် #ဘောလုံး".strip()
 
     if not sig:
         sig = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9:\- ]+", " ", block_txt[:220])).strip()
 
     return merged_msg, sig, is_finished
+
 
 def _normalize_live_match_key(topic: str) -> str:
     clean = re.sub(r"\b\d{1,3}'|\b(?:goal|red card|yellow card|ht|half time|ft|full time|live)\b", " ", (topic or "").lower(), flags=re.I)
@@ -1106,10 +1125,6 @@ def _publish_facebook_feed(message: str) -> tuple[bool, str, str | None]:
         return False, f"FB Graph error HTTP {r.status_code}: {r.text[:200]}", None
     except Exception as e:
         return False, f"FB request exception: {e}", None
-
-
-import io
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 
 def _load_graphic_font(size: int = 24, bold: bool = False):
@@ -1161,7 +1176,6 @@ def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
     img = Image.new("RGB", (w, h), (15, 23, 42))
     draw = ImageDraw.Draw(img)
 
-    # Clean pitch/stadium accent bands
     for y in range(h):
         ratio = y / max(1, h - 1)
         r = int(15 + ratio * 12)
@@ -1287,6 +1301,7 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     out_buf = io.BytesIO()
     final_img.save(out_buf, format="JPEG", quality=88, optimize=True)
     return out_buf.getvalue()
+
 
 def _send_telegram_photo_with_markup(
     bot_token: str,
@@ -1417,11 +1432,8 @@ def _clean_sports_output_text(text: str) -> str:
         return ""
     txt = re.sub(r"\*\*+", "", txt)
     txt = re.sub(r"\s*\[(?:Verified|Deduced|Unverified)\]\s*", " ", txt, flags=re.IGNORECASE)
-    # Remove Thai script characters if accidentally emitted
     txt = re.sub(r"[\u0E00-\u0E7F]+", "", txt)
-    # Remove stray combining marks / broken diacritics outside Myanmar/Latin blocks
     txt = re.sub(r"[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF]+", "", txt)
-    # Collapse duplicate parenthetical English names like "Moises Caicedo (Moises Caicedo)"
     txt = re.sub(r"\b([A-Za-z][A-Za-z0-9 .'\-]+?)\s*\(\1\)", r"\1", txt)
     replacements = {
         "တိုက်ရိုက်ထုတ်လွှင့်မှု": "Broadcast",
@@ -1444,6 +1456,7 @@ def _clean_sports_output_text(text: str) -> str:
 def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: str = "preview") -> dict:
     now_str = _now_mm_str()
     today_mm = bundle.get("today_mm") or _now_mm_dt().strftime("%Y-%m-%d")
+    yest_mm = bundle.get("yesterday_mm") or (_now_mm_dt() - timedelta(days=1)).strftime("%Y-%m-%d")
     tomorrow_mm = bundle.get("tomorrow_mm") or (_now_mm_dt() + timedelta(days=1)).strftime("%Y-%m-%d")
     mode_norm = _normalize_mode(mode)
     target_platform = _normalize_single_platform(platforms)
@@ -1504,9 +1517,9 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "- ရှည်လျားတဲ့ ခန့်မှန်းချက်အရှည်ကြီး မရေးဘဲ ဖတ်ရလွယ်ပြီး ထိမိတဲ့ paragraph တိုများဖြင့် ရေးပါ၊ အဆုံးသတ်မှာ ပရိသတ်တွေ ဝင်ငြင်း/စနောက်ကြမယ့် မေးခွန်းတစ်ခု ထည့်ပါ။"
         ),
         "results_odds": (
-            f"လက်ရှိ မြန်မာစံတော်ချိန်ရက်စွဲမှာ ({today_mm}) ဖြစ်ပြီး ယမန်နေ့ရက်စွဲမှာ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ဖြစ်သည်။\n"
-            f"ယူရမယ့် အချိန်အပိုင်းအခြားမှာ မြန်မာစံတော်ချိန် (MMT +06:30) အရ ယမန်နေ့ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ညနေ 3:00 (15:00 MMT) မှ စတင်၍ ယနေ့ ({today_mm}) မနက် 6:30 (06:30 MMT) အတွင်း အမှန်တကယ် ပြီးဆုံးခဲ့သော (Full Time / FT) ပွဲစဉ်များသာ ဖြစ်သည်။\n"
-            f"Verified-Finished-Matches-In-MMT-Window ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')} 15:00 MMT မှ {today_mm} 06:30 MMT) ထဲတွင် ပါရှိသော ပွဲများကိုသာ အဓိက ယူပါ။ ထို window ပြင်ပရှိ ပွဲဟောင်းများ သို့မဟုတ် Supplementary-Search-Reports ထဲက ရက်စွဲ/အချိန် မကိုက်ညီသော ပွဲများကို လုံးဝ မထည့်ပါနှင့်။\n"
+            f"လက်ရှိ မြန်မာစံတော်ချိန်ရက်စွဲမှာ ({today_mm}) ဖြစ်ပြီး ယမန်နေ့ရက်စွဲမှာ ({yest_mm}) ဖြစ်သည်။\n"
+            f"ယူရမယ့် အချိန်အပိုင်းအခြားမှာ မြန်မာစံတော်ချိန် (MMT +06:30) အရ ယမန်နေ့ ({yest_mm}) ညနေ 3:00 (15:00 MMT) မှ စတင်၍ ယနေ့ ({today_mm}) မနက် 6:30 (06:30 MMT) အတွင်း အမှန်တကယ် ပြီးဆုံးခဲ့သော (Full Time / FT) ပွဲစဉ်များသာ ဖြစ်သည်။\n"
+            f"Verified-Finished-Matches-In-MMT-Window ({yest_mm} 15:00 MMT မှ {today_mm} 06:30 MMT) ထဲတွင် ပြီးဆုံးခဲ့သည့် ပွဲများ ပါရှိလျှင် ထိုပွဲများကိုသာ ဖော်ပြပါ။ ထို window ပြင်ပရှိ ပွဲဟောင်းများ သို့မဟုတ် ရက်စွဲ/အချိန် မကိုက်ညီသော ပွဲများကို လုံးဝ မထည့်ပါနှင့်။\n"
             "အပေါ်နိဒါန်းစာ၊ အောက်သုံးသပ်ချက် section၊ နောက်ဆက်တွဲစာကြောင်း သို့မဟုတ် ရှည်လျားသော စကားပြေများ လုံးဝ မရေးပါနှင့်။\n"
             "အောက်ပါ format အတိုင်းသာ တိတိကျကျ ဖော်ပြပါ:\n"
             "📊 ယမန်နေ့ <League/Cup Name> ပွဲပြီးရလဒ်များ\n\n"
@@ -1515,8 +1528,8 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "- 🟥 Red Card Player Minute'\n"
             "- ပေါက်ဈေး: 1.62 / 4.42 / 4.90\n\n"
             "စည်းမျဉ်းများ:\n"
-            "- ပွဲတစ်ပွဲချင်းစီ၏ ဂိုးသွင်းသူ၊ မိနစ်၊ assist နှင့် red card များကို Verified-Finished-Matches-In-MMT-Window သို့မဟုတ် Supplementary-Search-Reports ထဲတွင် တွေ့ရှိသည့်အတိုင်း '- ⚽ Scorer Minute' (Assist Name)' သို့မဟုတ် '- ⚽ Scorer Minute'' ဖြင့် ဖော်ပြပါ။\n"
-            "- ဂိုးသွင်းသူ/မိနစ် အချက်အလက် မရှိလျှင် '- ⚽' လိုင်းကို လုံးဝ မထည့်ပါနှင့်။\n"
+            "- Verified-Finished-Matches-In-MMT-Window ထဲတွင် '- ⚽ ...' နှင့် '- 🟥 ...' ပါရှိလျှင် သက်ဆိုင်ရာပွဲအောက်တွင် တစ်ခုချင်းစီ ထည့်ဖော်ပြပါ؛ Supplementary-Goalscorer-Search-Reports ထဲတွင်လည်း ထိုပွဲအတွက် ဂိုးသွင်းသူ/မိနစ်/assist သေချာပါရှိလျှင် ထပ်ပေါင်းထည့်ပါ။\n"
+            "- ဂိုးသွင်းသူ/မိနစ် အချက်အလက် မရှိလျှင် '- ⚽' လိုင်းကို လုံးဝ မထည့်ပါနှင့် (မလုပ်ကြံပါနှင့်)။\n"
             "- ပေါက်ဈေး ကို 1 / X / 2 ဈေးကိန်းဂဏန်း ၃ ခု တွေ့ရှိလျှင် '- ပေါက်ဈေး: X.XX / Y.YY / Z.ZZ' ဟု ရေးပါ (မတွေ့လျှင် '- ပေါက်ဈေး: မတွေ့ရှိပါ')။ '- ⚽' ဘေးတွင် ပေါက်ဈေးဂဏန်းများ လုံးဝ မရေးပါနှင့်။\n"
             "- အသင်း/ကစားသမား နာမည်များကို English အတိုင်းသာ ရေးပါ။"
         ),
@@ -1570,12 +1583,13 @@ Platform ညွှန်ကြားချက်:
 
 [Additional Sports Sources Data]:
 {(bundle["extra"] or "")[:6000]}
+
 စည်းမျဉ်းများ:
 1. အခြား platform များအတွက် script/draft များ မရေးပါနှင့်။ "{target_platform}" တစ်ခုတည်းအတွက်သာ ထုတ်ပေးပါ။
 2. Topic / အသင်း / ပွဲစဉ်နှင့် တိုက်ရိုက်မသက်ဆိုင်သော အခြားအသင်း/ပွဲစဉ်/ကစားသမား သတင်းများကို ရောမထည့်ပါနှင့်။
 3. ပေးထားသော data ထဲမှ အချက်အလက်၊ stats၊ ရလဒ်၊ H2H၊ ဒဏ်ရာ/ပွဲပယ်၊ လူစာရင်း နှင့် pundit/သုံးသပ်ချက်များကို အခြေခံ၍ ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ။ Data ထဲတွင် မပါသော ရလဒ်/ကိန်းဂဏန်း/ပွဲချိန်ကို လုပ်ကြံမရေးပါနှင့်။ ပွဲချိန် (kickoff time) ကို ဖော်ပြရလျှင် မြန်မာစံတော်ချိန် (MMT, +06:30) ဖြင့်သာ ရေးပါ။
-4. စာသားအားလုံး (ခေါင်းစဉ်၊ အချက်အလက်၊ စကားပြေများ) ကို သဘာဝကျပြီး ပရော်ဖက်ရှင်နယ်ဆန်သော မြန်မာဘာသာဖြင့် ရေးပါ။ — English စာပိုဒ်/အသေးစိတ်များ မရေးပါနှင့်။ သို့သော် English နာမည်များ (အသင်းအမည်၊ ကစားသမားအမည်၊ နည်းပြအမည်၊ pundit/analyst အမည်၊ ကွင်းအမည်၊ ပြိုင်ပွဲအမည်၊ channel/broadcast အမည်များ — ဥပမာ Manchester United, Manchester City, Chelsea, Arsenal, Liverpool, Real Madrid, Barcelona, Premier League, Sky Sports) ကို မြန်မာစာလုံးပေါင်း ဘာသာပြန်/အသံထွက် မရေးပါနှင့်၊ မြန်မာနာမည်နှင့် English နာမည် နှစ်မျိုးတွဲ မရေးပါနှင့်။ English အတိုင်း တစ်မျိုးတည်း တိတိကျကျ ထည့်ရေးပါ။
-5. အပိုပြောစကားများ၊ နိဒါန်း/နိဂုံး စကားပိုများနှင့် မလိုအပ်သော စာလုံးများကို လျှော့ချပြီး လိုရင်းထိမိစွာ ရေးပါ။ Selected Mode က preview ဖြစ်မှသာ နောက်ဆုံးတွင် ခန့်မှန်းရလဒ် တစ်ခု ထည့်ပါ။ preview မဟုတ်လျှင် (ဥပမာ post mode) နောက်ဆုံးတွင် ပွဲကြို ခန့်မှန်းရလဒ် လုံးဝ မထည့်ပါနှင့်။
+4. စာသားအားလုံး (ခေါင်းစဉ်၊ အချက်အလက်၊ စကားပြေများ) ကို သဘာဝကျပြီး ပရော်ဖက်ရှင်နယ်ဆန်သော မြန်မာဘာသာဖြင့် ရေးပါ။ — English စာပိုဒ်/အသေးစိတ်များ မရေးပါနှင့်။ သို့သော် English နာမည်များ (အသင်းအမည်၊ ကစားသမားအမည်၊ နည်းပြအမည်၊ pundit/analyst အမည်၊ ကွင်းအမည်၊ ပြိုင်ပွဲအမည်၊ channel/broadcast အမည်များ) ကို မြန်မာစာလုံးပေါင်း ဘာသာပြန်/အသံထွက် မရေးပါနှင့်၊ မြန်မာနာမည်နှင့် English နာမည် နှစ်မျိုးတွဲ မရေးပါနှင့်။ English အတိုင်း တစ်မျိုးတည်း တိတိကျကျ ထည့်ရေးပါ။
+5. အပိုပြောစကားများ၊ နိဒါန်း/နိဂုံး စကားပိုများနှင့် မလိုအပ်သော စာလုံးများကို လျှော့ချပြီး လိုရင်းထိမိစွာ ရေးပါ။ Selected Mode က preview ဖြစ်မှသာ နောက်ဆုံးတွင် ခန့်မှန်းရလဒ် တစ်ခု ထည့်ပါ။ preview မဟုတ်လျှင် နောက်ဆုံးတွင် ပွဲကြို ခန့်မှန်းရလဒ် လုံးဝ မထည့်ပါနှင့်။
 6. ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ 'မောင်' ဟု မသုံးပါနှင့်။ ထိုင်းစာလုံး သို့မဟုတ် စာလုံးပျက်များ လုံးဝ မပါစေရပါ။
 7. JSON format တစ်ခုတည်းဖြင့် အောက်ပါ key နှစ်ခုသာ ပြန်ဖြေပါ:
 {{
@@ -1640,56 +1654,6 @@ def _process_one_job(job: dict):
         bundle = _collect_sports_bundle(topic, mode=mode)
         pkg = _build_media_package(topic, [single_platform], bundle, mode=mode)
 
-        mode_tag_map = {
-            "predictions": "#ဘောလုံးခန့်မှန်းချက် #အားကစား",
-            "preview": "#ပွဲကြိုသုံးသပ်ချက် #ဘောလုံးသတင်း",
-            "post": "#ပွဲပြီးသုံးသပ်ချက် #ဘောလုံး",
-            "news": "#ဘောလုံးသတင်း #အားကစားသတင်း",
-            "transfers": "#အပြောင်းအရွှေ့ #ဘောလုံးသတင်း",
-            "daily": "#နေ့စဉ်သတင်း #ဘောလုံးသတင်း",
-            "debate": "#ဘောလုံးဆွေးနွေးခန်း #ဘောလုံး",
-            "live": "#တိုက်ရိုက်ရလဒ် #ဘောလုံး",
-            "breaking": "#နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း",
-            "banter": "#ပွဲရှာမယ် #ဘောလုံး",
-            "results_odds": "#ပွဲပြီးရလဒ် #ဘောလုံး",
-        }
-        topic_low = (topic or "").lower()
-        if any(k in topic_low for k in ("premier", "epl")):
-            league_tag = "#ပရီးမီးယားလိဂ်"
-        elif any(k in topic_low for k in ("la liga", "laliga")):
-            league_tag = "#လာလီဂါ"
-        elif "bundesliga" in topic_low:
-            league_tag = "#ဘွန်ဒက်စ်လီဂါ"
-        elif "serie a" in topic_low:
-            league_tag = "#စီးရီးအေ"
-        elif any(k in topic_low for k in ("champions league", "ucl")):
-            league_tag = "#ချန်ပီယံလိဂ်"
-        else:
-            league_tag = "#ဘောလုံးပွဲ"
-
-        # Derive topic tags dynamically from the searched topic itself
-        skip_tokens = {
-            "today", "tomorrow", "live", "news", "preview", "post", "match",
-            "vs", "v", "fc", "cf", "afc", "sc", "united", "city", "the", "and",
-            "for", "in", "on", "of", "to", "with", "transfer", "transfers",
-            "breaking", "predictions", "prediction", "debate", "daily",
-        }
-        topic_tags: list[str] = []
-        for raw_part in re.split(r"\bvs\b|\bv\b|,|/|\|", topic or "", flags=re.I):
-            cleaned_words = [
-                re.sub(r"[^A-Za-z0-9]+", "", w)
-                for w in raw_part.strip().split()
-            ]
-            kept = [w.capitalize() for w in cleaned_words if w and w.lower() not in skip_tokens and len(w) >= 2]
-            if kept:
-                tag_str = "#" + "".join(kept[:2])
-                if tag_str not in topic_tags and len(tag_str) > 1:
-                    topic_tags.append(tag_str)
-            if len(topic_tags) >= 2:
-                break
-
-        topic_tags_str = (" " + " ".join(topic_tags)) if topic_tags else ""
-        hashtags_line = f"#Thebroadcaster {league_tag} {mode_tag_map.get(mode, '#ဘောလုံးသတင်း')}{topic_tags_str}"
         body_txt = (pkg.get("content") or "").strip()
         dup_patterns = [
             r"^မင်္ဂလာပါရှင်\s*\n+",
@@ -1700,7 +1664,6 @@ def _process_one_job(job: dict):
         for pat in dup_patterns:
             body_txt = re.sub(pat, "", body_txt, count=1).strip()
 
-        # Remove any existing 'သင်ဇာ' inside body so 'သင်ဇာ' appears once at the closing sign-off
         body_txt = re.sub(r"သင်ဇာ့ရဲ့\s*page\s*ကို", "ဒီ page ကို", body_txt)
         body_txt = re.sub(r"သင်ဇာ့?", "", body_txt)
         body_txt = re.sub(r"[ \t]{2,}", " ", body_txt)
@@ -1753,7 +1716,6 @@ def _process_one_job(job: dict):
             clean_res = re.sub(r"\n*ယမန်နေ့ ရလဒ်တွေထဲမှာ[^\n]*", "", clean_res).strip()
             clean_res = re.sub(r"\n*သဘောကျတယ်ဆို ဒီ page ကို Like and Follow[^\n]*", "", clean_res).strip()
             clean_res = re.sub(r"(?:\n*#[A-Za-z0-9_\u1000-\u109F]+(?:\s+#[A-Za-z0-9_\u1000-\u109F]+)*)+\s*$", "", clean_res).strip()
-            # Fix malformed "- ⚽ 1.68 / 1.90 / 1.48" lines into "- ပေါက်ဈေး: ..." or drop if no player name
             fixed_lines = []
             for ln in clean_res.splitlines():
                 s_ln = ln.strip()
@@ -1768,7 +1730,6 @@ def _process_one_job(job: dict):
             one_line_end = "ယမန်နေ့ ရလဒ်တွေထဲမှာ ဘယ်ပွဲက အံ့အားအသင့်ဆုံး ဖြစ်ခဲ့လဲ။"
             full_msg = f"{clean_res}\n\n{one_line_end}\n\n#Thebroadcaster #ပွဲပြီးရလဒ် #ဘောလုံး".strip()
         else:
-            # Headline-first concise post for breaking / transfers / news / daily / predictions
             full_msg = body_txt.strip()
 
         if mode == "live" and single_platform == "facebook":
@@ -2022,9 +1983,6 @@ def _process_due_scheduled_jobs():
     except Exception as e:
         print(f"[sports_worker] Scheduled check error: {e}", flush=True)
 
-
-import hashlib
-import xml.etree.ElementTree as ET
 
 _BREAKING_RSS_FEEDS = [
     ("BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml"),
@@ -2310,11 +2268,11 @@ def _poll_breaking_news():
         except Exception as e:
             print(f"[sports_worker] Breaking news job error: {e}", flush=True)
 
+
 _LAST_LIVE_POLL_TS = 0.0
 
 
 def _poll_tracked_live_matches():
-
     global _LAST_LIVE_POLL_TS
     if not supabase or not FB_PAGE_ID or not FB_PAGE_ACCESS_TOKEN:
         return
@@ -2374,8 +2332,6 @@ def _poll_tracked_live_matches():
                 continue
 
             new_sig = fd_sig or gen_sig
-            # Only mark match finished if football-data explicitly reports FINISHED/AWARDED/COMPLETED
-            # or if there is no football-data match and no active live minute is present
             has_active_fd = bool(fd_sig and not fd_fin)
             is_fin = bool(fd_fin or (not has_active_fd and gen_fin and not re.search(r"\b\d{1,3}'\b", combined_snap)))
             changed = bool(new_sig and new_sig != prev_sig) or (new_msg.strip() != prev_msg.strip())
@@ -2506,71 +2462,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
