@@ -1597,6 +1597,34 @@ def _process_one_job(job: dict):
             if notify_token and req_by:
                 _send_telegram_text(notify_token, req_by, f"{live_msg}{fb_status_note}".strip())
         elif mode == "results_odds" and single_platform == "facebook":
+            yest_key = (
+                (bundle.get("yesterday_mm") if isinstance(bundle, dict) else "")
+                or (_now_mm_dt() - timedelta(days=1)).strftime("%Y-%m-%d")
+            )
+            ev_blob = f"{(bundle.get('livescore') if isinstance(bundle, dict) else '')} {(bundle.get('extra') if isinstance(bundle, dict) else '')}".lower()
+            has_real_res = bool(
+                (yest_key and yest_key in ev_blob)
+                or re.search(r"\b\d{1,2}\s*[-–:]\s*\d{1,2}\b", ev_blob)
+                or any(k in ev_blob for k in ("full time", "ft ", "goal", "scorer", "red card"))
+            )
+            force_post = os.getenv("FORCE_RESULTS_ODDS_POST", "").strip().lower() in ("1", "true", "yes")
+
+            if not has_real_res and not force_post:
+                skip_note = f"⏭️ Skipped daily results_odds ({yest_key}): ယမန်နေ့ ပွဲပြီးရလဒ် အချက်အလက် မတွေ့ရှိပါ။"
+                supabase.table("sports_media_jobs").update({
+                    "status": "skipped",
+                    "updated_at": _now_mm_dt().isoformat(),
+                    "source_bundle": bundle,
+                    "draft_message": full_msg,
+                    "output_facebook": full_msg,
+                    "error_log": "No match result data found for yesterday",
+                    "delivered": False,
+                }).eq("id", job_id).execute()
+                if notify_token and req_by:
+                    _send_telegram_text(notify_token, req_by, skip_note)
+                print(f"[sports_worker] {skip_note}", flush=True)
+                return
+
             ok_fb, fb_info, fb_post_id = _publish_facebook_feed(full_msg)
             now_done = _now_mm_dt().isoformat()
             if ok_fb:
@@ -2166,10 +2194,10 @@ def _poll_daily_results_odds():
     try:
         existing = (
             supabase.table("sports_media_jobs")
-            .select("id")
+            .select("id, status")
             .eq("job_type", "results_odds")
             .gte("created_at", f"{today_key}T00:00:00")
-            .limit(1)
+            .limit(5)
             .execute()
         )
         if existing.data:
@@ -2226,6 +2254,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
