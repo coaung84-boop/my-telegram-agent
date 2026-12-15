@@ -625,10 +625,14 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         livescore_txt = "\n".join([x for x in (ts_odds, ts_h2h_stats, ws_news, ws_1, ws_2) if x])
         extra_txt = ""
     elif mode_norm == "results_odds":
+        yest_weekday_en = yest_mm.strftime("%A")
+        yest_eng_date = yest_mm.strftime("%B %d %Y")
+        cur_eng_date = now_mm.strftime("%B %d %Y")
+        window_label = f"{yest_date} 15:00 MMT to {cur_date} 06:30 MMT"
         ts_yest_odds = _fetch_tipsomatic_day_odds(yest_date, league_hint=topic)
         ts_cur_odds = _fetch_tipsomatic_day_odds(cur_date, league_hint=topic)
         ts_search = _search_bucket_rich(
-            f"{topic} {yest_date} {cur_date} 1 X 2 odds results fixtures",
+            f"{topic} {yest_date} {cur_date} {yest_eng_date} {cur_eng_date} 1 X 2 odds results",
             ["tipsomatic.com"],
             "week",
             12,
@@ -639,22 +643,22 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             inspect_odds_pages=True,
         )
         ls_res = _search_bucket_rich(
-            f"{topic} full time result goals scored assisted by red card sent off {yest_date} {cur_date}",
+            f"{topic} results full time score goal minute assist red card {yest_date} {cur_date} {yest_eng_date} {cur_eng_date}",
             [LIVESCORE_DOMAIN, "bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com"],
             "week",
             15,
             "Results-Scorers",
-            1600,
+            1700,
             search_depth="advanced",
             topic_type="news",
         )
         ls_reports = _search_bucket_rich(
-            f"{topic} match report goal minute assist red card {yest_date}",
+            f"{topic} match report goals scored assist red card {yest_date} {cur_date} {yest_eng_date}",
             ["bbc.com", "skysports.com", "theguardian.com", "espn.com"],
             "week",
-            10,
+            12,
             "Match-Reports",
-            1500,
+            1600,
             search_depth="advanced",
             topic_type="news",
         )
@@ -667,6 +671,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             _cache_prematch_odds(yest_date, ts_search, competition=topic, source="tipsomatic_search")
         cached_odds = _load_cached_prematch_odds([yest_date, cur_date])
         odds_parts = [x for x in (
+            f"[Target-Result-Window-MMT]: {window_label} (Yesterday: {yest_date} {MYANMAR_WEEKDAYS[yest_mm.weekday()]}, Today morning cutoff: {cur_date} 06:30 MMT)",
             f"[Tipsomatic-Direct-{yest_date}]: {ts_yest_odds}" if ts_yest_odds else "",
             f"[Tipsomatic-Direct-{cur_date}]: {ts_cur_odds}" if ts_cur_odds else "",
             f"[Cached-Prematch-Odds]:\n{cached_odds}" if cached_odds else "",
@@ -690,6 +695,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     return {
         "date": cur_date,
         "today_mm": cur_date,
+        "yesterday_mm": yest_date,
         "tomorrow_mm": tom_date,
         "mode": mode_norm,
         "livescore": livescore_txt or "LiveScore data မတွေ့ပါ။",
@@ -1401,8 +1407,7 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "- ရှည်လျားတဲ့ ခန့်မှန်းချက်အရှည်ကြီး မရေးဘဲ ဖတ်ရလွယ်ပြီး ထိမိတဲ့ paragraph တိုများဖြင့် ရေးပါ၊ အဆုံးသတ်မှာ ပရိသတ်တွေ ဝင်ငြင်း/စနောက်ကြမယ့် မေးခွန်းတစ်ခု ထည့်ပါ။"
         ),
         "results_odds": (
-            "သုံးသပ်ချက်၊ ခန့်မှန်းချက်၊ အမြင် သို့မဟုတ် ရှည်လျားသော စကားပြေများ လုံးဝ မရေးပါနှင့်။\n"
-            "ပွဲပြီးရလဒ်၊ ဂိုးသွင်းသူ/assist/အနီကတ် နှင့် ပေါက်ဈေး ကိုသာ အောက်ပါ format အတိုင်း ဖော်ပြပါ:\n"
+            f"မြန်မာစံတော်ချိန် (MMT +06:30) အရ ယမန်နေ့ ({yest_date}) ညနေ/ညပိုင်းမှ စတင်၍ ယနေ့ ({cur_date}) မနက် ၀၆:၃၀ ခန့်အထိ အမှန်တကယ် ပြီးဆုံးခဲ့သော (Full Time / ပြီးပြီးသား) ပွဲစဉ်အားလုံးကို ဖော်ပြပါ။ ယနေ့ ({cur_date}) ညနေ/ညပိုင်းမှ ယှဉ်ပြိုင်မည့်ပွဲများ သို့မဟုတ် ရက်စွဲမကိုက်ညီသော ပွဲဟောင်းများကို လုံးဝ မထည့်ပါနှင့်။\n"
             "📊 ယမန်နေ့ <League/Cup Name> ပွဲပြီးရလဒ်များ\n\n"
             "• Home Team X - Y Away Team\n"
             "- ⚽ Scorer Minute' (Assist Name)\n"
@@ -1640,7 +1645,8 @@ def _process_one_job(job: dict):
         if mode in detailed_modes:
             full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
         elif mode == "results_odds":
-            clean_res = re.sub(r"\n*သဘောကျတယ်ဆို ဒီ page ကို Like and Follow[^\n]*", "", body_txt).strip()
+            clean_res = re.sub(r"\n*ယမန်နေ့ ရလဒ်တွေထဲမှာ[^\n]*", "", body_txt).strip()
+            clean_res = re.sub(r"\n*သဘောကျတယ်ဆို ဒီ page ကို Like and Follow[^\n]*", "", clean_res).strip()
             clean_res = re.sub(r"(?:\n*#[A-Za-z0-9_\u1000-\u109F]+(?:\s+#[A-Za-z0-9_\u1000-\u109F]+)*)+\s*$", "", clean_res).strip()
             full_msg = f"{clean_res}\n\n#Thebroadcaster #ပွဲပြီးရလဒ် #ဘောလုံး".strip()
         else:
