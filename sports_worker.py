@@ -663,7 +663,10 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             topic_type="news",
         )
         fd_events_txt = _collect_finished_fd_events_for_window(yest_date, cur_date)
-        ls_res = "\n".join([x for x in (f"[Football-Data-Events]:\n{fd_events_txt}" if fd_events_txt else "", ls_res, ls_reports) if x])
+        if fd_events_txt:
+            ls_res = f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]:\n{fd_events_txt}\n\n[Supplementary-Search-Reports]:\n{ls_res}\n{ls_reports}".strip()
+        else:
+            ls_res = "\n".join([x for x in (ls_res, ls_reports) if x])
         if ts_yest_odds:
             _cache_prematch_odds(yest_date, ts_yest_odds, competition=topic, source="tipsomatic")
         if ts_cur_odds:
@@ -825,6 +828,21 @@ def _fetch_football_data_match_events(match_id: int | str) -> str:
         return ""
 
 
+def _is_in_mmt_results_window(utc_raw: str, yest_date: str, cur_date: str) -> tuple[bool, str]:
+    if not utc_raw:
+        return False, ""
+    try:
+        dt_mm = datetime.fromisoformat(utc_raw.replace("Z", "+00:00")).astimezone(MM_TZ)
+        d_str = dt_mm.strftime("%Y-%m-%d")
+        in_win = (
+            (d_str == yest_date and dt_mm.hour >= 15)
+            or (d_str == cur_date and (dt_mm.hour < 6 or (dt_mm.hour == 6 and dt_mm.minute <= 30)))
+        )
+        return in_win, dt_mm.strftime("%Y-%m-%d %H:%M MMT")
+    except Exception:
+        return False, ""
+
+
 def _collect_finished_fd_events_for_window(yest_date: str, cur_date: str) -> str:
     if not FOOTBALL_DATA_API_TOKEN:
         return ""
@@ -840,26 +858,14 @@ def _collect_finished_fd_events_for_window(yest_date: str, cur_date: str) -> str
         status = str(m.get("status") or "").upper()
         if status not in ("FINISHED", "AWARDED", "COMPLETED"):
             continue
-        utc_raw = str(m.get("utcDate") or "")
-        if not utc_raw:
-            continue
-        try:
-            dt_mm = datetime.fromisoformat(utc_raw.replace("Z", "+00:00")).astimezone(MM_TZ)
-            d_str = dt_mm.strftime("%Y-%m-%d")
-            # Strict MMT window: yesterday 15:00 MMT up to today 06:30 MMT
-            in_win = (
-                (d_str == yest_date and dt_mm.hour >= 15)
-                or (d_str == cur_date and (dt_mm.hour < 6 or (dt_mm.hour == 6 and dt_mm.minute <= 30)))
-            )
-            if not in_win:
-                continue
-        except Exception:
+        in_win, mm_stamp = _is_in_mmt_results_window(str(m.get("utcDate") or ""), yest_date, cur_date)
+        if not in_win:
             continue
         seen_ids.add(mid)
         detail = _fetch_football_data_match_events(mid)
         if detail:
-            lines.append(f"[{dt_mm.strftime('%Y-%m-%d %H:%M MMT')}] {detail}")
-        if len(lines) >= 24:
+            lines.append(f"[{mm_stamp}] {detail}")
+        if len(lines) >= 30:
             break
     return "\n".join(lines)
 
@@ -2500,6 +2506,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
