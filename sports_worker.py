@@ -483,7 +483,6 @@ def _load_cached_prematch_odds(match_dates: list[str], limit: int = 30) -> str:
 
 
 def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
-    return f"{h}_vs_{a}".strip("_")
     now_mm = _now_mm_dt()
     yest_mm = now_mm - timedelta(days=1)
     tom_mm = now_mm + timedelta(days=1)
@@ -2348,6 +2347,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
