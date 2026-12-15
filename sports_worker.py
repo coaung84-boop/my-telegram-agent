@@ -1506,7 +1506,7 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
         "results_odds": (
             f"လက်ရှိ မြန်မာစံတော်ချိန်ရက်စွဲမှာ ({today_mm}) ဖြစ်ပြီး ယမန်နေ့ရက်စွဲမှာ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ဖြစ်သည်။\n"
             f"ယူရမယ့် အချိန်အပိုင်းအခြားမှာ မြန်မာစံတော်ချိန် (MMT +06:30) အရ ယမန်နေ့ ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')}) ညနေ 3:00 (15:00 MMT) မှ စတင်၍ ယနေ့ ({today_mm}) မနက် 6:30 (06:30 MMT) အတွင်း အမှန်တကယ် ပြီးဆုံးခဲ့သော (Full Time / FT) ပွဲစဉ်များသာ ဖြစ်သည်။\n"
-            f"ထို ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')} 15:00 MMT မှ {today_mm} 06:30 MMT) window ပြင်ပရှိ ပွဲဟောင်းများ သို့မဟုတ် ယနေ့ညနေ/ညပိုင်း ယှဉ်ပြိုင်မည့်ပွဲများကို လုံးဝ မထည့်ပါနှင့်။\n"
+            f"Verified-Finished-Matches-In-MMT-Window ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')} 15:00 MMT မှ {today_mm} 06:30 MMT) ထဲတွင် ပါရှိသော ပွဲများကိုသာ အဓိက ယူပါ။ ထို window ပြင်ပရှိ ပွဲဟောင်းများ သို့မဟုတ် Supplementary-Search-Reports ထဲက ရက်စွဲ/အချိန် မကိုက်ညီသော ပွဲများကို လုံးဝ မထည့်ပါနှင့်။\n"
             "အပေါ်နိဒါန်းစာ၊ အောက်သုံးသပ်ချက် section၊ နောက်ဆက်တွဲစာကြောင်း သို့မဟုတ် ရှည်လျားသော စကားပြေများ လုံးဝ မရေးပါနှင့်။\n"
             "အောက်ပါ format အတိုင်းသာ တိတိကျကျ ဖော်ပြပါ:\n"
             "📊 ယမန်နေ့ <League/Cup Name> ပွဲပြီးရလဒ်များ\n\n"
@@ -1514,9 +1514,9 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "- ⚽ Scorer Minute' (Assist Name)\n"
             "- 🟥 Red Card Player Minute'\n"
             "- ပေါက်ဈေး: 1.62 / 4.42 / 4.90\n\n"
-            f"စည်းမျဉ်းများ:\n"
-            f"- Football-Data-Events၊ LiveScore Data နှင့် Additional Sports Sources Data ({(_now_mm_dt() - timedelta(days=1)).strftime('%Y-%m-%d')} 15:00 MMT မှ {today_mm} 06:30 MMT) ထဲတွင် တွေ့ရှိသော ဂိုးသွင်းသူ (goalscorers)၊ မိနစ်၊ assist နှင့် red card / sending off အချက်အလက်များကို ပွဲစဉ်အောက်တွင် ထည့်ဖော်ပြပါ။\n"
-            "- ဂိုးသွင်းသူ/မိနစ်/assist/red card ပါရှိသော ပွဲများအတွက် '- ⚽ Scorer Minute' (Assist Name)' သို့မဟုတ် '- ⚽ Scorer Minute'' ဖြင့် ရှိသည့်အတိုင်း ထည့်ပါ (assist မပါလျှင် '- ⚽ Scorer Minute'' ဟုသာ ရေးပါ؛ ဂိုးသွင်းသူ/မိနစ် အချက်အလက် မရှိလျှင် '- ⚽' လိုင်းကို လုံးဝ မထည့်ပါနှင့်၊ မလုပ်ကြံပါနှင့်)။\n"
+            "စည်းမျဉ်းများ:\n"
+            "- ပွဲတစ်ပွဲချင်းစီ၏ ဂိုးသွင်းသူ၊ မိနစ်၊ assist နှင့် red card များကို Verified-Finished-Matches-In-MMT-Window သို့မဟုတ် Supplementary-Search-Reports ထဲတွင် တွေ့ရှိသည့်အတိုင်း '- ⚽ Scorer Minute' (Assist Name)' သို့မဟုတ် '- ⚽ Scorer Minute'' ဖြင့် ဖော်ပြပါ။\n"
+            "- ဂိုးသွင်းသူ/မိနစ် အချက်အလက် မရှိလျှင် '- ⚽' လိုင်းကို လုံးဝ မထည့်ပါနှင့်။\n"
             "- ပေါက်ဈေး ကို 1 / X / 2 ဈေးကိန်းဂဏန်း ၃ ခု တွေ့ရှိလျှင် '- ပေါက်ဈေး: X.XX / Y.YY / Z.ZZ' ဟု ရေးပါ (မတွေ့လျှင် '- ပေါက်ဈေး: မတွေ့ရှိပါ')။ '- ⚽' ဘေးတွင် ပေါက်ဈေးဂဏန်းများ လုံးဝ မရေးပါနှင့်။\n"
             "- အသင်း/ကစားသမား နာမည်များကို English အတိုင်းသာ ရေးပါ။"
         ),
@@ -2506,6 +2506,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
