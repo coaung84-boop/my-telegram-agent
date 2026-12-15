@@ -135,6 +135,9 @@ def _normalize_mode(raw_mode: str | None) -> str:
         "troll": "banter",
         "roast": "banter",
         "stir": "banter",
+        "results_odds": "results_odds",
+        "results": "results_odds",
+        "odds_results": "results_odds",
     }
     return mapping.get(m, "preview")
 
@@ -398,13 +401,11 @@ def _search_bucket_rich(
 
 def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     now_mm = _now_mm_dt()
+    yest_mm = now_mm - timedelta(days=1)
     tom_mm = now_mm + timedelta(days=1)
+    yest_date = yest_mm.strftime("%Y-%m-%d")
     cur_date = now_mm.strftime("%Y-%m-%d")
     tom_date = tom_mm.strftime("%Y-%m-%d")
-    cur_eng_date = now_mm.strftime("%d %B %Y")
-    tom_eng_date = tom_mm.strftime("%d %B %Y")
-    cur_weekday_en = now_mm.strftime("%A")
-    tom_weekday_en = tom_mm.strftime("%A")
     mode_norm = _normalize_mode(mode)
 
     mode_queries = {
@@ -443,6 +444,10 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         "breaking": (
             f"{topic} breaking news official transfer injury manager sacked deal {cur_date}",
             f"{topic} latest football breaking updates announcement {cur_date}",
+        ),
+        "results_odds": (
+            f"{topic} full time results scorers assists red card {yest_date} {cur_date}",
+            f"{topic} match results goals red card 1x2 odds {yest_date} {cur_date}",
         ),
     }
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
@@ -536,6 +541,37 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         )
         livescore_txt = "\n".join([x for x in (ts_odds, ts_h2h_stats, ws_news, ws_1, ws_2) if x])
         extra_txt = ""
+    elif mode_norm == "results_odds":
+        ts_yest_odds = _fetch_tipsomatic_day_odds(yest_date, league_hint=topic)
+        ts_cur_odds = _fetch_tipsomatic_day_odds(cur_date, league_hint=topic)
+        ts_search = _search_bucket_rich(
+            f"{topic} {yest_date} {cur_date} 1 X 2 odds results fixtures",
+            ["tipsomatic.com"],
+            "week",
+            12,
+            "Tipsomatic-ResultsOdds",
+            1800,
+            search_depth="advanced",
+            topic_type="general",
+            inspect_odds_pages=True,
+        )
+        ls_res = _search_bucket_rich(
+            f"{topic} results goals scorers assist red card {yest_date} {cur_date}",
+            [LIVESCORE_DOMAIN, "bbc.com", "skysports.com", "theguardian.com", "espn.com"],
+            "week",
+            12,
+            "Results-Scorers",
+            1200,
+            search_depth="advanced",
+            topic_type="news",
+        )
+        odds_parts = [x for x in (
+            f"[Tipsomatic-Direct-{yest_date}]: {ts_yest_odds}" if ts_yest_odds else "",
+            f"[Tipsomatic-Direct-{cur_date}]: {ts_cur_odds}" if ts_cur_odds else "",
+            ts_search,
+        ) if x]
+        livescore_txt = "\n".join(odds_parts) or "Odds data မတွေ့ပါ။"
+        extra_txt = ls_res or "Result data မတွေ့ပါ။"
     else:
         ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
         ls_2 = _search_bucket_rich(f"{topic} scores fixtures results lineups team news {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-NewsLineups", 1000)
@@ -1260,6 +1296,19 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "- Source data ထဲက တကယ်ဖြစ်ပျက်ခဲ့တဲ့ ရလဒ်၊ stats၊ form၊ ဒဏ်ရာ/ကစားပုံ သို့မဟုတ် pundit/manager မှတ်ချက်များကို အခြေခံပြီး စနောက်/ဆွပေးပါ (data ထဲ မပါတဲ့ အချက်အလက်၊ ရလဒ် သို့မဟုတ် quote ကို လုံးဝ မလုပ်ကြံပါနှင့်)။\n"
             "- ရှည်လျားတဲ့ ခန့်မှန်းချက်အရှည်ကြီး မရေးဘဲ ဖတ်ရလွယ်ပြီး ထိမိတဲ့ paragraph တိုများဖြင့် ရေးပါ၊ အဆုံးသတ်မှာ ပရိသတ်တွေ ဝင်ငြင်း/စနောက်ကြမယ့် မေးခွန်းတစ်ခု ထည့်ပါ။"
         ),
+        "results_odds": (
+            "သုံးသပ်ချက်၊ ခန့်မှန်းချက်၊ အမြင် သို့မဟုတ် ရှည်လျားသော စကားပြေများ လုံးဝ မရေးပါနှင့်။\n"
+            "ပွဲပြီးရလဒ် နှင့် ပေါက်ဈေး ကိုသာ အောက်ပါ format အတိုင်း ရိုးရိုးရှင်းရှင်း ဖော်ပြပါ:\n"
+            "📊 ယမန်နေ့ <League/Cup Name> ပွဲပြီးရလဒ်များ\n\n"
+            "• Home Team X - Y Away Team\n"
+            "- ⚽ Scorer Minute' (Assist Name)\n"
+            "- 🟥 Red Card Player Minute'\n"
+            "- ပေါက်ဈေး: 1.62 / 4.42 / 4.90\n\n"
+            "စည်းမျဉ်းများ:\n"
+            "- Data ထဲတွင် တကယ်ပါဝင်သော ပွဲရလဒ်၊ ဂိုးသွင်းသူ၊ မိနစ်၊ assist နှင့် အနီကတ်များကိုသာ ဖော်ပြပါ (မပါလျှင် လုပ်ကြံမရေးပါနှင့်၊ assist မပါလျှင် '- ⚽ Scorer Minute'' ဟုသာ ရေးပါ)။\n"
+            "- ပေါက်ဈေး ကို 1 / X / 2 ဈေးကိန်းဂဏန်း ၃ ခု တွေ့ရှိလျှင် 'ပေါက်ဈေး: X.XX / Y.YY / Z.ZZ' ဟု ရေးပါ (မတွေ့လျှင် 'ပေါက်ဈေး: မတွေ့ရှိပါ')။\n"
+            "- အသင်း/ကစားသမား နာမည်များကို English အတိုင်းသာ ရေးပါ။"
+        ),
         f"predictions": (
             f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် မြန်မာစံတော်ချိန် လက်ရှိအချိန် ({now_str})၊ ယနေ့ MM date ({today_mm}) နှင့် နောက်တစ်နေ့ MM date ({tomorrow_mm}) တို့ကို တိတိကျကျ အသုံးပြုပြီး ရှာဖွေစစ်ဆေးပါ။ "
             f"ဥရောပပွဲစဉ်များ၏ ညဦးပိုင်း၊ ညနက်ပိုင်း (late night) နှင့် နောက်တစ်နေ့ မနက်အစောပိုင်း (early morning MMT +06:30) ပွဲစဉ်များကိုလည်း MMT အချိန်အလိုက် မှန်ကန်စွာ စစ်ထုတ်ပါ။ "
@@ -1391,6 +1440,7 @@ def _process_one_job(job: dict):
             "live": "#တိုက်ရိုက်ရလဒ် #ဘောလုံး",
             "breaking": "#နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း",
             "banter": "#ပွဲရှာမယ် #ဘောလုံး",
+            "results_odds": "#ပွဲပြီးရလဒ် #ဘောလုံး",
         }
         topic_low = (topic or "").lower()
         if any(k in topic_low for k in ("premier", "epl")):
@@ -1452,6 +1502,7 @@ def _process_one_job(job: dict):
             "transfers": "ဒီ transfer သတင်းက အသင်းအတွက် တကယ်လိုအပ်တဲ့ ဖြည့်ဆည်းမှု ဖြစ်နိုင်လား။",
             "breaking": "ဒီသတင်းက ဘယ်လောက်အထိ သက်ရောက်မှု ရှိနိုင်လဲ။",
             "banter": "ဒီလိုအခြေအနေမျိုးမှာ ဘယ်သူ့ကို mention ခေါ်ဖို့ အရင်ဆုံးသတိရလဲ",
+            "results_odds": "ယမန်နေ့ ရလဒ်တွေထဲမှာ ဘယ်ပွဲက အံ့အားအသင့်ဆုံး ဖြစ်ခဲ့လဲ။",
             "news": "ဒီအခြေအနေအပေါ် ပရိသတ်တွေရဲ့ အမြင်ကို comment မှာ ပြောပြသွားပါဦး။",
             "daily": "ဒီနေ့သတင်းတွေထဲမှာ ဘယ်အကြောင်းအရာကို အစိတ်ဝင်စားဆုံးလဲ။",
             "predictions": "ဒီနေ့ပွဲစဉ်တွေထဲမှာ ဘယ်အသင်းတွေ အနိုင်ရမယ်လို့ ခန့်မှန်းမိလဲ။",
@@ -1483,6 +1534,10 @@ def _process_one_job(job: dict):
         detailed_modes = {"preview", "debate", "post"}
         if mode in detailed_modes:
             full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
+        elif mode == "results_odds":
+            clean_res = re.sub(r"\n*သဘောကျတယ်ဆို ဒီ page ကို Like and Follow[^\n]*", "", body_txt).strip()
+            clean_res = re.sub(r"\n*#[A-Za-z0-9_\u1000-\u109F\s]+$", "", clean_res).strip()
+            full_msg = f"{clean_res}\n\n#Thebroadcaster #ပွဲပြီးရလဒ် #ဘောလုံး".strip()
         else:
             # Headline-first concise post for breaking / transfers / news / daily / predictions
             full_msg = body_txt.strip()
@@ -1541,6 +1596,35 @@ def _process_one_job(job: dict):
             }).eq("id", job_id).execute()
             if notify_token and req_by:
                 _send_telegram_text(notify_token, req_by, f"{live_msg}{fb_status_note}".strip())
+        elif mode == "results_odds" and single_platform == "facebook":
+            ok_fb, fb_info, fb_post_id = _publish_facebook_feed(full_msg)
+            now_done = _now_mm_dt().isoformat()
+            if ok_fb:
+                supabase.table("sports_media_jobs").update({
+                    "status": "published",
+                    "fb_post_id": fb_post_id,
+                    "updated_at": now_done,
+                    "source_bundle": bundle,
+                    "draft_message": full_msg,
+                    "output_facebook": full_msg,
+                    "media_prompts": pkg["media_prompts"],
+                    "delivered": True,
+                }).eq("id", job_id).execute()
+                if notify_token and req_by:
+                    _send_telegram_text(notify_token, req_by, f"✅ Auto-Published FB Post (Job #{job_id})\n{fb_info}\n\n{full_msg}")
+            else:
+                supabase.table("sports_media_jobs").update({
+                    "status": "failed",
+                    "error_log": fb_info[:300],
+                    "updated_at": now_done,
+                    "source_bundle": bundle,
+                    "draft_message": full_msg,
+                    "output_facebook": full_msg,
+                    "media_prompts": pkg["media_prompts"],
+                    "delivered": False,
+                }).eq("id", job_id).execute()
+                if notify_token and req_by:
+                    _send_telegram_text(notify_token, req_by, f"❌ Auto-Publish FB Failed (Job #{job_id}): {fb_info}")
         elif single_platform == "facebook":
             first_hook = ""
             if mode == "banter":
@@ -2065,12 +2149,57 @@ def _poll_tracked_live_matches():
             print(f"[sports_worker] Live poll error ({topic_lbl}): {e_item}", flush=True)
 
 
+_LAST_DAILY_RESULTS_DATE = ""
+
+
+def _poll_daily_results_odds():
+    global _LAST_DAILY_RESULTS_DATE
+    if not supabase or not ADMIN_USER_ID:
+        return
+    now_mm = _now_mm_dt()
+    if now_mm.hour != 7 or now_mm.minute >= 15:
+        return
+    today_key = now_mm.strftime("%Y-%m-%d")
+    if _LAST_DAILY_RESULTS_DATE == today_key:
+        return
+
+    try:
+        existing = (
+            supabase.table("sports_media_jobs")
+            .select("id")
+            .eq("job_type", "results_odds")
+            .gte("created_at", f"{today_key}T00:00:00")
+            .limit(1)
+            .execute()
+        )
+        if existing.data:
+            _LAST_DAILY_RESULTS_DATE = today_key
+            return
+
+        yest_str = (now_mm - timedelta(days=1)).strftime("%Y-%m-%d")
+        topic_txt = f"Premier League La Liga Serie A Bundesliga Ligue 1 Champions League Europa League Conference League domestic cup results {yest_str}"
+        supabase.table("sports_media_jobs").insert({
+            "requested_by": int(ADMIN_USER_ID),
+            "topic": topic_txt[:250],
+            "platforms": ["facebook"],
+            "job_type": "results_odds",
+            "status": "queued",
+            "delivered": False,
+            "updated_at": now_mm.isoformat(),
+        }).execute()
+        _LAST_DAILY_RESULTS_DATE = today_key
+        print(f"[sports_worker] Enqueued daily 07:00 MMT results_odds job for {today_key}", flush=True)
+    except Exception as e:
+        print(f"[sports_worker] Daily results_odds enqueue error: {e}", flush=True)
+
+
 async def _worker_loop():
     print("[sports_worker] Loop started.", flush=True)
     while True:
         try:
             if supabase:
                 await asyncio.to_thread(_process_due_scheduled_jobs)
+                await asyncio.to_thread(_poll_daily_results_odds)
                 await asyncio.to_thread(_poll_tracked_live_matches)
                 await asyncio.to_thread(_poll_breaking_news)
                 res = await asyncio.to_thread(
