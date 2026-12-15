@@ -1,8 +1,6 @@
 import os
-import re
-import time
 import threading
-from datetime import datetime, timedelta
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from sports_data import (
@@ -13,7 +11,6 @@ from sports_data import (
     _now_mm_dt,
     _now_mm_str,
     _normalize_mode,
-    _normalize_single_platform,
     _collect_live_match_snapshot,
     _match_football_data_event,
     _fetch_football_data_match_events,
@@ -116,19 +113,25 @@ def _notify_user_with_approval(job: dict, text: str, photo_bytes: bytes | None =
     _send_telegram_with_markup(chat_id, text, markup)
 
 
-def _upsert_live_tracker(job: dict, match_key: str, fb_post_id: str | None, last_sig: str, is_finished: bool):
+def _upsert_live_tracker(
+    job: dict,
+    match_key: str,
+    fb_post_id: str | None,
+    last_sig: str,
+    is_finished: bool,
+    last_message: str = "",
+):
     if not supabase:
         return
     now_iso = _now_mm_dt().isoformat()
-    chat_id = job.get("requested_by") or (int(ADMIN_USER_ID) if ADMIN_USER_ID.isdigit() else None)
     row = {
         "match_key": match_key,
         "topic": (job.get("topic") or "")[:200],
-        "job_id": job.get("id"),
-        "requested_by": chat_id,
         "fb_post_id": fb_post_id,
+        "last_message": (last_message or "")[:2000],
         "last_signature": last_sig[:500],
-        "is_finished": bool(is_finished),
+        "is_tracking": not bool(is_finished),
+        "last_checked_at": now_iso,
         "updated_at": now_iso,
     }
     try:
@@ -146,7 +149,7 @@ def _process_one_job(job: dict):
     if not topic:
         _mark_job(job_id, {
             "status": "failed",
-            "error_message": "Topic is empty",
+            "error_log": "Topic is empty",
             "updated_at": _now_mm_dt().isoformat(),
         })
         return
@@ -175,15 +178,23 @@ def _process_one_job(job: dict):
             )
             match_key = _normalize_live_match_key(topic)
             sig = fd_sig or f"snap:{hash(snap[:1200])}"
-            _upsert_live_tracker(job, match_key, fb_ref if fb_ok else None, sig, is_fin)
+            _upsert_live_tracker(
+                job,
+                match_key,
+                fb_ref if fb_ok else None,
+                sig,
+                is_fin,
+                last_message=msg,
+            )
 
             if fb_ok:
                 _mark_job(job_id, {
                     "status": "published",
                     "delivered": True,
                     "fb_post_id": fb_ref,
-                    "fb_caption": msg[:2150],
-                    "error_message": None,
+                    "draft_message": msg[:2150],
+                    "output_facebook": msg[:2150],
+                    "error_log": None,
                     "updated_at": _now_mm_dt().isoformat(),
                 })
                 _notify_user(
@@ -197,8 +208,8 @@ def _process_one_job(job: dict):
                 _mark_job(job_id, {
                     "status": "failed",
                     "delivered": False,
-                    "fb_caption": msg[:2150],
-                    "error_message": f"FB live post failed: {fb_ref}",
+                    "draft_message": msg[:2150],
+                    "error_log": f"FB live post failed: {fb_ref}",
                     "updated_at": _now_mm_dt().isoformat(),
                 })
                 _notify_user(job, f"❌ Live FB တင်မရပါ (Job #{job_id}): {fb_ref}")
@@ -211,8 +222,9 @@ def _process_one_job(job: dict):
             _mark_job(job_id, {
                 "status": "done",
                 "delivered": True,
-                "fb_caption": fb_caption[:2150],
-                "error_message": None,
+                "draft_message": fb_caption[:2150],
+                "output_facebook": fb_caption[:2150],
+                "error_log": None,
                 "updated_at": _now_mm_dt().isoformat(),
             })
             _notify_user(
@@ -227,8 +239,9 @@ def _process_one_job(job: dict):
             _mark_job(job_id, {
                 "status": "pending_approval",
                 "delivered": False,
-                "fb_caption": fb_caption[:2150],
-                "error_message": None,
+                "draft_message": fb_caption[:2150],
+                "output_facebook": fb_caption[:2150],
+                "error_log": None,
                 "updated_at": _now_mm_dt().isoformat(),
             })
             _notify_user_with_approval(
@@ -246,8 +259,9 @@ def _process_one_job(job: dict):
                 "status": "published",
                 "delivered": True,
                 "fb_post_id": fb_ref,
-                "fb_caption": fb_caption[:2150],
-                "error_message": None,
+                "draft_message": fb_caption[:2150],
+                "output_facebook": fb_caption[:2150],
+                "error_log": None,
                 "updated_at": _now_mm_dt().isoformat(),
             })
             _notify_user(
@@ -260,8 +274,8 @@ def _process_one_job(job: dict):
             _mark_job(job_id, {
                 "status": "failed",
                 "delivered": False,
-                "fb_caption": fb_caption[:2150],
-                "error_message": f"FB publish failed: {fb_ref}",
+                "draft_message": fb_caption[:2150],
+                "error_log": f"FB publish failed: {fb_ref}",
                 "updated_at": _now_mm_dt().isoformat(),
             })
             _notify_user(job, f"❌ Facebook တင်မရပါ (Job #{job_id}): {fb_ref}")
@@ -271,7 +285,7 @@ def _process_one_job(job: dict):
         _mark_job(job_id, {
             "status": "failed",
             "delivered": False,
-            "error_message": str(e)[:500],
+            "error_log": str(e)[:500],
             "updated_at": _now_mm_dt().isoformat(),
         })
         _notify_user(job, f"❌ Sports job #{job_id} error: {str(e)[:300]}")
@@ -286,8 +300,8 @@ def _process_due_scheduled_jobs():
             supabase.table("sports_media_jobs")
             .select("*")
             .eq("status", "scheduled")
-            .lte("scheduled_for", now_iso)
-            .order("scheduled_for", desc=False)
+            .lte("scheduled_at", now_iso)
+            .order("scheduled_at", desc=False)
             .limit(5)
             .execute()
         )
@@ -308,7 +322,7 @@ def _poll_tracked_live_matches():
         res = (
             supabase.table("sports_live_posts")
             .select("*")
-            .eq("is_finished", False)
+            .eq("is_tracking", True)
             .order("updated_at", desc=False)
             .limit(5)
             .execute()
@@ -342,21 +356,17 @@ def _poll_tracked_live_matches():
             )
             if fb_ok:
                 _upsert_live_tracker(
-                    {
-                        "id": row.get("job_id"),
-                        "topic": topic,
-                        "requested_by": row.get("requested_by"),
-                    },
+                    {"topic": topic},
                     row.get("match_key") or _normalize_live_match_key(topic),
                     fb_ref,
                     new_sig,
                     is_fin,
+                    last_message=msg,
                 )
-                chat_id = row.get("requested_by") or ADMIN_USER_ID
-                if chat_id:
+                if ADMIN_USER_ID:
                     verb = "Edit" if edited else "New Post"
                     _send_telegram_text(
-                        chat_id,
+                        ADMIN_USER_ID,
                         f"⚽ Live Update ({verb}) • {topic}\nPost ID: {fb_ref}\n\n{msg[:1000]}",
                     )
     except Exception as e:
