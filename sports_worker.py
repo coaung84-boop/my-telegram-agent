@@ -459,6 +459,7 @@ def _process_one_job(job: dict):
             )
             has_formatted_match_line = bool(
                 re.search(r"(?:^|\n)[•\-]\s*[A-Za-z][^\n]{1,60}\s+\d{1,2}\s*[-–]\s*\d{1,2}\s+[A-Za-z][^\n]{1,60}", full_msg)
+                or re.search(r"(?:^|\n)[•\-]\s*[A-Za-z][^\n]{1,50}\s+\d{1,2}\s*[-–]\s*\d{1,2}\s+[A-Za-z][^\n]{1,50}", extra_blob)
             )
             no_match_phrasing = any(
                 w in full_msg
@@ -487,7 +488,7 @@ def _process_one_job(job: dict):
                     _send_telegram_text(notify_token, req_by, skip_note)
                 print(f"[sports_worker] {skip_note}", flush=True)
                 return
-                
+
             ok_fb, fb_info, fb_post_id = _publish_facebook_feed(full_msg)
             now_done = _now_mm_dt().isoformat()
             if ok_fb:
@@ -967,6 +968,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
