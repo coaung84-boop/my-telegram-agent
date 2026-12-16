@@ -621,19 +621,11 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
                 f"[Supplementary-Goalscorer-Search-Reports-In-Window]:\n"
                 f"{filtered_supp or 'None'}"
             ).strip()
-        else:
-            ls_res = (
-                f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]: None found in football-data feed.\n"
-                f"[Supplementary-Goalscorer-Search-Reports]:\n"
-                f"{ls_res}\n{ls_reports}"
-            ).strip()
         if ts_yest_odds:
             _cache_prematch_odds(yest_date, ts_yest_odds, competition=topic, source="tipsomatic")
-        if ts_cur_odds:
-            _cache_prematch_odds(cur_date, ts_cur_odds, competition=topic, source="tipsomatic")
         if ts_search:
             _cache_prematch_odds(yest_date, ts_search, competition=topic, source="tipsomatic_search")
-        cached_odds = _load_cached_prematch_odds([yest_date, cur_date])
+        cached_odds = _load_cached_prematch_odds([yest_date])
         ctx = _get_mm_date_context()
         date_guard_header = (
             f"[CURRENT_MMT_NOW]: {ctx['now_mm_str']}\n"
@@ -645,8 +637,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             date_guard_header.strip(),
             f"[Target-Result-Window-MMT]: {window_label} (Yesterday: {yest_date} {MYANMAR_WEEKDAYS[yest_mm.weekday()]}, Today morning cutoff: {cur_date} 06:30 MMT)",
             f"[Tipsomatic-Direct-{yest_date}]: {ts_yest_odds}" if ts_yest_odds else "",
-            f"[Tipsomatic-Direct-{cur_date}]: {ts_cur_odds}" if ts_cur_odds else "",
-            f"[Cached-Prematch-Odds]:\n{cached_odds}" if cached_odds else "",
+            f"[Cached-Prematch-Odds-{yest_date}]:\n{cached_odds}" if cached_odds else "",
             ts_search,
         ) if x]
         livescore_txt = "\n".join(odds_parts) or "Odds data မတွေ့ပါ။"
