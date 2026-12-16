@@ -230,10 +230,10 @@ def _fetch_tipsomatic_day_results_and_odds(date_str: str, league_hint: str = "")
         entries = []
         seen = set()
         for m in re.finditer(
-            r"([A-Za-z][A-Za-z0-9 .'\-&/]{1,28}?)\s+(\d{1,2})\s*[-–:]\s*(\d{1,2})\s+([A-Za-z][A-Za-z0-9 .'\-&/]{1,28}?)(?:\s+(?:FT|AET|PEN))?(?:\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2}))?",
+            r"([A-Z][A-Za-z0-9 .'\-&/]{1,30}?)\s+(\d{1,2})\s*[-–:]\s*(\d{1,2})\s+([A-Z][A-Za-z0-9 .'\-&/]{1,30}?)(?:\s+(?:FT|AET|PEN))?(?:\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2}))?",
             txt,
         ):
-            h_team = re.sub(r"^.*?\b([A-Z][A-Za-z0-9 .'\-&/]{1,26})$", r"\1", m.group(1)).strip()
+            h_team = re.sub(r"^.*?\b([A-Z][A-Za-z0-9 .'\-&/]{1,28})$", r"\1", m.group(1)).strip()
             g_h = m.group(2).strip()
             g_a = m.group(3).strip()
             a_team = m.group(4).strip()
@@ -1166,6 +1166,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
