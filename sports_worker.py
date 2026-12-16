@@ -682,11 +682,12 @@ def _poll_breaking_news():
         summary_txt = top_item.get("summary", "")
         url_txt = top_item.get("link", "")
 
+        today_mm_str = _now_mm_dt().strftime("%Y-%m-%d")
         tavily_extra = ""
         if tavily_client:
             try:
                 tavily_extra = _search_bucket_rich(
-                    f"{title} football breaking transfer injury news details",
+                    f"{title} football breaking transfer injury news {today_mm_str}",
                     EXTRA_SPORTS_DOMAINS,
                     time_range="day",
                     max_results=3,
