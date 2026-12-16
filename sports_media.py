@@ -13,8 +13,8 @@ from sports_data import (
     MYANMAR_WEEKDAYS,
     GEMINI_KEYS,
     GEMINI_MODELS,
-    TAVILY_API_KEY,
-    tavily_client,
+    TAVILY_API_KEYS,
+    tavily_search_with_fallback,
     _now_mm_dt,
     _normalize_mode,
 )
@@ -288,7 +288,7 @@ def _extract_ranked_image_urls(
 
 
 def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
-    if not tavily_client:
+    if not TAVILY_API_KEYS:
         return "", ""
     main_url = ""
     inset_url = ""
@@ -311,11 +311,11 @@ def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
         ranked_main: list[str] = []
         for q_m in queries_main:
             for t_mode in ("news", "general"):
-                res = tavily_client.search(
+                res = tavily_search_with_fallback(
                     query=q_m,
                     topic=t_mode,
-                    search_depth="advanced",
-                    max_results=10,
+                    search_depth="basic",
+                    max_results=8,
                     include_images=True,
                 )
                 for u in _extract_ranked_image_urls(res, bad_tokens, kw_tokens, is_inset=False):
@@ -337,11 +337,11 @@ def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
                 "football manager coach player portrait",
             ]
             for q_i in queries_inset:
-                res2 = tavily_client.search(
+                res2 = tavily_search_with_fallback(
                     query=q_i,
                     topic="news",
-                    search_depth="advanced",
-                    max_results=8,
+                    search_depth="basic",
+                    max_results=6,
                     include_images=True,
                 )
                 for u2 in _extract_ranked_image_urls(res2, bad_tokens, kw_tokens, is_inset=True):
@@ -353,7 +353,7 @@ def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
     except Exception as e:
         print(f"[sports_worker] Image search warning: {e}", flush=True)
     return main_url, inset_url
-    
+
 def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
     w, h = 1200, 630
     img = Image.new("RGB", (w, h), (15, 23, 42))
@@ -533,7 +533,7 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     out_buf = io.BytesIO()
     final_img.save(out_buf, format="JPEG", quality=88, optimize=True)
     return out_buf.getvalue()
-    
+
 def _clean_sports_output_text(text: str) -> str:
     txt = (text or "").strip()
     if not txt:
@@ -761,3 +761,7 @@ Platform ညွှန်ကြားချက်:
         "youtube": content_text if target_platform == "youtube" else "",
         "media_prompts": media_prompts,
     }
+
+
+
+
