@@ -61,6 +61,8 @@ def extract_direct_media_urls_from_page_debug(page_url: str, timeout: int = 15) 
 
     hdrs = dict(BROWSER_HEADERS)
     hdrs["Referer"] = "https://www.dasfootball.com/"
+    hdrs = dict(BROWSER_HEADERS)
+    hdrs["Referer"] = "https://www.dasfootball.com/"
     r = requests.get(page_url, headers=hdrs, timeout=timeout)
     r.raise_for_status()
     html = r.text or ""
@@ -414,26 +416,31 @@ def send_highlight_from_page_stateless(
 
     tmp_dir = tempfile.mkdtemp(prefix="tg_hl_")
     try:
-        last_title = ""
-        last_diag = ""
-        media_urls: list[str] = []
-        for cand_u in _candidate_page_urls(page_url):
-            try:
-                t_cand, u_cand, d_cand = extract_direct_media_urls_from_page_debug(cand_u)
-                if t_cand:
-                    last_title = t_cand
-                last_diag = d_cand
-                if u_cand:
-                    media_urls = u_cand
-                    break
-            except Exception as e_c:
-                code = getattr(getattr(e_c, "response", None), "status_code", "")
-                last_diag = f"err={type(e_c).__name__}:{code}" if code else f"err={type(e_c).__name__}"
-                continue
-        page_title = last_title
-        if not media_urls:
-            return False, f"No direct video URL found on page: {page_url} ({last_diag})"
-
+        clean_low = page_url.lower().split("?", 1)[0]
+        if clean_low.endswith((".mp4", ".m3u8", ".webm")):
+            page_title = "Match Highlights"
+            media_urls = [page_url]
+        else:
+            last_title = ""
+            last_diag = ""
+            media_urls: list[str] = []
+            for cand_u in _candidate_page_urls(page_url):
+                try:
+                    t_cand, u_cand, d_cand = extract_direct_media_urls_from_page_debug(cand_u)
+                    if t_cand:
+                        last_title = t_cand
+                    last_diag = d_cand
+                    if u_cand:
+                        media_urls = u_cand
+                        break
+                except Exception as e_c:
+                    code = getattr(getattr(e_c, "response", None), "status_code", "")
+                    last_diag = f"err={type(e_c).__name__}:{code}" if code else f"err={type(e_c).__name__}"
+                    continue
+            page_title = last_title
+            if not media_urls:
+                return False, f"No direct video URL found on page: {page_url} ({last_diag})"
+                
         chosen_url = ""
         known_size: int | None = None
         for mu in media_urls:
