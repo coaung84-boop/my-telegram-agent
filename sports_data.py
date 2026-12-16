@@ -4,6 +4,7 @@ import time
 import hashlib
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
+from email.utils import parsedate_to_datetime
 
 import requests
 from supabase import create_client
@@ -75,6 +76,57 @@ tavily_client = TavilyClient(api_key=TAVILY_API_KEY) if TAVILY_API_KEY else None
 
 def _now_mm_dt() -> datetime:
     return datetime.now(MM_TZ)
+
+
+def _get_mm_date_context() -> dict:
+    now_mm = _now_mm_dt()
+    yest_mm = now_mm - timedelta(days=1)
+    tom_mm = now_mm + timedelta(days=1)
+    yest_date = yest_mm.strftime("%Y-%m-%d")
+    cur_date = now_mm.strftime("%Y-%m-%d")
+    tom_date = tom_mm.strftime("%Y-%m-%d")
+    return {
+        "now_mm": now_mm,
+        "today_mm": cur_date,
+        "yesterday_mm": yest_date,
+        "tomorrow_mm": tom_date,
+        "today_eng": now_mm.strftime("%B %d %Y"),
+        "yesterday_eng": yest_mm.strftime("%B %d %Y"),
+        "tomorrow_eng": tom_mm.strftime("%B %d %Y"),
+        "today_weekday_en": now_mm.strftime("%A"),
+        "tomorrow_weekday_en": tom_mm.strftime("%A"),
+        "today_weekday_mm": MYANMAR_WEEKDAYS[now_mm.weekday()],
+        "yesterday_weekday_mm": MYANMAR_WEEKDAYS[yest_mm.weekday()],
+        "now_mm_str": now_mm.strftime(f"%Y-%m-%d ({MYANMAR_WEEKDAYS[now_mm.weekday()]}) %H:%M MMT (+06:30)"),
+        "results_window_mmt": f"{yest_date} 15:00 MMT to {cur_date} 06:30 MMT",
+    }
+
+
+def _parse_item_dt_mm(pub_raw: str) -> datetime | None:
+    s = (pub_raw or "").strip()
+    if not s:
+        return None
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return dt.replace(tzinfo=MM_TZ) if dt.tzinfo is None else dt.astimezone(MM_TZ)
+    except Exception:
+        pass
+    try:
+        dt = parsedate_to_datetime(s)
+        return dt.replace(tzinfo=MM_TZ) if dt.tzinfo is None else dt.astimezone(MM_TZ)
+    except Exception:
+        return None
+
+
+def _is_recent_breaking_item(item: dict, max_hours: float = 48.0) -> bool:
+    pub_raw = (item.get("published_at") or "").strip()
+    dt_mm = _parse_item_dt_mm(pub_raw)
+    if not dt_mm:
+        return True
+    age_hours = (_now_mm_dt() - dt_mm).total_seconds() / 3600.0
+    if age_hours < -6.0:
+        return False
+    return age_hours <= max_hours
 
 
 def _normalize_mode(raw_mode: str | None) -> str:
@@ -563,7 +615,15 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
         if ts_search:
             _cache_prematch_odds(yest_date, ts_search, competition=topic, source="tipsomatic_search")
         cached_odds = _load_cached_prematch_odds([yest_date, cur_date])
+        ctx = _get_mm_date_context()
+        date_guard_header = (
+            f"[CURRENT_MMT_NOW]: {ctx['now_mm_str']}\n"
+            f"[CURRENT_MMT_DATE]: {cur_date} ({ctx['today_weekday_mm']})\n"
+            f"[YESTERDAY_MMT_DATE]: {yest_date} ({ctx['yesterday_weekday_mm']})\n"
+            f"[ALLOWED_RESULTS_WINDOW_MMT]: {window_label}\n"
+        )
         odds_parts = [x for x in (
+            date_guard_header.strip(),
             f"[Target-Result-Window-MMT]: {window_label} (Yesterday: {yest_date} {MYANMAR_WEEKDAYS[yest_mm.weekday()]}, Today morning cutoff: {cur_date} 06:30 MMT)",
             f"[Tipsomatic-Direct-{yest_date}]: {ts_yest_odds}" if ts_yest_odds else "",
             f"[Tipsomatic-Direct-{cur_date}]: {ts_cur_odds}" if ts_cur_odds else "",
@@ -571,7 +631,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             ts_search,
         ) if x]
         livescore_txt = "\n".join(odds_parts) or "Odds data မတွေ့ပါ။"
-        extra_txt = ls_res or "Result data မတွေ့ပါ။"
+        extra_txt = f"{date_guard_header}\n{ls_res or 'Result data မတွေ့ပါ။'}".strip()
     else:
         ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
         ls_2 = _search_bucket_rich(f"{topic} scores fixtures results lineups team news {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-NewsLineups", 1000)
@@ -991,6 +1051,8 @@ def _fetch_the_news_api_items(query: str = "football transfer injury manager off
 
 
 def _is_breaking_candidate(item: dict) -> bool:
+    if not _is_recent_breaking_item(item, max_hours=48.0):
+        return False
     hay = f"{item.get('title', '')} {item.get('summary', '')}".lower()
     return any(kw in hay for kw in _BREAKING_KEYWORDS)
 
