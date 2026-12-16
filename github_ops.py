@@ -30,6 +30,8 @@ ALLOWED_GITHUB_FILES = {
     "voice_handler.py",
     "github_ops.py",
     "sports_worker.py",
+    "sports_media.py",
+    "sports_data.py",
 }
 
 _PENDING_PATCHES: dict[str, dict] = {}
