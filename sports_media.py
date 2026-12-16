@@ -466,7 +466,21 @@ def _paste_circular_inset(canvas_rgba: Image.Image, inset_rgb: Image.Image | Non
 def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> bytes:
     mode_norm = _normalize_mode(mode)
     main_url, _ = _find_topic_image_urls(topic, mode_norm)
-    src_img = _download_pil_rgb(main_url, min_w=260, min_h=160)
+    src_img = _download_pil_rgb(main_url, min_w=220, min_h=140)
+
+    if src_img is None:
+        cached_img_u = _get_last_news_image_url()
+        if cached_img_u and cached_img_u != main_url:
+            src_img = _download_pil_rgb(cached_img_u, min_w=200, min_h=120)
+
+    if src_img is None:
+        nd_items = _fetch_newsdata_io_articles(topic, max_results=6)
+        for nd in nd_items:
+            cand_u = (nd.get("image_url") or "").strip()
+            if cand_u and cand_u != main_url:
+                src_img = _download_pil_rgb(cand_u, min_w=200, min_h=120)
+                if src_img is not None:
+                    break
 
     if src_img is None:
         return _build_branded_graphic_bytes(topic, mode_norm)
@@ -766,6 +780,10 @@ Platform ညွှန်ကြားချက်:
         "youtube": content_text if target_platform == "youtube" else "",
         "media_prompts": media_prompts,
     }
+
+
+
+
 
 
 
