@@ -50,8 +50,63 @@ TAVILY_API_KEY = TAVILY_API_KEYS[0] if TAVILY_API_KEYS else ""
 _BAD_TAVILY_KEYS: dict[str, float] = {}
 THENEWSAPI_TOKEN = (
     os.getenv("THENEWSAPI_TOKEN", "").strip()
-    or os.getenv("THE_NEWS_API_KEY", "").strip()
+    or os.getenv("THE_NEWS_API_TOKEN", "").strip()
 )
+NEWSDATA_API_KEY = (
+    os.getenv("NEWSDATA_API_KEY", "").strip()
+    or os.getenv("NEWSDATA_IO_API_KEY", "").strip()
+)
+_LAST_NEWS_IMAGE_URL = ""
+
+
+def _get_last_news_image_url() -> str:
+    return (_LAST_NEWS_IMAGE_URL or "").strip()
+
+
+def _fetch_newsdata_io_articles(query: str, max_results: int = 6) -> list[dict]:
+    global _LAST_NEWS_IMAGE_URL
+    if not NEWSDATA_API_KEY:
+        return []
+    q_clean = re.sub(r"\s+", " ", (query or "football").strip())[:180]
+    try:
+        r = requests.get(
+            "https://newsdata.io/api/1/latest",
+            params={
+                "apikey": NEWSDATA_API_KEY,
+                "q": q_clean,
+                "category": "sports",
+                "language": "en",
+            },
+            timeout=15,
+        )
+        if r.status_code != 200:
+            print(f"[sports_worker] NewsData.io HTTP {r.status_code}: {(r.text or '')[:160]}", flush=True)
+            return []
+        data = r.json() if r.content else {}
+        items = data.get("results") if isinstance(data, dict) else []
+        if not isinstance(items, list):
+            return []
+        out: list[dict] = []
+        for it in items[:max_results]:
+            if not isinstance(it, dict):
+                continue
+            img_u = (it.get("image_url") or "").strip()
+            if img_u.startswith("http") and not _LAST_NEWS_IMAGE_URL:
+                _LAST_NEWS_IMAGE_URL = img_u
+            out.append(
+                {
+                    "title": (it.get("title") or "").strip(),
+                    "description": (it.get("description") or it.get("content") or "").strip(),
+                    "url": (it.get("link") or "").strip(),
+                    "image_url": img_u,
+                    "source_id": (it.get("source_id") or "newsdata.io").strip(),
+                    "pubDate": (it.get("pubDate") or "").strip(),
+                }
+            )
+        return out
+    except Exception as e:
+        print(f"[sports_worker] NewsData.io error: {type(e).__name__}: {str(e)[:150]}", flush=True)
+        return []
 
 GEMINI_KEYS = [
     k.strip()
@@ -1126,9 +1181,7 @@ def _fetch_rss_breaking_items(limit_per_feed: int = 12) -> list[dict]:
 
 
 def _fetch_the_news_api_items(query: str = "football transfer injury manager official") -> list[dict]:
-    global _LAST_THE_NEWS_API_TS, _THE_NEWS_API_DAY_KEY, _THE_NEWS_API_DAY_COUNT
-    if not THENEWSAPI_TOKEN:
-        return []
+    global _LAST_THE_NEWS_API_TS, _THE_NEWS_API_DAY_KEY, _THE_NEWS_API_DAY_COUNT, _LAST_NEWS_IMAGE_URL
     now_mm = _now_mm_dt()
     day_key = now_mm.strftime("%Y-%m-%d")
     if _THE_NEWS_API_DAY_KEY != day_key:
@@ -1136,7 +1189,18 @@ def _fetch_the_news_api_items(query: str = "football transfer injury manager off
         _THE_NEWS_API_DAY_COUNT = 0
 
     if _THE_NEWS_API_DAY_COUNT >= _THE_NEWS_API_MAX_DAILY:
-        return []
+        nd_rows = _fetch_newsdata_io_articles(query, max_results=10)
+        return [
+            {
+                "source": f"NewsData:{r.get('source_id') or 'newsdata.io'}",
+                "title": r.get("title") or "",
+                "link": r.get("url") or "",
+                "summary": re.sub(r"\s+", " ", r.get("description") or "")[:400],
+                "published_at": r.get("pubDate") or "",
+            }
+            for r in nd_rows
+            if r.get("title")
+        ]
 
     now_mono = time.monotonic()
     if _LAST_THE_NEWS_API_TS and (now_mono - _LAST_THE_NEWS_API_TS) < 2700.0:
@@ -1144,6 +1208,20 @@ def _fetch_the_news_api_items(query: str = "football transfer injury manager off
 
     _LAST_THE_NEWS_API_TS = now_mono
     _THE_NEWS_API_DAY_COUNT += 1
+
+    if not THENEWSAPI_TOKEN:
+        nd_rows = _fetch_newsdata_io_articles(query, max_results=10)
+        return [
+            {
+                "source": f"NewsData:{r.get('source_id') or 'newsdata.io'}",
+                "title": r.get("title") or "",
+                "link": r.get("url") or "",
+                "summary": re.sub(r"\s+", " ", r.get("description") or "")[:400],
+                "published_at": r.get("pubDate") or "",
+            }
+            for r in nd_rows
+            if r.get("title")
+        ]
 
     try:
         r = requests.get(
@@ -1160,7 +1238,18 @@ def _fetch_the_news_api_items(query: str = "football transfer injury manager off
         )
         if r.status_code != 200:
             print(f"[sports_worker] TheNewsAPI HTTP {r.status_code}: {(r.text or '')[:160]}", flush=True)
-            return []
+            nd_rows = _fetch_newsdata_io_articles(query, max_results=10)
+            return [
+                {
+                    "source": f"NewsData:{x.get('source_id') or 'newsdata.io'}",
+                    "title": x.get("title") or "",
+                    "link": x.get("url") or "",
+                    "summary": re.sub(r"\s+", " ", x.get("description") or "")[:400],
+                    "published_at": x.get("pubDate") or "",
+                }
+                for x in nd_rows
+                if x.get("title")
+            ]
         payload = r.json() if r.text else {}
         rows = payload.get("data") or []
         out: list[dict] = []
@@ -1170,6 +1259,9 @@ def _fetch_the_news_api_items(query: str = "football transfer injury manager off
             desc = (row.get("description") or row.get("snippet") or "").strip()
             src_lbl = (row.get("source") or "TheNewsAPI").strip()
             pub = (row.get("published_at") or "").strip()
+            img_u = (row.get("image_url") or "").strip()
+            if img_u.startswith("http") and not _LAST_NEWS_IMAGE_URL:
+                _LAST_NEWS_IMAGE_URL = img_u
             if title:
                 out.append({
                     "source": f"TheNewsAPI:{src_lbl}",
@@ -1181,8 +1273,18 @@ def _fetch_the_news_api_items(query: str = "football transfer injury manager off
         return out
     except Exception as e:
         print(f"[sports_worker] TheNewsAPI fetch error: {e}", flush=True)
-        return []
-
+        nd_rows = _fetch_newsdata_io_articles(query, max_results=10)
+        return [
+            {
+                "source": f"NewsData:{x.get('source_id') or 'newsdata.io'}",
+                "title": x.get("title") or "",
+                "link": x.get("url") or "",
+                "summary": re.sub(r"\s+", " ", x.get("description") or "")[:400],
+                "published_at": x.get("pubDate") or "",
+            }
+            for x in nd_rows
+            if x.get("title")
+        ]
 
 def _is_breaking_candidate(item: dict) -> bool:
     if not _is_recent_breaking_item(item, max_hours=48.0):
