@@ -1,0 +1,608 @@
+import os
+import re
+import io
+import time
+import base64
+from datetime import timedelta
+
+import requests
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
+
+from sports_data import (
+    MYANMAR_WEEKDAYS,
+    GEMINI_KEYS,
+    GEMINI_MODELS,
+    TAVILY_API_KEY,
+    tavily_client,
+    _now_mm_dt,
+    _normalize_mode,
+)
+
+
+def _now_mm_str() -> str:
+    now_mm = _now_mm_dt()
+    return now_mm.strftime(f"%Y-%m-%d ({MYANMAR_WEEKDAYS[now_mm.weekday()]}) %H:%M MMT (+06:30)")
+
+
+_ROTATION_CURSOR = 0
+_BAD_SPORTS_KEYS: dict[int, float] = {}
+
+
+def _call_sports_ai(prompt: str, max_tokens: int = 6144) -> tuple[str, str]:
+    global _ROTATION_CURSOR
+    if not GEMINI_KEYS:
+        return "", "Gemini keys not set"
+
+    now_m = time.monotonic()
+    expired_k = [idx for idx, exp in _BAD_SPORTS_KEYS.items() if exp <= now_m]
+    for idx in expired_k:
+        _BAD_SPORTS_KEYS.pop(idx, None)
+
+    errors = []
+    combos = [
+        (model, k_idx, key_val)
+        for model in GEMINI_MODELS
+        for k_idx, key_val in enumerate(GEMINI_KEYS, start=1)
+        if k_idx not in _BAD_SPORTS_KEYS
+    ]
+    if not combos:
+        _BAD_SPORTS_KEYS.clear()
+        combos = [
+            (model, k_idx, key_val)
+            for model in GEMINI_MODELS
+            for k_idx, key_val in enumerate(GEMINI_KEYS, start=1)
+        ]
+
+    n = len(combos)
+    start = _ROTATION_CURSOR % n
+    ordered = combos[start:] + combos[:start]
+    deadline = time.monotonic() + 150.0
+    capped_max_tokens = min(max(int(max_tokens or 5120), 5120), 6144)
+
+    for step, (model, k_idx, key_val) in enumerate(ordered):
+        if time.monotonic() > deadline:
+            errors.append("AI fallback time budget reached")
+            break
+        if k_idx in _BAD_SPORTS_KEYS:
+            continue
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key_val}"
+            payload = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "temperature": 0.45,
+                    "maxOutputTokens": capped_max_tokens,
+                },
+            }
+            r = requests.post(url, json=payload, timeout=60)
+            if r.status_code == 200:
+                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+                if txt:
+                    _ROTATION_CURSOR = (_ROTATION_CURSOR + step + 1) % n
+                    return txt, ""
+                msg = f"{model}(K{k_idx}): 200 OK but empty text"
+                print(f"[sports_worker] {msg}", flush=True)
+                errors.append(msg)
+            else:
+                low_err = (r.text or "").lower()
+                if r.status_code in (400, 403) and any(w in low_err for w in ("api_key_invalid", "api key not valid", "permission_denied")):
+                    _BAD_SPORTS_KEYS[k_idx] = time.monotonic() + 1800
+                msg = f"{model}(K{k_idx}) HTTP {r.status_code}: {r.text[:160]}"
+                print(f"[sports_worker] {msg}", flush=True)
+                errors.append(msg)
+        except Exception as e:
+            msg = f"{model}(K{k_idx}) error: {type(e).__name__}: {str(e)[:160]}"
+            print(f"[sports_worker] {msg}", flush=True)
+            errors.append(msg)
+
+    _ROTATION_CURSOR = (_ROTATION_CURSOR + 1) % n
+    return "", " | ".join(errors[-6:])
+
+def _build_live_update_message(topic: str, live_snapshot: str, prev_msg: str = "") -> tuple[str, str, bool]:
+    now_str = _now_mm_str()
+    is_initial = not bool((prev_msg or "").strip())
+    prompt = f"""
+သင်သည် 'သင်ဇာ (Thinzar)' အမည်ရှိ အားကစား Live Broadcaster ဖြစ်သည်။
+လက်ရှိအချိန် (MMT +06:30): {now_str}
+ပွဲစဉ် / ခေါင်းစဉ်: "{topic}"
+Is Initial Post: {str(is_initial).lower()}
+
+Live Source Data:
+{live_snapshot or "Live data မတွေ့သေးပါ။"}
+
+Previous Post History (ရှိပြီးသားစာသားများ - လုံးဝ မဖျက်ပါနှင့်၊ အသစ်ဖြစ်သည့် event ကိုသာ နောက်မှ ထပ်ပေါင်းပါ):
+{(prev_msg or "")[:3000]}
+
+အရေးကြီး စည်းမျဉ်းများ:
+1. ခဏခဏ update မလုပ်ပါနှင့်။ ပွဲစ (Kickoff)၊ ဂိုး (Goal)၊ အနီကတ် (Red Card)၊ Half Time (HT)၊ Full Time (FT) စသည့် အဓိက ဖြစ်စဉ်များအတွက်သာ block တစ်ခု ရေးပါ။
+2. ရှေ့က ရှိပြီးသား update များကို မဖျက်ပါနှင့်၊ ပြန်မရေးပါနှင့်။ အသစ်ဖြစ်လာသော event block ကိုသာ `append_block` ထဲ ထည့်ပေးပါ။
+3. Event block ပုံစံကို ရိုးရိုးရှင်းရှင်း ဤပုံစံအတိုင်းသာ ရေးပါ:
+   - ပွဲစ (Initial / Kickoff):
+     {topic} ပွဲ စတင်နေပါပြီရှင်
+
+     ⚽ Kickoff live
+   - ဂိုး (Goal):
+     Goal
+     37'
+     Scorer Name (Assist Name)
+     Home Team 4 : 0 Away Team
+     (Assist မရှိလျှင် Scorer Name တစ်ခုတည်း ရေးပါ)
+   - အနီကတ် (Red Card):
+     Red Card
+     65'
+     Player Name
+     Team Name
+   - Half Time:
+     Half Time
+     Home Team 2 : 0 Away Team
+   - Full Time:
+     Full Time
+     Home Team 4 : 1 Away Team
+4. Data ထဲတွင် မပါသော ဂိုး၊ ကစားသမား၊ အနီကတ်၊ ရလဒ်ကို လုံးဝ မလုပ်ကြံပါနှင့်။
+5. English နာမည်များ (အသင်း၊ ကစားသမား) ကို မြန်မာစာလုံးပေါင်း ဘာသာပြန် မရေးဘဲ English အတိုင်း တစ်မျိုးတည်း ရေးပါ။
+6. `has_new_event` ကို ပွဲစ / ဂိုး / အနီကတ် / HT / FT ဖြစ်စဉ်သစ် တကယ်ရှိမှ `true` ထားပါ။ ထူးခြားဖြစ်စဉ်သစ် မရှိလျှင် `has_new_event: false` ဟု ထည့်ပါ။
+
+JSON format တစ်ခုတည်းဖြင့် ပြန်ဖြေပါ:
+{{
+  "has_new_event": true,
+  "signature": "event_type|minute|score|player",
+  "is_finished": false,
+  "append_block": "..."
+}}
+"""
+    raw, err = _call_sports_ai(prompt, max_tokens=5120)
+    if not raw.strip():
+        raise RuntimeError(err or "Live AI returned empty response")
+
+    cleaned = re.sub(r"^```(?:json)?\s*\n?", "", raw.strip())
+    cleaned = re.sub(r"\n?```\s*$", "", cleaned).strip()
+
+    has_new_event = True
+    sig = ""
+    is_finished = False
+    block_txt = ""
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            has_new_event = bool(parsed.get("has_new_event", True))
+            sig = str(parsed.get("signature") or "").strip()
+            is_finished = bool(parsed.get("is_finished", False))
+            block_txt = str(parsed.get("append_block") or parsed.get("message") or "").strip()
+    except Exception:
+        block_txt = cleaned
+
+    block_txt = _clean_sports_output_text(block_txt)
+    if not has_new_event or not block_txt:
+        return "", sig, is_finished
+
+    farewell_line = (
+        "ဒီပွဲစဉ်နဲ့ ပတ်သက်ပြီး ဘယ်လိုထင်လဲ။\n\n"
+        "comment မှာ ရေးသွားခဲ့ကြဦးနော်။"
+    )
+    base_prev = (prev_msg or "").strip()
+    if farewell_line in base_prev:
+        base_prev = base_prev.replace(farewell_line, "").strip()
+
+    if is_initial or not base_prev:
+        intro = "မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။"
+        kickoff_line = f"{topic} ပွဲ စတင်နေပါပြီရှင်\n\n⚽ Kickoff live"
+        if block_txt.startswith("မင်္ဂလာပါရှင်"):
+            merged_msg = block_txt
+        elif "kickoff live" in block_txt.lower() or "စတင်နေပါပြီ" in block_txt:
+            merged_msg = f"{intro}\n\n{block_txt}".strip()
+        else:
+            merged_msg = f"{intro}\n\n{kickoff_line}".strip()
+    else:
+        if block_txt in base_prev:
+            return "", sig, is_finished
+        merged_msg = f"{base_prev}\n\n{block_txt}".strip()
+
+    if is_finished and farewell_line not in merged_msg:
+        merged_msg = f"{merged_msg}\n\n{farewell_line}".strip()
+
+    if merged_msg and "#Thebroadcaster" not in merged_msg:
+        merged_msg = f"{merged_msg}\n\n#Thebroadcaster #တိုက်ရိုက်ရလဒ် #ဘောလုံး".strip()
+
+    if not sig:
+        sig = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9:\- ]+", " ", block_txt[:220])).strip()
+
+    return merged_msg, sig, is_finished
+
+def _load_graphic_font(size: int = 24, bold: bool = False):
+    font_candidates = [
+        "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    for fp in font_candidates:
+        if fp and os.path.exists(fp):
+            try:
+                return ImageFont.truetype(fp, size=size)
+            except Exception:
+                continue
+    return ImageFont.load_default()
+
+
+def _find_topic_image_url(topic: str, mode: str) -> str:
+    if not tavily_client:
+        return ""
+    try:
+        mode_norm = _normalize_mode(mode)
+        if mode_norm == "banter":
+            q = f"{topic} football player reaction frustrated defeat stadium match"
+        elif mode_norm == "post":
+            q = f"{topic} post match tactical analysis football stadium match"
+        else:
+            q = f"{topic} football {mode_norm} stadium match"
+        res = tavily_client.search(
+            query=q,
+            topic="news" if mode in ("breaking", "news", "transfers", "banter") else "general",
+            search_depth="basic",
+            max_results=6,
+            include_images=True,
+        )
+        imgs = res.get("images") or []
+        for im in imgs:
+            u = im.get("url") if isinstance(im, dict) else str(im or "")
+            u = (u or "").strip()
+            if u.startswith("http") and not any(bad in u.lower() for bad in ("logo", "icon", "avatar", "sprite", "svg")):
+                return u
+    except Exception as e:
+        print(f"[sports_worker] Image search warning: {e}", flush=True)
+    return ""
+
+
+def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
+    w, h = 1200, 630
+    img = Image.new("RGB", (w, h), (15, 23, 42))
+    draw = ImageDraw.Draw(img)
+
+    for y in range(h):
+        ratio = y / max(1, h - 1)
+        r = int(15 + ratio * 12)
+        g = int(23 + ratio * 42)
+        b = int(42 + ratio * 38)
+        draw.line([(0, y), (w, y)], fill=(r, g, b))
+
+    draw.rectangle([48, 48, w - 48, h - 48], outline=(56, 189, 248), width=2)
+    draw.rectangle([72, 76, 330, 122], fill=(2, 132, 199))
+    mode_lbl = (mode or "SPORTS").upper()
+    draw.text((88, 91), f"THE BROADCASTER | {mode_lbl}", fill=(255, 255, 255))
+
+    clean_topic = re.sub(r"\s+", " ", (topic or "Football Update").strip())[:70]
+    words = clean_topic.split()
+    lines: list[str] = []
+    cur = ""
+    for word in words:
+        cand = f"{cur} {word}".strip()
+        if len(cand) <= 28:
+            cur = cand
+        else:
+            if cur:
+                lines.append(cur)
+            cur = word
+    if cur:
+        lines.append(cur)
+
+    y_cursor = 185
+    for ln in lines[:4]:
+        draw.text((76, y_cursor), ln, fill=(248, 250, 252))
+        y_cursor += 68
+
+    draw.line([(76, h - 110), (w - 76, h - 110)], fill=(148, 163, 184), width=1)
+    draw.text((76, h - 88), "#Thebroadcaster", fill=(125, 211, 252))
+    draw.text((w - 260, h - 88), "Sports Media Update", fill=(203, 213, 225))
+
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=88, optimize=True)
+    return buf.getvalue()
+
+
+def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> bytes:
+    mode_norm = _normalize_mode(mode)
+    img_url = _find_topic_image_url(topic, mode_norm)
+    src_img = None
+    if img_url:
+        try:
+            r = requests.get(
+                img_url,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; ThinzarSportsBot/1.0)"},
+                timeout=8,
+            )
+            if r.status_code == 200 and r.content and len(r.content) <= 8_000_000:
+                opened = Image.open(io.BytesIO(r.content))
+                if opened.width >= 400 and opened.height >= 250:
+                    src_img = opened.convert("RGB")
+        except Exception as e:
+            print(f"[sports_worker] Image download fallback: {e}", flush=True)
+
+    if src_img is None:
+        return _build_branded_graphic_bytes(topic, mode_norm)
+
+    target_w, target_h = 1200, 630
+    src_ratio = src_img.width / max(1, src_img.height)
+    dst_ratio = target_w / target_h
+    if src_ratio > dst_ratio:
+        new_h = target_h
+        new_w = int(target_h * src_ratio)
+    else:
+        new_w = target_w
+        new_h = int(target_w / src_ratio)
+
+    resized = src_img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+    left = max(0, (new_w - target_w) // 2)
+    top = max(0, (new_h - target_h) // 2)
+    cropped = resized.crop((left, top, left + target_w, top + target_h))
+    contrast_boost = 1.18 if mode_norm == "banter" else 1.06
+    cropped = ImageEnhance.Contrast(cropped).enhance(contrast_boost)
+
+    overlay = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
+    odraw = ImageDraw.Draw(overlay)
+    band_h = 210 if mode_norm == "banter" else 140
+    max_alpha = 215 if mode_norm == "banter" else 165
+    band_rgb = (24, 12, 24) if mode_norm == "banter" else (15, 23, 42)
+    for y in range(target_h - band_h, target_h):
+        alpha = int(((y - (target_h - band_h)) / float(band_h)) * max_alpha)
+        odraw.line([(0, y), (target_w, y)], fill=(band_rgb[0], band_rgb[1], band_rgb[2], alpha))
+
+    f_badge = _load_graphic_font(20, bold=True)
+    f_hook = _load_graphic_font(34, bold=True)
+    badge_bg = (225, 29, 72, 235) if mode_norm == "banter" else (2, 132, 199, 220)
+    badge_txt = "THE BROADCASTER | BANTER" if mode_norm == "banter" else "#Thebroadcaster"
+    badge_w = 340 if mode_norm == "banter" else 220
+    odraw.rounded_rectangle([28, target_h - band_h + 18, 28 + badge_w, target_h - band_h + 62], radius=10, fill=badge_bg)
+    odraw.text((42, target_h - band_h + 26), badge_txt, font=f_badge, fill=(255, 255, 255, 255))
+
+    if mode_norm == "banter":
+        clean_hook = re.sub(r"\s+", " ", (hook_line or topic or "").strip())[:95]
+        has_my = bool(re.search(r"[\u1000-\u109F]", clean_hook))
+        if has_my and getattr(f_hook, "path", None) is None:
+            clean_hook = re.sub(r"[^\x20-\x7E]+", " ", (topic or "Banter Alert")).strip()
+        if clean_hook:
+            words = clean_hook.split()
+            lines_h: list[str] = []
+            cur = ""
+            lim = 26 if has_my else 36
+            for w_item in words:
+                cand = f"{cur} {w_item}".strip()
+                if len(cand) <= lim:
+                    cur = cand
+                else:
+                    if cur:
+                        lines_h.append(cur)
+                    cur = w_item
+            if cur:
+                lines_h.append(cur)
+            y_h = target_h - band_h + 74
+            for ln in lines_h[:2]:
+                odraw.text((32, y_h), ln, font=f_hook, fill=(255, 250, 240, 255))
+                y_h += 46
+
+    final_img = Image.alpha_composite(cropped.convert("RGBA"), overlay).convert("RGB")
+    out_buf = io.BytesIO()
+    final_img.save(out_buf, format="JPEG", quality=88, optimize=True)
+    return out_buf.getvalue()
+
+def _clean_sports_output_text(text: str) -> str:
+    txt = (text or "").strip()
+    if not txt:
+        return ""
+    txt = re.sub(r"\*\*+", "", txt)
+    txt = re.sub(r"\s*\[(?:Verified|Deduced|Unverified)\]\s*", " ", txt, flags=re.IGNORECASE)
+    txt = re.sub(r"[\u0E00-\u0E7F]+", "", txt)
+    txt = re.sub(r"[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF]+", "", txt)
+    txt = re.sub(r"\b([A-Za-z][A-Za-z0-9 .'\-]+?)\s*\(\1\)", r"\1", txt)
+    replacements = {
+        "တိုက်ရိုက်ထုတ်လွှင့်မှု": "Broadcast",
+        "ယှဉ်ပြိုင်မည့်ရက်စွဲနှင့် အချိန်": "ပွဲချိန်",
+        "ဖြစ်နိုင်ဖွယ် ရလဒ်": "ခန့်မှန်းရလဒ်",
+        "ဘောურთ": "ဘောလုံး",
+        "အထպားကြီး": "ပြတ်ပြတ်သားသား",
+        "ခံစရာကစားသမား": "ခံစစ်ကစားသမား",
+        "ကစားਕွက်": "ကစားကွက်",
+        "ပွဲခန့်မှန်းချက်": "ခန့်မှန်းရလဒ်",
+    }
+    for old_s, new_s in replacements.items():
+        txt = txt.replace(old_s, new_s)
+    txt = re.sub(r"[ \t]{2,}", " ", txt)
+    txt = re.sub(r"[ \t]+([။၊,.!?])", r"\1", txt)
+    txt = re.sub(r"\n{3,}", "\n\n", txt)
+    return txt.strip()
+
+def _normalize_single_platform(platforms: list | None) -> str:
+    plat_map = {
+        "fb": "facebook",
+        "facebook": "facebook",
+        "tt": "tiktok",
+        "tiktok": "tiktok",
+        "yt": "youtube",
+        "youtube": "youtube",
+    }
+    if isinstance(platforms, list) and platforms:
+        first = str(platforms[0] or "").strip().lower()
+        return plat_map.get(first, first or "facebook")
+    return "facebook"
+
+
+def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: str = "preview") -> dict:
+    now_str = _now_mm_str()
+    today_mm = bundle.get("today_mm") or _now_mm_dt().strftime("%Y-%m-%d")
+    yest_mm = bundle.get("yesterday_mm") or (_now_mm_dt() - timedelta(days=1)).strftime("%Y-%m-%d")
+    tomorrow_mm = bundle.get("tomorrow_mm") or (_now_mm_dt() + timedelta(days=1)).strftime("%Y-%m-%d")
+    mode_norm = _normalize_mode(mode)
+    target_platform = _normalize_single_platform(platforms)
+
+    mode_instructions = {
+        "preview": (
+            "social media ပေါ်က ပရော်ဖက်ရှင်နယ် မြန်မာဘောလုံးပွဲ သုံးသပ်သူတစ်ဦးလို ကျယ်ကျယ်ပြန့်ပြန့်၊ ရှင်းလင်းပြတ်သားပြီး ပရိသတ်တွေ comment ထဲ ဆွေးနွေးငြင်းခုန်ချင်စိတ် ပေါ်လာအောင် banter/stirring tone လေး ထည့်ပြီး ပွဲကြိုသုံးသပ်ချက် ရေးပါ။ "
+            "Tipsomatic နှင့် အခြား sports source data ထဲတွင် တွေ့ရှိရသော အချက်အလက်များ (1X2/market ဈေးများ၊ scores, form, stats, standings, H2H, injuries/suspensions, lineups, team balance/motivation, in-game tactics, pundit/analyst notes) ကို ပေါင်းစပ်၍ "
+            "အောက်ပါ ကဏ္ဍများအတိုင်း ခေါင်းစဉ်ခွဲများ၊ bullet point များဖြင့် ကျယ်ကျယ်ပြန့်ပြန့် ဖော်ပြပါ:\n"
+            "1) ပွဲစဉ်အချက်အလက်နှင့် ဈေး: ပြိုင်ပွဲ၊ ကွင်း၊ ပွဲချိန် (data ထဲ အချိန်ပါလျှင် UK/GMT/UTC ကို မြန်မာစံတော်ချိန် MMT +06:30 တွက်ပြီး ဖော်ပြပါ၊ မပါလျှင် ခန့်မှန်းမရေးဘဲ ရှိသည့် အချက်အလက်သာ ဖော်ပြပါ)၊ Broadcast/Channel နှင့် တွေ့ရှိသည့် ဈေးကိန်းဂဏန်းများ\n"
+            "2) လတ်တလော ခြေစွမ်းနှင့် Stats နှိုင်းယှဉ်ချက်: နှစ်သင်းလုံး၏ နောက်ဆုံးရလဒ်များ၊ ဖောင်၊ ရပ်တည်မှု၊ ဂိုးသွင်း/ပေးဂိုး/stats နှင့် ဈေးအခြေအနေ နှိုင်းယှဉ်သုံးသပ်ချက်\n"
+            "3) H2H ရလဒ်များ: ထိပ်တိုက်တွေ့ဆုံမှု ရလဒ်များ/မှတ်တမ်းများနှင့် သမိုင်းဆိုင်ရာ ယှဉ်ပြိုင်မှု အခြေအနေ (data ရှိသလောက်)\n"
+            "4) ဒဏ်ရာရနှင့် ပွဲပယ်စာရင်း: နှစ်သင်းလုံး၏ ဒဏ်ရာ၊ suspension/ကတ်ပြစ်ဒဏ် နှင့် လူစာရင်း အခြေအနေ (data ရှိသလောက်)\n"
+            "5) ဖြစ်နိုင်ဖွယ် လူစာရင်း (Predicted Lineups): Latest Data ထဲတွင် ဖော်ပြထားသော lineup/squad/injury/suspension အချက်အလက်များနှင့် ကိုက်ညီသည့် ကစားသမားများကိုသာ Latest data အခြေခံ၍ နှစ်သင်းလုံး၏ ဖြစ်နိုင်ခြေ starting XI / formation ကို ဖော်ပြပါ။ Latest Data ထဲတွင် ဒဏ်ရာရ/ပွဲပယ်/မပါဝင်နိုင်ဟု ဖော်ပြထားသူများနှင့် မသက်ဆိုင်သော ကစားသမားများကို လူစာရင်းထဲ ထည့်မရေးပါနှင့်။\n"
+            "6) ကစားကွက်၊ နည်းဗျူဟာ (Tactical Analysis)၊ Team Balance/Motivation နှင့် In-Game Plan: နှစ်သင်း၏ formation in/out of possession၊ pressing structure၊ build-up play၊ transitions နှင့် positional play/နေရာယူမှု ယှဉ်ပြိုင်မှုများ၊ နောက်ဆုံးရလဒ်များကြောင့် ဖြစ်လာသော team balance/motivation နှင့် နည်းပြ၏ ပွဲတွင်း in-game plan/tactical adjustment အလားအလာ (data ရှိသလောက်)\n"
+            "7) ပွဲသုံးသပ်သူများ၏ မှတ်ချက်များ: Data ထဲတွင် တကယ်ပါဝင်သော နာမည်ကြီး သုံးသပ်သူ/ပွဲခန့်မှန်းသူ (pundit/analyst/writer) ၏ အမည်အတိအကျ (English အတိုင်း) နှင့် မှတ်ချက်/ခန့်မှန်းချက်ကို ရှင်းလင်းစွာ ဖော်ပြပြီး သုံးသပ်ချက်ထဲ ထည့်ပေါင်းပါ (data ထဲ သုံးသပ်သူနာမည် သီးခြားမပါလျှင် လုပ်ကြံနာမည် မထည့်ဘဲ data ထဲ ပါသော source/site အမည်အတိုင်းသာ ဖော်ပြပါ)\n"
+            "8) နောက်ဆုံး ခန့်မှန်းရလဒ်: ဈေးနှင့် stats ကို အခြေခံထားပြီး team news၊ motivation၊ in-game plan နှင့် pundit မှတ်ချက်များကို ပေါင်းစပ်ခြုံငုံသုံးသပ်ပါ၊ ထို့နောက် 'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်' ခေါင်းစဉ်အောက်တွင် scoreline / winner prediction တစ်ခုတည်းကို ပြတ်ပြတ်သားသား ဖော်ပြပါ။"
+        ),
+        "post": (
+            "ပေးထားသော source data ထဲက ပွဲပြီးသုံးသပ်ချက်များ (အထူးသဖြင့် tactical analysis, pundit/analyst/manager/player သုံးသပ်ချက်များ) ကို အခြေခံ၍ "
+            "ကိုယ်ပိုင်စိတ်ကူးယဉ် ခန့်မှန်းချက်များ မထည့်ဘဲ source တွေရဲ့ တကယ်သုံးသပ်ခဲ့တဲ့ အချက်တွေကို မြန်မာဘာသာသို့ သဘာဝကျကျ ဘာသာပြန်/ပြန်လည်သုံးသပ် ရေးသားပါ။ "
+            "သုံးသပ်ချက်ကို တည်ငြိမ်ခြောက်သွေ့နေမယ့်အစား ပရိသတ်တွေ စနောက်ဆွေးနွေးချင်စိတ် ပေါ်လာအောင် ထိမိတဲ့ banter/stirring အငွေ့အသက်လေး ထည့်ရေးပါ (အချက်အလက်ကတော့ source data ထဲက အတိုင်းသာ ဖြစ်ရမည်):\n"
+            "- ပုံသေနံပါတ်စဉ်/ပုံစံတစ်ခုတည်းကို အတင်းမချုပ်ဘဲ ဆောင်းပါးအကြောင်းအရာအလိုက် ဖတ်ရလွယ်ပြီး engagement ကောင်းအောင် (hook စာကြောင်း + အဓိက tactical takeaways + comment ဆွေးနွေးမေးခွန်း) စီးဆင်းအောင် ရေးပါ။\n"
+            "- Source data ထဲ ပါဝင်သော tactical analysis (pressing, build-up, space control, transitions, in-game tweaks, key moments) ကို အသေးစိတ် ဦးစားပေး ဖော်ပြပါ။\n"
+            "- Pundit, analyst, manager, player အမည်များနှင့် tactical terms (ဥပမာ high press, low block, half-space, rest defence, pivot, transition, counter-press, xG, build-up) များကို English အတိုင်း တိတိကျကျ ထည့်ရေးပြီး မြန်မာလို ရှင်းပြပါ။\n"
+            "- Source data ထဲတွင် မပါသော အချက်အလက်၊ quote၊ rating သို့မဟုတ် ပွဲကြို ခန့်မှန်းချက်များကို လုံးဝ မထည့်ပါနှင့်။"
+        ),
+        "news": (
+            "သတင်းပုံစံ သက်သက်ဖြင့် စိတ်ဝင်စားစေမယ့် မြန်မာခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
+            "အဓိက သတင်းအချက်အလက်များ (ဒဏ်ရာ/လူစာရင်း/အသင်းသတင်း) ကို တိုတိုတုတ်တုတ် ရှင်းလင်းစွာ ရေးပါ။ "
+            "Analysis သို့မဟုတ် ရှည်လျားသော ဝေဖန်သုံးသပ်ချက် section များ မထည့်ပါနှင့်။ စာသားအားလုံးကို မြန်မာဘာသာဖြင့်သာ ရေးပါ။"
+        ),
+        "transfers": (
+            "အပြောင်းအရွှေ့ သတင်းပုံစံဖြင့် စိတ်ဝင်စားစေမယ့် မြန်မာခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
+            "ကစားသမား၊ အသင်း၊ သဘောတူညီမှု/အခြေအနေ ကို တိုတိုရှင်းရှင်း သတင်းဆန်ဆန် ရေးပါ။ "
+            "Analysis section များ မထည့်ပါနှင့်။ စာသားအားလုံးကို မြန်မာဘာသာဖြင့်သာ ရေးပါ။"
+        ),
+        "daily": (
+            "နေ့စဉ် သတင်းအနှစ်ချုပ်ပုံစံဖြင့် စိတ်ဝင်စားစေမယ့် မြန်မာခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
+            "အဓိက ဖြစ်စဉ်/ရလဒ်များကို တိုတိုတုတ်တုတ် ဖတ်ရလွယ်အောင် ရေးပါ။ "
+            "Analysis section များ မထည့်ပါနှင့်။ စာသားအားလုံးကို မြန်မာဘာသာဖြင့်သာ ရေးပါ။"
+        ),
+        "debate": (
+            "နှစ်ဖက် အမြင်ဆွေးနွေးခန်း (Debate) ကဏ္ဍအတွက် ပရိသတ်တွေ စိတ်ဝင်တစား ဝင်ငြင်းကြမယ့် banter/stirring tone ဖြင့် အချက်အလက်အခြေခံ သုံးသပ်ချက် ကျယ်ကျယ်ပြန့်ပြန့် ရေးပါ။ "
+            "Data၊ ဖောင်၊ H2H၊ stats နှင့် ဒဏ်ရာ/ပွဲပယ် အခြေအနေများကို အခြေခံ၍ နှစ်ဖက် အမြင်များ၊ "
+            "နည်းဗျူဟာ/လူစာရင်း နှိုင်းယှဉ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခုကို ပြတ်သားစွာ ဖော်ပြပါ။ စာသားအားလုံးကို မြန်မာဘာသာဖြင့်သာ ရေးပါ။"
+        ),
+        "breaking": (
+            "Breaking News သတင်းပုံစံဖြင့် စိတ်ဝင်စားစေမယ့် မြန်မာခေါင်းစဉ်ကို ရှေ့တင်ပြီး "
+            "ဖြစ်ပေါ်နေသော သတင်းအချက်အလက်များကို တိုတိုတုတ်တုတ် ရှင်းလင်းပြတ်သားစွာ ရေးပါ။ "
+            "Analysis သို့မဟုတ် ရှည်လျားသော သုံးသပ်ချက် section များ မထည့်ပါနှင့်။ "
+            "Data ထဲတွင် မပါသော အချက်အလက်များကို မရေးပါနှင့်။ စာသားအားလုံးကို မြန်မာဘာသာဖြင့်သာ ရေးပါ (English အသင်း/ကစားသမား နာမည်များသာ English အတိုင်း ထားပါ)။"
+        ),
+        "banter": (
+            "ဘောလုံး troll/banter page ပုံစံဖြင့် ပွဲဆူပြီး comment engagement တက်လာစေမယ့် post ရေးပါ:\n"
+            "- အဖွင့်မှာပဲ short punchy hook (တိုတိုပြတ်ပြတ် ထိမိတဲ့ စနောက်/သရော်စာကြောင်း — ဥပမာ အခြေအနေမပြောင်းလဲသေးတာ၊ မျှော်လင့်ချက်နဲ့ လက်တွေ့ကွာဟချက်၊ ဖိအားဝင်နေပုံမျိုး) ကို ရှေ့တင်ပါ။\n"
+            "- Source data ထဲက တကယ်ဖြစ်ပျက်ခဲ့တဲ့ ရလဒ်၊ stats၊ form၊ ဒဏ်ရာ/ကစားပုံ သို့မဟုတ် pundit/manager မှတ်ချက်များကို အခြေခံပြီး စနောက်/ဆွပေးပါ (data ထဲ မပါတဲ့ အချက်အလက်၊ ရလဒ် သို့မဟုတ် quote ကို လုံးဝ မလုပ်ကြံပါနှင့်)။\n"
+            "- ရှည်လျားတဲ့ ခန့်မှန်းချက်အရှည်ကြီး မရေးဘဲ ဖတ်ရလွယ်ပြီး ထိမိတဲ့ paragraph တိုများဖြင့် ရေးပါ၊ အဆုံးသတ်မှာ ပရိသတ်တွေ ဝင်ငြင်း/စနောက်ကြမယ့် မေးခွန်းတစ်ခု ထည့်ပါ။"
+        ),
+        "results_odds": (
+            f"လက်ရှိ မြန်မာစံတော်ချိန်ရက်စွဲမှာ ({today_mm}) ဖြစ်ပြီး ယမန်နေ့ရက်စွဲမှာ ({yest_mm}) ဖြစ်သည်။\n"
+            f"ယူရမယ့် အချိန်အပိုင်းအခြားမှာ မြန်မာစံတော်ချိန် (MMT +06:30) အရ ယမန်နေ့ ({yest_mm}) ညနေ 3:00 (15:00 MMT) မှ စတင်၍ ယနေ့ ({today_mm}) မနက် 6:30 (06:30 MMT) အတွင်း အမှန်တကယ် ပြီးဆုံးခဲ့သော (Full Time / FT) ပွဲစဉ်များသာ ဖြစ်သည်။\n"
+            f"Verified-Finished-Matches-In-MMT-Window ({yest_mm} 15:00 MMT မှ {today_mm} 06:30 MMT) ထဲတွင် ပြီးဆုံးခဲ့သည့် ပွဲများ ပါရှိလျှင် ထိုပွဲများကိုသာ ဖော်ပြပါ။ ထို window ပြင်ပရှိ ပွဲဟောင်းများ သို့မဟုတ် ရက်စွဲ/အချိန် မကိုက်ညီသော ပွဲများကို လုံးဝ မထည့်ပါနှင့်။\n"
+            "အပေါ်နိဒါန်းစာ၊ အောက်သုံးသပ်ချက် section၊ နောက်ဆက်တွဲစာကြောင်း သို့မဟုတ် ရှည်လျားသော စကားပြေများ လုံးဝ မရေးပါနှင့်။\n"
+            "အောက်ပါ format အတိုင်းသာ တိတိကျကျ ဖော်ပြပါ:\n"
+            "📊 ယမန်နေ့ <League/Cup Name> ပွဲပြီးရလဒ်များ\n\n"
+            "• Home Team X - Y Away Team\n"
+            "- ⚽ Scorer Minute' (Assist Name)\n"
+            "- 🟥 Red Card Player Minute'\n"
+            "- ပေါက်ဈေး: 1.62 / 4.42 / 4.90\n\n"
+            "စည်းမျဉ်းများ:\n"
+            "- Verified-Finished-Matches-In-MMT-Window ထဲတွင် '- ⚽ ...' နှင့် '- 🟥 ...' ပါရှိလျှင် သက်ဆိုင်ရာပွဲအောက်တွင် တစ်ခုချင်းစီ ထည့်ဖော်ပြပါ؛ Supplementary-Goalscorer-Search-Reports ထဲတွင်လည်း ထိုပွဲအတွက် ဂိုးသွင်းသူ/မိနစ်/assist သေချာပါရှိလျှင် ထပ်ပေါင်းထည့်ပါ။\n"
+            "- ဂိုးသွင်းသူ/မိနစ် အချက်အလက် မရှိလျှင် '- ⚽' လိုင်းကို လုံးဝ မထည့်ပါနှင့် (မလုပ်ကြံပါနှင့်)။\n"
+            "- ပေါက်ဈေး ကို 1 / X / 2 ဈေးကိန်းဂဏန်း ၃ ခု တွေ့ရှိလျှင် '- ပေါက်ဈေး: X.XX / Y.YY / Z.ZZ' ဟု ရေးပါ (မတွေ့လျှင် '- ပေါက်ဈေး: မတွေ့ရှိပါ')။ '- ⚽' ဘေးတွင် ပေါက်ဈေးဂဏန်းများ လုံးဝ မရေးပါနှင့်။\n"
+            "- အသင်း/ကစားသမား နာမည်များကို English အတိုင်းသာ ရေးပါ။"
+        ),
+        "predictions": (
+            f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် မြန်မာစံတော်ချိန် လက်ရှိအချိန် ({now_str})၊ ယနေ့ MM date ({today_mm}) နှင့် နောက်တစ်နေ့ MM date ({tomorrow_mm}) တို့ကို တိတိကျကျ အသုံးပြုပြီး ရှာဖွေစစ်ဆေးပါ။ "
+            f"ဥရောပပွဲစဉ်များ၏ ညဦးပိုင်း၊ ညနက်ပိုင်း (late night) နှင့် နောက်တစ်နေ့ မနက်အစောပိုင်း (early morning MMT +06:30) ပွဲစဉ်များကိုလည်း MMT အချိန်အလိုက် မှန်ကန်စွာ စစ်ထုတ်ပါ။ "
+            f"ကန်ပြီးသား ပွဲရလဒ်များ (FT / Full Time / completed results) သို့မဟုတ် သက်ဆိုင်ရာရက်စွဲ/အချိန်နှင့် မကိုက်ညီသော ပွဲစဉ်ဟောင်းများကို ခန့်မှန်းချက်ထဲ လုံးဝ မထည့်ပါနှင့်။ "
+            f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm}) MM date အခြေခံ ညဦး/ညနက်/နောက်တစ်နေ့မနက်အစောပိုင်းအထိ ကန်မည့် ပွဲစဉ်များကို စစ်ထုတ်ဖော်ပြပါ — ကန်ပြီးသားပွဲများကို လုံးဝ မထည့်ပါနှင့်။ "
+            f"'tomorrow' သို့မဟုတ် မနက်ဖန်ရက်စွဲ ({tomorrow_mm}) သီးသန့် ပါရှိမှသာ မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကို ဖော်ပြပါ။ Topic ထဲ ရက်စွဲမပါမှသာ ယနေ့ ({today_mm}) နှင့် မနက်ဖန် ({tomorrow_mm}) ခွဲဖော်ပြပါ။ "
+            "သုံးသပ်ချက် အရှည်ကြီးများ မရေးဘဲ ပွဲစဉ်တစ်ခုချင်းစီအတွက် ဈေးနှင့် stats အခြေခံကို ရှေ့တန်းတင်၍ team news / form-motivation / in-game plan / pundit မှတ်ချက်များကို ပေါင်းစပ်ပြီး ၂ ကြောင်းခန့် တိုတိုတုတ်တုတ် ထိမိစွာ ရေးပါ (ဒေတာအဟောင်း/မသေချာသော သတင်းအဟောင်းများကို မသုံးပါနှင့်)။ "
+            "TipsomaticStats / Tipsomatic-Direct / Odds-Preview ထဲက Goals For/Against, Average Scored/Conceded, W/D/L, Over/Under, BTTS နှင့် 1X2 ဈေးကိန်းဂဏန်းများကို အဓိက အခြေခံ (primary anchor) အဖြစ် ဦးစားပေး ခန့်မှန်းပါ။ ထို့နောက် Latest-TeamNews ထဲက ဒဏ်ရာရ/ပွဲပယ်/လူစာရင်း/နောက်ဆုံးရသတင်းများနှင့် နောက်ဆုံးပွဲရလဒ်များကြောင့် ဖြစ်လာသော team balance နဲ့ motivation၊ နည်းပြ၏ in-game plan / substitution အလားအလာ၊ လက်ရှိခြေစွမ်းနှင့် pundit/analyst မှတ်ချက်များကို ပေါင်းစပ်ချိန်ထိုးပြီး အနိုင်အရှုံး/ရလဒ်ကို ပိုခိုင်မာစွာ သုံးသပ်ပါ။ (ဤအချက်များကိုအခြေခံကာ ပိုမိုခွဲခြမ်းစိတ်ဖြာပြီး သင်၏ခန့်မှန်းချက်ကို ဖော်ပြပါ။)။ "
+            "ပွဲစဉ်တိုင်းတွင် 'ဈေး:' ဟု ဖော်ပြပါ (Tipsomatic-Direct သို့မဟုတ် အခြား data ထဲ ပွဲစဉ်ဘေးတွင် 1X2 decimal/fractional odds သို့မဟုတ် win probability / bookmaker favorite ပါလျှင် Home / Draw / Away ဖြင့် တိတိကျကျ ဖော်ပြပါ၊ data ထဲ မည်သည့် ဈေးဂဏန်းမျှ မပါမှသာ 'ဒေတာထဲ ဈေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
+            "'သင်ဇာ့ရဲ့ခန့်မှန်းရလဒ်:' ဖြင့် scoreline/winner ကို တိုတိုပြတ်ပြတ် ဖော်ပြပါ။"
+        ),
+    }
+
+    platform_instructions = {
+        "facebook": (
+            "Platform က Facebook သီးသန့်ဖြစ်သည်။ "
+            "ရှင်းလင်းသော ခေါင်းစဉ်၊ ခေါင်းစဉ်ခွဲများ (Section headings)၊ bullet point များ၊ "
+            "အချက်အလက်ပြည့်စုံသော သုံးသပ်ချက် နှင့် နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခု ပါဝင်သော "
+            "Facebook post တစ်ခုတည်းကို မြန်မာဘာသာဖြင့် ရေးပါ။"
+        ),
+        "tiktok": (
+            "Platform က TikTok သီးသန့်ဖြစ်သည်။ "
+            "Short video script ပုံစံ (Hook + data/H2H/injury/lineup/tactics အချက်များ + နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခု + CTA) ဖြင့် "
+            "သွက်လက်ပြည့်စုံစွာ ရေးပါ။"
+        ),
+        "youtube": (
+            "Platform က YouTube သီးသန့်ဖြစ်သည်။ "
+            "Video script / detailed analysis outline ပုံစံ (Intro + ကဏ္ဍခွဲအလိုက် data/H2H/lineup/tactics/pundit/prediction အသေးစိတ် + နောက်ဆုံး ခန့်မှန်းရလဒ် တစ်ခု + Conclusion) ဖြင့် "
+            "ပြည့်စုံစွာ ရေးပါ။"
+        ),
+    }
+
+    prompt = f"""
+သင်သည် 'သင်ဇာ (Thinzar)' အမည်ရှိ အားကစား Media Broadcaster & Content Producer ဖြစ်သည်။
+လက်ရှိအချိန် (မြန်မာစံတော်ချိန် MMT +06:30): {now_str}
+Topic / အကြောင်းအရာ: "{topic}"
+Selected Mode: {mode_norm}
+Target Platform (SINGLE PLATFORM ONLY): {target_platform}
+
+Mode ညွှန်ကြားချက်:
+{mode_instructions.get(mode_norm, mode_instructions["preview"])}
+
+Platform ညွှန်ကြားချက်:
+{platform_instructions.get(target_platform, platform_instructions["facebook"])}
+
+[LiveScore Data]:
+{(bundle["livescore"] or "")[:12000]}
+
+[Additional Sports Sources Data]:
+{(bundle["extra"] or "")[:6000]}
+
+စည်းမျဉ်းများ:
+1. အခြား platform များအတွက် script/draft များ မရေးပါနှင့်။ "{target_platform}" တစ်ခုတည်းအတွက်သာ ထုတ်ပေးပါ။
+2. Topic / အသင်း / ပွဲစဉ်နှင့် တိုက်ရိုက်မသက်ဆိုင်သော အခြားအသင်း/ပွဲစဉ်/ကစားသမား သတင်းများကို ရောမထည့်ပါနှင့်။
+3. ပေးထားသော data ထဲမှ အချက်အလက်၊ stats၊ ရလဒ်၊ H2H၊ ဒဏ်ရာ/ပွဲပယ်၊ လူစာရင်း နှင့် pundit/သုံးသပ်ချက်များကို အခြေခံ၍ ခွဲခြမ်းစိတ်ဖြာ ရေးသားပါ။ Data ထဲတွင် မပါသော ရလဒ်/ကိန်းဂဏန်း/ပွဲချိန်ကို လုပ်ကြံမရေးပါနှင့်။ ပွဲချိန် (kickoff time) ကို ဖော်ပြရလျှင် မြန်မာစံတော်ချိန် (MMT, +06:30) ဖြင့်သာ ရေးပါ။
+4. စာသားအားလုံး (ခေါင်းစဉ်၊ အချက်အလက်၊ စကားပြေများ) ကို သဘာဝကျပြီး ပရော်ဖက်ရှင်နယ်ဆန်သော မြန်မာဘာသာဖြင့် ရေးပါ။ — English စာပိုဒ်/အသေးစိတ်များ မရေးပါနှင့်။ သို့သော် English နာမည်များ (အသင်းအမည်၊ ကစားသမားအမည်၊ နည်းပြအမည်၊ pundit/analyst အမည်၊ ကွင်းအမည်၊ ပြိုင်ပွဲအမည်၊ channel/broadcast အမည်များ) ကို မြန်မာစာလုံးပေါင်း ဘာသာပြန်/အသံထွက် မရေးပါနှင့်၊ မြန်မာနာမည်နှင့် English နာမည် နှစ်မျိုးတွဲ မရေးပါနှင့်။ English အတိုင်း တစ်မျိုးတည်း တိတိကျကျ ထည့်ရေးပါ။
+5. အပိုပြောစကားများ၊ နိဒါန်း/နိဂုံး စကားပိုများနှင့် မလိုအပ်သော စာလုံးများကို လျှော့ချပြီး လိုရင်းထိမိစွာ ရေးပါ။ Selected Mode က preview ဖြစ်မှသာ နောက်ဆုံးတွင် ခန့်မှန်းရလဒ် တစ်ခု ထည့်ပါ။ preview မဟုတ်လျှင် နောက်ဆုံးတွင် ပွဲကြို ခန့်မှန်းရလဒ် လုံးဝ မထည့်ပါနှင့်။
+6. ** နှင့် [Verified]/[Deduced]/[Unverified] များ မသုံးပါနှင့်။ 'မောင်' ဟု မသုံးပါနှင့်။ ထိုင်းစာလုံး သို့မဟုတ် စာလုံးပျက်များ လုံးဝ မပါစေရပါ။
+7. JSON format တစ်ခုတည်းဖြင့် အောက်ပါ key နှစ်ခုသာ ပြန်ဖြေပါ:
+{{
+  "content": "...",
+  "media_prompts": ["..."]
+}}
+"""
+    raw, ai_err = _call_sports_ai(prompt, max_tokens=6144)
+    if not raw.strip():
+        raise RuntimeError(ai_err or "All AI providers returned empty response")
+
+    cleaned = re.sub(r"^```(?:json)?\s*\n?", "", raw)
+    cleaned = re.sub(r"\n?```\s*$", "", cleaned).strip()
+
+    content_text = ""
+    media_prompts = []
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            content_text = str(parsed.get("content") or "").strip()
+            if not content_text:
+                for k in ("debate", "facebook", "tiktok", "youtube"):
+                    if parsed.get(k):
+                        content_text = str(parsed.get(k) or "").strip()
+                        break
+            if isinstance(parsed.get("media_prompts"), list):
+                media_prompts = parsed.get("media_prompts")
+    except Exception as e:
+        print(f"[sports_worker] JSON parse warning, using raw text: {e}", flush=True)
+
+    if not content_text:
+        content_text = cleaned
+    content_text = _clean_sports_output_text(content_text)
+
+    return {
+        "platform": target_platform,
+        "mode": mode_norm,
+        "content": content_text,
+        "debate": content_text if mode_norm == "debate" else "",
+        "facebook": content_text if target_platform == "facebook" else "",
+        "tiktok": content_text if target_platform == "tiktok" else "",
+        "youtube": content_text if target_platform == "youtube" else "",
+        "media_prompts": media_prompts,
+    }
