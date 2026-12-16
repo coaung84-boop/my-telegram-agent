@@ -15,6 +15,8 @@ from sports_data import (
     GEMINI_MODELS,
     TAVILY_API_KEYS,
     tavily_search_with_fallback,
+    _fetch_newsdata_io_articles,
+    _get_last_news_image_url,
     _now_mm_dt,
     _normalize_mode,
 )
