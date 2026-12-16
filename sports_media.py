@@ -225,34 +225,62 @@ def _load_graphic_font(size: int = 24, bold: bool = False):
     return ImageFont.load_default()
 
 
-def _find_topic_image_url(topic: str, mode: str) -> str:
+def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
     if not tavily_client:
-        return ""
+        return "", ""
+    main_url = ""
+    inset_url = ""
+    bad_tokens = ("logo", "icon", "avatar", "sprite", "svg", "placeholder", "banner", "ad_")
     try:
         mode_norm = _normalize_mode(mode)
         if mode_norm == "banter":
-            q = f"{topic} football player reaction frustrated defeat stadium match"
+            q_main = f"{topic} football player reaction match stadium"
         elif mode_norm == "post":
-            q = f"{topic} post match tactical analysis football stadium match"
+            q_main = f"{topic} football match action stadium"
         else:
-            q = f"{topic} football {mode_norm} stadium match"
+            q_main = f"{topic} football {mode_norm} stadium match"
         res = tavily_client.search(
-            query=q,
+            query=q_main,
             topic="news" if mode in ("breaking", "news", "transfers", "banter") else "general",
             search_depth="basic",
-            max_results=6,
+            max_results=8,
             include_images=True,
         )
         imgs = res.get("images") or []
+        valid_urls: list[str] = []
         for im in imgs:
             u = im.get("url") if isinstance(im, dict) else str(im or "")
             u = (u or "").strip()
-            if u.startswith("http") and not any(bad in u.lower() for bad in ("logo", "icon", "avatar", "sprite", "svg")):
-                return u
+            if u.startswith("http") and not any(bad in u.lower() for bad in bad_tokens):
+                if u not in valid_urls:
+                    valid_urls.append(u)
+        if valid_urls:
+            main_url = valid_urls[0]
+            if len(valid_urls) > 1:
+                inset_url = valid_urls[1]
+
+        if not inset_url:
+            q_inset = f"{topic} football manager coach player portrait"
+            res2 = tavily_client.search(
+                query=q_inset,
+                topic="news",
+                search_depth="basic",
+                max_results=6,
+                include_images=True,
+            )
+            for im2 in (res2.get("images") or []):
+                u2 = im2.get("url") if isinstance(im2, dict) else str(im2 or "")
+                u2 = (u2 or "").strip()
+                if (
+                    u2.startswith("http")
+                    and u2 != main_url
+                    and not any(bad in u2.lower() for bad in bad_tokens)
+                ):
+                    inset_url = u2
+                    break
     except Exception as e:
         print(f"[sports_worker] Image search warning: {e}", flush=True)
-    return ""
-
+    return main_url, inset_url
 
 def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
     w, h = 1200, 630
@@ -300,23 +328,69 @@ def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
     return buf.getvalue()
 
 
+def _download_pil_rgb(url: str, min_w: int = 200, min_h: int = 150) -> Image.Image | None:
+    if not url or not url.startswith("http"):
+        return None
+    try:
+        r = requests.get(
+            url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/124.0.0.0 Safari/537.36"
+                )
+            },
+            timeout=8,
+        )
+        if r.status_code == 200 and r.content and len(r.content) <= 8_000_000:
+            opened = Image.open(io.BytesIO(r.content))
+            if opened.width >= min_w and opened.height >= min_h:
+                return opened.convert("RGB")
+    except Exception as e:
+        print(f"[sports_worker] Image download warning ({url[:60]}): {e}", flush=True)
+    return None
+
+
+def _paste_circular_inset(canvas_rgba: Image.Image, inset_rgb: Image.Image | None, diameter: int = 176):
+    if inset_rgb is None:
+        return
+    try:
+        w, h = canvas_rgba.size
+        margin = 28
+        x0 = w - diameter - margin
+        y0 = margin
+        ratio = inset_rgb.width / max(1, inset_rgb.height)
+        if ratio > 1.0:
+            nh = diameter
+            nw = int(diameter * ratio)
+        else:
+            nw = diameter
+            nh = int(diameter / ratio)
+        resized = inset_rgb.resize((nw, nh), Image.Resampling.LANCZOS)
+        lx = max(0, (nw - diameter) // 2)
+        ty = max(0, (nh - diameter) // 2)
+        sq = resized.crop((lx, ty, lx + diameter, ty + diameter)).convert("RGBA")
+
+        mask = Image.new("L", (diameter, diameter), 0)
+        mdraw = ImageDraw.Draw(mask)
+        mdraw.ellipse([0, 0, diameter - 1, diameter - 1], fill=255)
+        sq.putalpha(mask)
+
+        ring_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        rdraw = ImageDraw.Draw(ring_layer)
+        rdraw.ellipse([x0 - 5, y0 - 5, x0 + diameter + 5, y0 + diameter + 5], fill=(245, 197, 66, 245))
+        canvas_rgba.alpha_composite(ring_layer)
+        canvas_rgba.alpha_composite(sq, (x0, y0))
+    except Exception as e:
+        print(f"[sports_worker] Circular inset warning: {e}", flush=True)
+
+
 def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> bytes:
     mode_norm = _normalize_mode(mode)
-    img_url = _find_topic_image_url(topic, mode_norm)
-    src_img = None
-    if img_url:
-        try:
-            r = requests.get(
-                img_url,
-                headers={"User-Agent": "Mozilla/5.0 (compatible; ThinzarSportsBot/1.0)"},
-                timeout=8,
-            )
-            if r.status_code == 200 and r.content and len(r.content) <= 8_000_000:
-                opened = Image.open(io.BytesIO(r.content))
-                if opened.width >= 400 and opened.height >= 250:
-                    src_img = opened.convert("RGB")
-        except Exception as e:
-            print(f"[sports_worker] Image download fallback: {e}", flush=True)
+    main_url, inset_url = _find_topic_image_urls(topic, mode_norm)
+    src_img = _download_pil_rgb(main_url, min_w=360, min_h=220)
+    inset_img = _download_pil_rgb(inset_url, min_w=140, min_h=140)
 
     if src_img is None:
         return _build_branded_graphic_bytes(topic, mode_norm)
@@ -335,56 +409,57 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     left = max(0, (new_w - target_w) // 2)
     top = max(0, (new_h - target_h) // 2)
     cropped = resized.crop((left, top, left + target_w, top + target_h))
-    contrast_boost = 1.18 if mode_norm == "banter" else 1.06
-    cropped = ImageEnhance.Contrast(cropped).enhance(contrast_boost)
+    cropped = ImageEnhance.Contrast(cropped).enhance(1.10)
+
+    base_rgba = cropped.convert("RGBA")
+    _paste_circular_inset(base_rgba, inset_img, diameter=176)
 
     overlay = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
     odraw = ImageDraw.Draw(overlay)
-    band_h = 210 if mode_norm == "banter" else 140
-    max_alpha = 215 if mode_norm == "banter" else 165
-    band_rgb = (24, 12, 24) if mode_norm == "banter" else (15, 23, 42)
+    band_h = 230
+    max_alpha = 225
     for y in range(target_h - band_h, target_h):
         alpha = int(((y - (target_h - band_h)) / float(band_h)) * max_alpha)
-        odraw.line([(0, y), (target_w, y)], fill=(band_rgb[0], band_rgb[1], band_rgb[2], alpha))
+        odraw.line([(0, y), (target_w, y)], fill=(8, 10, 14, alpha))
 
-    f_badge = _load_graphic_font(20, bold=True)
-    f_hook = _load_graphic_font(34, bold=True)
-    badge_bg = (225, 29, 72, 235) if mode_norm == "banter" else (2, 132, 199, 220)
-    badge_txt = "THE BROADCASTER | BANTER" if mode_norm == "banter" else "#Thebroadcaster"
-    badge_w = 340 if mode_norm == "banter" else 220
-    odraw.rounded_rectangle([28, target_h - band_h + 18, 28 + badge_w, target_h - band_h + 62], radius=10, fill=badge_bg)
-    odraw.text((42, target_h - band_h + 26), badge_txt, font=f_badge, fill=(255, 255, 255, 255))
+    f_badge = _load_graphic_font(22, bold=True)
+    f_hook = _load_graphic_font(36, bold=True)
 
-    if mode_norm == "banter":
-        clean_hook = re.sub(r"\s+", " ", (hook_line or topic or "").strip())[:95]
-        has_my = bool(re.search(r"[\u1000-\u109F]", clean_hook))
-        if has_my and getattr(f_hook, "path", None) is None:
-            clean_hook = re.sub(r"[^\x20-\x7E]+", " ", (topic or "Banter Alert")).strip()
-        if clean_hook:
-            words = clean_hook.split()
-            lines_h: list[str] = []
-            cur = ""
-            lim = 26 if has_my else 36
-            for w_item in words:
-                cand = f"{cur} {w_item}".strip()
-                if len(cand) <= lim:
-                    cur = cand
-                else:
-                    if cur:
-                        lines_h.append(cur)
-                    cur = w_item
-            if cur:
-                lines_h.append(cur)
-            y_h = target_h - band_h + 74
-            for ln in lines_h[:2]:
-                odraw.text((32, y_h), ln, font=f_hook, fill=(255, 250, 240, 255))
-                y_h += 46
+    badge_txt = "#Thebroadcaster"
+    badge_w = 230
+    badge_y0 = target_h - band_h + 16
+    odraw.rounded_rectangle([32, badge_y0, 32 + badge_w, badge_y0 + 42], radius=8, fill=(15, 23, 42, 235))
+    odraw.text((46, badge_y0 + 8), badge_txt, font=f_badge, fill=(255, 255, 255, 255))
 
-    final_img = Image.alpha_composite(cropped.convert("RGBA"), overlay).convert("RGB")
+    clean_hook = re.sub(r"\s+", " ", (hook_line or topic or "").strip())[:90]
+    has_my = bool(re.search(r"[\u1000-\u109F]", clean_hook))
+    if has_my and getattr(f_hook, "path", None) is None:
+        clean_hook = re.sub(r"[^\x20-\x7E]+", " ", (topic or "Sports Update")).strip()
+    if clean_hook:
+        words = clean_hook.split()
+        lines_h: list[str] = []
+        cur = ""
+        lim = 24 if has_my else 34
+        for w_item in words:
+            cand = f"{cur} {w_item}".strip()
+            if len(cand) <= lim:
+                cur = cand
+            else:
+                if cur:
+                    lines_h.append(cur)
+                cur = w_item
+        if cur:
+            lines_h.append(cur)
+        y_h = badge_y0 + 56
+        for ln in lines_h[:2]:
+            odraw.text((34, y_h), ln, font=f_hook, fill=(255, 255, 255, 255))
+            y_h += 48
+
+    final_img = Image.alpha_composite(base_rgba, overlay).convert("RGB")
     out_buf = io.BytesIO()
     final_img.save(out_buf, format="JPEG", quality=88, optimize=True)
     return out_buf.getvalue()
-
+    
 def _clean_sports_output_text(text: str) -> str:
     txt = (text or "").strip()
     if not txt:
