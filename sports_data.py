@@ -37,7 +37,21 @@ THENEWSAPI_TOKEN = (
     or os.getenv("THE_NEWS_API_KEY", "").strip()
 )
 
-FOOTBALL_DATA_API_TOKEN = os.getenv("FOOTBALL_DATA_API_TOKEN", "").strip()
+GEMINI_KEYS = [
+    k.strip()
+    for k in [
+        os.getenv("SPORTS_GEMINI_API_KEY", ""),
+        os.getenv("SPORTS_GEMINI_API_KEY_2", ""),
+    ]
+    if k and k.strip()
+]
+GEMINI_KEYS = list(dict.fromkeys(GEMINI_KEYS))
+
+GEMINI_MODELS = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-4-hydrogen",
+]
 
 LIVESCORE_DOMAIN = (os.getenv("LIVESCORE_DOMAIN") or "livescore.com").strip()
 EXTRA_SPORTS_DOMAINS = [
@@ -56,40 +70,11 @@ EXTRA_SPORTS_DOMAINS = [
     "themastermindsite.com",
     "tacticalfootballanalysis.com",
 ]
-
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY) if (SUPABASE_URL and SUPABASE_KEY) else None
 tavily_client = TavilyClient(api_key=TAVILY_API_KEY) if TAVILY_API_KEY else None
 
-_FD_COMPETITION_CODES = ["PL", "BL1", "SA", "PD", "FL1", "CL", "DED", "PPL", "ELC"]
-_FD_CACHE: dict[str, tuple[float, list[dict]]] = {}
-
-_BREAKING_RSS_FEEDS = [
-    ("BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml"),
-    ("Sky Sports", "https://www.skysports.com/rss/11095"),
-    ("The Guardian", "https://www.theguardian.com/football/rss"),
-]
-_BREAKING_KEYWORDS = (
-    "breaking", "official", "confirmed", "transfer", "deal", "signed", "sign",
-    "sacked", "dismissed", "appointed", "manager", "injury", "injured",
-    "ruled out", "surgery", "ban", "banned", "suspended", "suspension",
-    "release clause", "medical", "contract",
-)
-_LAST_THE_NEWS_API_TS = 0.0
-_THE_NEWS_API_DAY_KEY = ""
-_THE_NEWS_API_DAY_COUNT = 0
-_THE_NEWS_API_MAX_DAILY = 25
-
-_LAST_DAILY_RESULTS_DATE = ""
-_LAST_PREMATCH_ODDS_CACHE_KEY = ""
-
-
 def _now_mm_dt() -> datetime:
     return datetime.now(MM_TZ)
-
-
-def _now_mm_str() -> str:
-    now_mm = _now_mm_dt()
-    return now_mm.strftime(f"%Y-%m-%d ({MYANMAR_WEEKDAYS[now_mm.weekday()]}) %H:%M MMT (+06:30)")
 
 
 def _normalize_mode(raw_mode: str | None) -> str:
@@ -124,21 +109,6 @@ def _normalize_mode(raw_mode: str | None) -> str:
         "odds_results": "results_odds",
     }
     return mapping.get(m, "preview")
-
-
-def _normalize_single_platform(platforms: list | None) -> str:
-    plat_map = {
-        "fb": "facebook",
-        "facebook": "facebook",
-        "tt": "tiktok",
-        "tiktok": "tiktok",
-        "yt": "youtube",
-        "youtube": "youtube",
-    }
-    if isinstance(platforms, list) and platforms:
-        first = str(platforms[0] or "").strip().lower()
-        return plat_map.get(first, first or "facebook")
-    return "facebook"
 
 
 def _fetch_tipsomatic_deep_stats(url: str) -> str:
@@ -388,6 +358,249 @@ def _load_cached_prematch_odds(match_dates: list[str], limit: int = 30) -> str:
         except Exception:
             pass
     return "\n".join(lines)
+
+
+def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
+    now_mm = _now_mm_dt()
+    yest_mm = now_mm - timedelta(days=1)
+    tom_mm = now_mm + timedelta(days=1)
+    yest_date = yest_mm.strftime("%Y-%m-%d")
+    cur_date = now_mm.strftime("%Y-%m-%d")
+    tom_date = tom_mm.strftime("%Y-%m-%d")
+    cur_weekday_en = now_mm.strftime("%A")
+    tom_weekday_en = tom_mm.strftime("%A")
+    cur_eng_date = now_mm.strftime("%B %d %Y")
+    tom_eng_date = tom_mm.strftime("%B %d %Y")
+    mode_norm = _normalize_mode(mode)
+
+    mode_queries = {
+        "preview": (
+            f"{topic} match preview head to head h2h recent results predicted lineup starting xi injury suspension {cur_date}",
+            f"{topic} prediction pundit analysis tactics form stats standings kickoff time {cur_date}",
+        ),
+        "post": (
+            f"{topic} post match tactical analysis pundit reaction skysports tacticalfootballanalysis themastermindsite goal {cur_date}",
+            f"{topic} manager player post match quotes tactics pressing half space transition analysis {cur_date}",
+        ),
+        "news": (
+            f"{topic} latest news injury squad update fixtures results standings {cur_date}",
+            f"{topic} club news manager update stats transfer context {cur_date}",
+        ),
+        "transfers": (
+            f"{topic} transfer news rumors deal signed bid target window {cur_date}",
+            f"{topic} transfer update contract loan fee player news {cur_date}",
+        ),
+        "daily": (
+            f"{topic} football news results scores headlines fixtures today {cur_date}",
+            f"{topic} top stories standings match reports stats news {cur_date}",
+        ),
+        "debate": (
+            f"{topic} head to head form stats strengths weaknesses prediction {cur_date}",
+            f"{topic} pundit verdict match preview analysis comparison {cur_date}",
+        ),
+        "predictions": (
+            f"{topic} fixtures today tomorrow odds 1x2 preview {cur_date} {tom_date}",
+            f"{topic} match odds today tomorrow betting prediction {cur_date} {tom_date}",
+        ),
+        "live": (
+            f"{topic} live score goals red card yellow card half time full time {cur_date}",
+            f"{topic} live commentary match tracker updates {cur_date}",
+        ),
+        "breaking": (
+            f"{topic} breaking news official transfer injury manager sacked deal {cur_date}",
+            f"{topic} latest football breaking updates announcement {cur_date}",
+        ),
+        "results_odds": (
+            f"{topic} full time results scorers assists red card {yest_date} {cur_date}",
+            f"{topic} match results goals red card 1x2 odds {yest_date} {cur_date}",
+        ),
+    }
+    q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
+
+    if mode_norm == "predictions":
+        clean_topic = re.sub(r"\b(?:today|tomorrow|\d{4}-\d{2}-\d{2})\b", "", topic or "", flags=re.I).strip() or (topic or "")
+        topic_low = (topic or "").lower()
+        date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", topic_low)
+        if date_match:
+            target_odds_date = date_match.group(1)
+            target_weekday_en = ""
+        elif "tomorrow" in topic_low:
+            target_odds_date = tom_date
+            target_weekday_en = tom_weekday_en
+        else:
+            target_odds_date = cur_date
+            target_weekday_en = cur_weekday_en
+
+        mm_search_dates = " ".join(dict.fromkeys([cur_date, target_odds_date, tom_date]))
+        ws_1 = _search_bucket_rich(
+            f"{clean_topic} fixtures odds prediction preview {cur_date} {cur_eng_date} {tom_date} {tom_eng_date}",
+            ["whoscored.com"],
+            "week",
+            12,
+            "WhoScored-Primary",
+            1200,
+            search_depth="advanced",
+        )
+        ts_odds = _search_bucket_rich(
+            f"{clean_topic} {cur_date} {target_odds_date} {target_weekday_en} 1 X 2 odds fixtures".strip(),
+            ["tipsomatic.com"],
+            "week",
+            15,
+            "Tipsomatic-Daily",
+            2000,
+            search_depth="advanced",
+            topic_type="general",
+            inspect_odds_pages=True,
+        )
+        ts_deep = _search_bucket_rich(
+            f"tipsomatic games date-{target_odds_date} date-{cur_date} {clean_topic} odds",
+            ["tipsomatic.com"],
+            "week",
+            10,
+            "Tipsomatic-Deep",
+            2000,
+            search_depth="advanced",
+            topic_type="general",
+            inspect_odds_pages=True,
+        )
+        ts_direct_cur = _fetch_tipsomatic_day_odds(cur_date, league_hint=clean_topic)
+        ts_direct_tgt = _fetch_tipsomatic_day_odds(target_odds_date, league_hint=clean_topic) if target_odds_date != cur_date else ""
+        parts_ts = [x for x in (ts_odds, ts_deep) if x]
+        if ts_direct_cur:
+            parts_ts.append(f"[Tipsomatic-Direct-MM-{cur_date}]: {ts_direct_cur}")
+        if ts_direct_tgt:
+            parts_ts.append(f"[Tipsomatic-Direct-Target-{target_odds_date}]: {ts_direct_tgt}")
+        ts_odds = "\n".join(parts_ts)
+        ws_news = _search_bucket_rich(
+            f"{clean_topic} team news injury suspension predicted lineup preview {mm_search_dates}",
+            ["whoscored.com", "sportsmole.co.uk", "sportsgambler.com", "onefootball.com", "kicker.de", "goal.com"],
+            "week",
+            12,
+            "Latest-TeamNews",
+            1300,
+            search_depth="advanced",
+            topic_type="news",
+            inspect_odds_pages=False,
+        )
+        ws_2 = _search_bucket_rich(
+            f"{clean_topic} match odds prediction win draw 1x2 preview {mm_search_dates}",
+            ["whoscored.com", "sportsmole.co.uk", "onefootball.com", "tipsomatic.com"],
+            "week",
+            15,
+            "Odds-Preview",
+            1400,
+            search_depth="advanced",
+            topic_type="general",
+            inspect_odds_pages=True,
+        )
+        ts_h2h_stats = _search_bucket_rich(
+            f"{clean_topic} Teams League Statistic Goals For Goals Against Average Scored Over 2.5 {mm_search_dates}",
+            ["tipsomatic.com"],
+            "week",
+            12,
+            "Tipsomatic-Stats",
+            1800,
+            search_depth="advanced",
+            topic_type="general",
+            inspect_odds_pages=True,
+        )
+        livescore_txt = "\n".join([x for x in (ts_odds, ts_h2h_stats, ws_news, ws_1, ws_2) if x])
+        extra_txt = ""
+    elif mode_norm == "results_odds":
+        yest_eng_date = yest_mm.strftime("%B %d %Y")
+        window_label = f"{yest_date} 15:00 MMT to {cur_date} 06:30 MMT"
+        ts_yest_odds = _fetch_tipsomatic_day_odds(yest_date, league_hint=topic)
+        ts_cur_odds = _fetch_tipsomatic_day_odds(cur_date, league_hint=topic)
+        ts_search = _search_bucket_rich(
+            f"{topic} {yest_date} {cur_date} {yest_eng_date} {cur_eng_date} 1 X 2 odds results",
+            ["tipsomatic.com"],
+            "week",
+            10,
+            "Tipsomatic-ResultsOdds",
+            1600,
+            search_depth="basic",
+            topic_type="general",
+            inspect_odds_pages=False,
+        )
+        ls_res = _search_bucket_rich(
+            f"{topic} full time results scorers assists red card {yest_date} {yest_eng_date}",
+            [LIVESCORE_DOMAIN, "bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com"],
+            "week",
+            12,
+            "Results-Scorers",
+            1600,
+            search_depth="basic",
+            topic_type="news",
+        )
+        ls_reports = _search_bucket_rich(
+            f"{topic} goalscorers scored by minute assist red card full time {yest_date} {yest_eng_date}",
+            ["bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com", LIVESCORE_DOMAIN],
+            "week",
+            12,
+            "Match-Reports",
+            1600,
+            search_depth="basic",
+            topic_type="news",
+        )
+        fd_events_txt = _collect_finished_fd_events_for_window(yest_date, cur_date)
+        if fd_events_txt:
+            ls_res = (
+                f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]:\n"
+                f"{fd_events_txt}\n\n"
+                f"[Supplementary-Goalscorer-Search-Reports]:\n"
+                f"{ls_res}\n{ls_reports}"
+            ).strip()
+        else:
+            ls_res = (
+                f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]: None found in football-data feed.\n"
+                f"[Supplementary-Goalscorer-Search-Reports]:\n"
+                f"{ls_res}\n{ls_reports}"
+            ).strip()
+        if ts_yest_odds:
+            _cache_prematch_odds(yest_date, ts_yest_odds, competition=topic, source="tipsomatic")
+        if ts_cur_odds:
+            _cache_prematch_odds(cur_date, ts_cur_odds, competition=topic, source="tipsomatic")
+        if ts_search:
+            _cache_prematch_odds(yest_date, ts_search, competition=topic, source="tipsomatic_search")
+        cached_odds = _load_cached_prematch_odds([yest_date, cur_date])
+        odds_parts = [x for x in (
+            f"[Target-Result-Window-MMT]: {window_label} (Yesterday: {yest_date} {MYANMAR_WEEKDAYS[yest_mm.weekday()]}, Today morning cutoff: {cur_date} 06:30 MMT)",
+            f"[Tipsomatic-Direct-{yest_date}]: {ts_yest_odds}" if ts_yest_odds else "",
+            f"[Tipsomatic-Direct-{cur_date}]: {ts_cur_odds}" if ts_cur_odds else "",
+            f"[Cached-Prematch-Odds]:\n{cached_odds}" if cached_odds else "",
+            ts_search,
+        ) if x]
+        livescore_txt = "\n".join(odds_parts) or "Odds data မတွေ့ပါ။"
+        extra_txt = ls_res or "Result data မတွေ့ပါ။"
+    else:
+        ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
+        ls_2 = _search_bucket_rich(f"{topic} scores fixtures results lineups team news {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-NewsLineups", 1000)
+        ls_3 = _search_bucket_rich(f"{topic} head to head h2h standings form stats highlights {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-H2HStats", 1000)
+        ls_4 = _search_bucket_rich(f"{topic} match report analysis injury suspension {cur_date}", [LIVESCORE_DOMAIN], "week", 8, "LiveScore-DeepReport", 1000)
+        ls_5 = _search_bucket_rich(f"{topic} head to head previous meetings results h2h", [LIVESCORE_DOMAIN], "year", 10, "LiveScore-H2HHistory", 1000)
+        livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3, ls_4, ls_5) if x])
+
+        ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 8, f"Sports-{mode_norm.upper()}", 750)
+        ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "week", 6, "Sports-DeepStats", 650)
+        extra_txt = "\n".join([x for x in (ex_1, ex_2) if x])
+        if mode_norm in ("preview", "predictions", "post"):
+            _cache_prematch_odds(cur_date, f"{livescore_txt}\n{extra_txt}", competition=topic, source=f"bundle_{mode_norm}")
+    return {
+        "date": cur_date,
+        "today_mm": cur_date,
+        "yesterday_mm": yest_date,
+        "tomorrow_mm": tom_date,
+        "mode": mode_norm,
+        "livescore": livescore_txt or "LiveScore data မတွေ့ပါ။",
+        "extra": extra_txt or "အပို sports source data မတွေ့ပါ။",
+    }
+
+FB_PAGE_ID = os.getenv("FB_PAGE_ID", "").strip()
+FB_PAGE_ACCESS_TOKEN = os.getenv("FB_PAGE_ACCESS_TOKEN", "").strip()
+FOOTBALL_DATA_API_TOKEN = os.getenv("FOOTBALL_DATA_API_TOKEN", "").strip()
+
+_FD_COMPETITION_CODES = ["PL", "BL1", "SA", "PD", "FL1", "CL", "DED", "PPL", "ELC"]
+_FD_CACHE: dict[str, tuple[float, list[dict]]] = {}
 
 
 def _token_words(text: str) -> set[str]:
@@ -650,242 +863,28 @@ def _collect_live_match_snapshot(topic: str) -> str:
     merged = "\n".join([x for x in (s1, s2) if x]).strip()
     return merged[:7500]
 
+def _normalize_live_match_key(topic: str) -> str:
+    clean = re.sub(r"\b\d{1,3}'|\b(?:goal|red card|yellow card|ht|half time|ft|full time|live)\b", " ", (topic or "").lower(), flags=re.I)
+    clean = re.sub(r"[-–—|]+", " ", clean)
+    clean = re.sub(r"\s+", " ", clean).strip()
+    return clean[:120]
 
-def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
-    now_mm = _now_mm_dt()
-    yest_mm = now_mm - timedelta(days=1)
-    tom_mm = now_mm + timedelta(days=1)
-    yest_date = yest_mm.strftime("%Y-%m-%d")
-    cur_date = now_mm.strftime("%Y-%m-%d")
-    tom_date = tom_mm.strftime("%Y-%m-%d")
-    cur_weekday_en = now_mm.strftime("%A")
-    tom_weekday_en = tom_mm.strftime("%A")
-    cur_eng_date = now_mm.strftime("%B %d %Y")
-    tom_eng_date = tom_mm.strftime("%B %d %Y")
-    mode_norm = _normalize_mode(mode)
-
-    mode_queries = {
-        "preview": (
-            f"{topic} match preview head to head h2h recent results predicted lineup starting xi injury suspension {cur_date}",
-            f"{topic} prediction pundit analysis tactics form stats standings kickoff time {cur_date}",
-        ),
-        "post": (
-            f"{topic} post match tactical analysis pundit reaction skysports tacticalfootballanalysis themastermindsite goal {cur_date}",
-            f"{topic} manager player post match quotes tactics pressing half space transition analysis {cur_date}",
-        ),
-        "news": (
-            f"{topic} latest news injury squad update fixtures results standings {cur_date}",
-            f"{topic} club news manager update stats transfer context {cur_date}",
-        ),
-        "transfers": (
-            f"{topic} transfer news rumors deal signed bid target window {cur_date}",
-            f"{topic} transfer update contract loan fee player news {cur_date}",
-        ),
-        "daily": (
-            f"{topic} football news results scores headlines fixtures today {cur_date}",
-            f"{topic} top stories standings match reports stats news {cur_date}",
-        ),
-        "debate": (
-            f"{topic} head to head form stats strengths weaknesses prediction {cur_date}",
-            f"{topic} pundit verdict match preview analysis comparison {cur_date}",
-        ),
-        "predictions": (
-            f"{topic} fixtures today tomorrow odds 1x2 preview {cur_date} {tom_date}",
-            f"{topic} match odds today tomorrow betting prediction {cur_date} {tom_date}",
-        ),
-        "live": (
-            f"{topic} live score goals red card yellow card half time full time {cur_date}",
-            f"{topic} live commentary match tracker updates {cur_date}",
-        ),
-        "breaking": (
-            f"{topic} breaking news official transfer injury manager sacked deal {cur_date}",
-            f"{topic} latest football breaking updates announcement {cur_date}",
-        ),
-        "results_odds": (
-            f"{topic} full time results scorers assists red card {yest_date} {cur_date}",
-            f"{topic} match results goals red card 1x2 odds {yest_date} {cur_date}",
-        ),
-    }
-    q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
-
-    if mode_norm == "predictions":
-        clean_topic = re.sub(r"\b(?:today|tomorrow|\d{4}-\d{2}-\d{2})\b", "", topic or "", flags=re.I).strip() or (topic or "")
-        topic_low = (topic or "").lower()
-        date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", topic_low)
-        if date_match:
-            target_odds_date = date_match.group(1)
-            target_weekday_en = ""
-        elif "tomorrow" in topic_low:
-            target_odds_date = tom_date
-            target_weekday_en = tom_weekday_en
-        else:
-            target_odds_date = cur_date
-            target_weekday_en = cur_weekday_en
-
-        mm_search_dates = " ".join(dict.fromkeys([cur_date, target_odds_date, tom_date]))
-        ws_1 = _search_bucket_rich(
-            f"{clean_topic} fixtures odds prediction preview {cur_date} {cur_eng_date} {tom_date} {tom_eng_date}",
-            ["whoscored.com"],
-            "week",
-            12,
-            "WhoScored-Primary",
-            1200,
-            search_depth="advanced",
-        )
-        ts_odds = _search_bucket_rich(
-            f"{clean_topic} {cur_date} {target_odds_date} {target_weekday_en} 1 X 2 odds fixtures".strip(),
-            ["tipsomatic.com"],
-            "week",
-            15,
-            "Tipsomatic-Daily",
-            2000,
-            search_depth="advanced",
-            topic_type="general",
-            inspect_odds_pages=True,
-        )
-        ts_deep = _search_bucket_rich(
-            f"tipsomatic games date-{target_odds_date} date-{cur_date} {clean_topic} odds",
-            ["tipsomatic.com"],
-            "week",
-            10,
-            "Tipsomatic-Deep",
-            2000,
-            search_depth="advanced",
-            topic_type="general",
-            inspect_odds_pages=True,
-        )
-        ts_direct_cur = _fetch_tipsomatic_day_odds(cur_date, league_hint=clean_topic)
-        ts_direct_tgt = _fetch_tipsomatic_day_odds(target_odds_date, league_hint=clean_topic) if target_odds_date != cur_date else ""
-        parts_ts = [x for x in (ts_odds, ts_deep) if x]
-        if ts_direct_cur:
-            parts_ts.append(f"[Tipsomatic-Direct-MM-{cur_date}]: {ts_direct_cur}")
-        if ts_direct_tgt:
-            parts_ts.append(f"[Tipsomatic-Direct-Target-{target_odds_date}]: {ts_direct_tgt}")
-        ts_odds = "\n".join(parts_ts)
-        ws_news = _search_bucket_rich(
-            f"{clean_topic} team news injury suspension predicted lineup preview {mm_search_dates}",
-            ["whoscored.com", "sportsmole.co.uk", "sportsgambler.com", "onefootball.com", "kicker.de", "goal.com"],
-            "week",
-            12,
-            "Latest-TeamNews",
-            1300,
-            search_depth="advanced",
-            topic_type="news",
-            inspect_odds_pages=False,
-        )
-        ws_2 = _search_bucket_rich(
-            f"{clean_topic} match odds prediction win draw 1x2 preview {mm_search_dates}",
-            ["whoscored.com", "sportsmole.co.uk", "onefootball.com", "tipsomatic.com"],
-            "week",
-            15,
-            "Odds-Preview",
-            1400,
-            search_depth="advanced",
-            topic_type="general",
-            inspect_odds_pages=True,
-        )
-        ts_h2h_stats = _search_bucket_rich(
-            f"{clean_topic} Teams League Statistic Goals For Goals Against Average Scored Over 2.5 {mm_search_dates}",
-            ["tipsomatic.com"],
-            "week",
-            12,
-            "Tipsomatic-Stats",
-            1800,
-            search_depth="advanced",
-            topic_type="general",
-            inspect_odds_pages=True,
-        )
-        livescore_txt = "\n".join([x for x in (ts_odds, ts_h2h_stats, ws_news, ws_1, ws_2) if x])
-        extra_txt = ""
-    elif mode_norm == "results_odds":
-        yest_eng_date = yest_mm.strftime("%B %d %Y")
-        window_label = f"{yest_date} 15:00 MMT to {cur_date} 06:30 MMT"
-        ts_yest_odds = _fetch_tipsomatic_day_odds(yest_date, league_hint=topic)
-        ts_cur_odds = _fetch_tipsomatic_day_odds(cur_date, league_hint=topic)
-        ts_search = _search_bucket_rich(
-            f"{topic} {yest_date} {cur_date} {yest_eng_date} {cur_eng_date} 1 X 2 odds results",
-            ["tipsomatic.com"],
-            "week",
-            10,
-            "Tipsomatic-ResultsOdds",
-            1600,
-            search_depth="basic",
-            topic_type="general",
-            inspect_odds_pages=False,
-        )
-        ls_res = _search_bucket_rich(
-            f"{topic} full time results scorers assists red card {yest_date} {yest_eng_date}",
-            [LIVESCORE_DOMAIN, "bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com"],
-            "week",
-            12,
-            "Results-Scorers",
-            1600,
-            search_depth="basic",
-            topic_type="news",
-        )
-        ls_reports = _search_bucket_rich(
-            f"{topic} goalscorers scored by minute assist red card full time {yest_date} {yest_eng_date}",
-            ["bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com", LIVESCORE_DOMAIN],
-            "week",
-            12,
-            "Match-Reports",
-            1600,
-            search_depth="basic",
-            topic_type="news",
-        )
-        fd_events_txt = _collect_finished_fd_events_for_window(yest_date, cur_date)
-        if fd_events_txt:
-            ls_res = (
-                f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]:\n"
-                f"{fd_events_txt}\n\n"
-                f"[Supplementary-Goalscorer-Search-Reports]:\n"
-                f"{ls_res}\n{ls_reports}"
-            ).strip()
-        else:
-            ls_res = (
-                f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]: None found in football-data feed.\n"
-                f"[Supplementary-Goalscorer-Search-Reports]:\n"
-                f"{ls_res}\n{ls_reports}"
-            ).strip()
-        if ts_yest_odds:
-            _cache_prematch_odds(yest_date, ts_yest_odds, competition=topic, source="tipsomatic")
-        if ts_cur_odds:
-            _cache_prematch_odds(cur_date, ts_cur_odds, competition=topic, source="tipsomatic")
-        if ts_search:
-            _cache_prematch_odds(yest_date, ts_search, competition=topic, source="tipsomatic_search")
-        cached_odds = _load_cached_prematch_odds([yest_date, cur_date])
-        odds_parts = [x for x in (
-            f"[Target-Result-Window-MMT]: {window_label} (Yesterday: {yest_date} {MYANMAR_WEEKDAYS[yest_mm.weekday()]}, Today morning cutoff: {cur_date} 06:30 MMT)",
-            f"[Tipsomatic-Direct-{yest_date}]: {ts_yest_odds}" if ts_yest_odds else "",
-            f"[Tipsomatic-Direct-{cur_date}]: {ts_cur_odds}" if ts_cur_odds else "",
-            f"[Cached-Prematch-Odds]:\n{cached_odds}" if cached_odds else "",
-            ts_search,
-        ) if x]
-        livescore_txt = "\n".join(odds_parts) or "Odds data မတွေ့ပါ။"
-        extra_txt = ls_res or "Result data မတွေ့ပါ။"
-    else:
-        ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
-        ls_2 = _search_bucket_rich(f"{topic} scores fixtures results lineups team news {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-NewsLineups", 1000)
-        ls_3 = _search_bucket_rich(f"{topic} head to head h2h standings form stats highlights {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-H2HStats", 1000)
-        ls_4 = _search_bucket_rich(f"{topic} match report analysis injury suspension {cur_date}", [LIVESCORE_DOMAIN], "week", 8, "LiveScore-DeepReport", 1000)
-        ls_5 = _search_bucket_rich(f"{topic} head to head previous meetings results h2h", [LIVESCORE_DOMAIN], "year", 10, "LiveScore-H2HHistory", 1000)
-        livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3, ls_4, ls_5) if x])
-
-        ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 8, f"Sports-{mode_norm.upper()}", 750)
-        ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "week", 6, "Sports-DeepStats", 650)
-        extra_txt = "\n".join([x for x in (ex_1, ex_2) if x])
-        if mode_norm in ("preview", "predictions", "post"):
-            _cache_prematch_odds(cur_date, f"{livescore_txt}\n{extra_txt}", competition=topic, source=f"bundle_{mode_norm}")
-
-    return {
-        "date": cur_date,
-        "today_mm": cur_date,
-        "yesterday_mm": yest_date,
-        "tomorrow_mm": tom_date,
-        "mode": mode_norm,
-        "livescore": livescore_txt or "LiveScore data မတွေ့ပါ။",
-        "extra": extra_txt or "အပို sports source data မတွေ့ပါ။",
-    }
+_BREAKING_RSS_FEEDS = [
+    ("BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml"),
+    ("Sky Sports", "https://www.skysports.com/rss/11095"),
+    ("The Guardian", "https://www.theguardian.com/football/rss"),
+]
+_BREAKING_KEYWORDS = (
+    "breaking", "official", "confirmed", "transfer", "deal", "signed", "sign",
+    "sacked", "dismissed", "appointed", "manager", "injury", "injured",
+    "ruled out", "surgery", "ban", "banned", "suspended", "suspension",
+    "release clause", "medical", "contract",
+)
+_LAST_BREAKING_POLL_TS = 0.0
+_LAST_THE_NEWS_API_TS = 0.0
+_THE_NEWS_API_DAY_KEY = ""
+_THE_NEWS_API_DAY_COUNT = 0
+_THE_NEWS_API_MAX_DAILY = 25
 
 
 def _fetch_rss_breaking_items(limit_per_feed: int = 12) -> list[dict]:
@@ -1035,65 +1034,3 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
-
-
-def _poll_prematch_odds_cache():
-    global _LAST_PREMATCH_ODDS_CACHE_KEY
-    if not supabase:
-        return
-    now_mm = _now_mm_dt()
-    if now_mm.hour < 15:
-        return
-    slot_key = f"{now_mm.strftime('%Y-%m-%d')}-{now_mm.hour // 3}"
-    if _LAST_PREMATCH_ODDS_CACHE_KEY == slot_key:
-        return
-    _LAST_PREMATCH_ODDS_CACHE_KEY = slot_key
-    cur_d = now_mm.strftime("%Y-%m-%d")
-    tom_d = (now_mm + timedelta(days=1)).strftime("%Y-%m-%d")
-    for d_str in (cur_d, tom_d):
-        blob = _fetch_tipsomatic_day_odds(d_str, league_hint="European Football")
-        if blob:
-            saved = _cache_prematch_odds(d_str, blob, competition="European Football", source="evening_precache")
-            if saved:
-                print(f"[sports_worker] Pre-cached {saved} odds rows for {d_str}", flush=True)
-
-
-def _poll_daily_results_odds():
-    global _LAST_DAILY_RESULTS_DATE
-    if not supabase or not ADMIN_USER_ID:
-        return
-    now_mm = _now_mm_dt()
-    if now_mm.hour != 7 or now_mm.minute >= 15:
-        return
-    today_key = now_mm.strftime("%Y-%m-%d")
-    if _LAST_DAILY_RESULTS_DATE == today_key:
-        return
-
-    try:
-        existing = (
-            supabase.table("sports_media_jobs")
-            .select("id, status")
-            .eq("job_type", "results_odds")
-            .gte("created_at", f"{today_key}T00:00:00")
-            .limit(5)
-            .execute()
-        )
-        if existing.data:
-            _LAST_DAILY_RESULTS_DATE = today_key
-            return
-
-        yest_str = (now_mm - timedelta(days=1)).strftime("%Y-%m-%d")
-        topic_txt = f"Premier League La Liga Serie A Bundesliga Ligue 1 Champions League Europa League Conference League domestic cup results {yest_str}"
-        supabase.table("sports_media_jobs").insert({
-            "requested_by": int(ADMIN_USER_ID),
-            "topic": topic_txt[:250],
-            "platforms": ["facebook"],
-            "job_type": "results_odds",
-            "status": "queued",
-            "delivered": False,
-            "updated_at": now_mm.isoformat(),
-        }).execute()
-        _LAST_DAILY_RESULTS_DATE = today_key
-        print(f"[sports_worker] Enqueued daily 07:00 MMT results_odds job for {today_key}", flush=True)
-    except Exception as e:
-        print(f"[sports_worker] Daily results_odds enqueue error: {e}", flush=True)
