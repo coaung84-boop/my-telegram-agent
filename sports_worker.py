@@ -951,3 +951,6 @@ def main():
     _start_health_server()
     print("[sports_worker] Starting Sports Media Worker...", flush=True)
     asyncio.run(_worker_loop())
+
+if __name__ == "__main__":
+    main()
