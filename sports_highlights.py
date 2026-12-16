@@ -54,6 +54,46 @@ def _extract_media_from_html(html: str, base_url: str) -> list[str]:
     return cleaned
 
 
+def extract_direct_media_urls_from_page_debug(page_url: str, timeout: int = 15) -> tuple[str, list[str], str]:
+    """Same as extract_direct_media_urls_from_page, plus a short diagnostic summary."""
+    if not page_url or not page_url.startswith("http"):
+        return "", [], "invalid url"
+
+    hdrs = dict(BROWSER_HEADERS)
+    hdrs["Referer"] = "https://www.dasfootball.com/"
+    r = requests.get(page_url, headers=hdrs, timeout=timeout)
+    r.raise_for_status()
+    html = r.text or ""
+
+    title_m = re.search(r"<title[^>]*>(.*?)</title>", html, flags=re.I | re.S)
+    page_title = re.sub(r"\s+", " ", title_m.group(1)).strip() if title_m else ""
+
+    cleaned = _extract_media_from_html(html, page_url)
+    v_cnt = len(re.findall(r"<video\b", html, flags=re.I))
+    if_srcs = re.findall(r"""<iframe[^>]+src=["']([^"']+)["']""", html, flags=re.I)
+
+    if not cleaned and if_srcs:
+        for src in if_srcs[:4]:
+            iframe_url = urljoin(page_url, src.replace("&amp;", "&").strip())
+            if not iframe_url.startswith("http"):
+                continue
+            try:
+                ihdrs = dict(BROWSER_HEADERS)
+                ihdrs["Referer"] = page_url
+                ir = requests.get(iframe_url, headers=ihdrs, timeout=10)
+                if ir.status_code == 200 and ir.text:
+                    for mu in _extract_media_from_html(ir.text, iframe_url):
+                        if mu not in cleaned:
+                            cleaned.append(mu)
+                    if cleaned:
+                        break
+            except Exception:
+                continue
+
+    diag = f"bytes={len(html)}, videos={v_cnt}, iframes={len(if_srcs)}"
+    return page_title, cleaned, diag
+
+
 def extract_direct_media_urls_from_page(page_url: str, timeout: int = 15) -> tuple[str, list[str]]:
     """Lightweight HTML fetch to extract page title and direct .mp4/.m3u8/.webm URLs (including inside iframes)."""
     if not page_url or not page_url.startswith("http"):
@@ -341,7 +381,7 @@ def _extract_media_with_fallback(page_url: str) -> tuple[str, list[str], str]:
     last_used = page_url
     for cand_u in _candidate_page_urls(page_url):
         try:
-            title, urls = extract_direct_media_urls_from_page(cand_u)
+            title, urls, _ = extract_direct_media_urls_from_page_debug(cand_u)
             if title:
                 last_title = title
             last_used = cand_u
@@ -350,7 +390,6 @@ def _extract_media_with_fallback(page_url: str) -> tuple[str, list[str], str]:
         except Exception:
             continue
     return last_title, [], last_used
-
 
 def send_highlight_from_page_stateless(
     page_url: str,
@@ -375,9 +414,24 @@ def send_highlight_from_page_stateless(
 
     tmp_dir = tempfile.mkdtemp(prefix="tg_hl_")
     try:
-        page_title, media_urls, _ = _extract_media_with_fallback(page_url)
+        last_title = ""
+        last_diag = ""
+        media_urls: list[str] = []
+        for cand_u in _candidate_page_urls(page_url):
+            try:
+                t_cand, u_cand, d_cand = extract_direct_media_urls_from_page_debug(cand_u)
+                if t_cand:
+                    last_title = t_cand
+                last_diag = d_cand
+                if u_cand:
+                    media_urls = u_cand
+                    break
+            except Exception as e_c:
+                last_diag = f"err={type(e_c).__name__}"
+                continue
+        page_title = last_title
         if not media_urls:
-            return False, f"No direct video URL found on page: {page_url}"
+            return False, f"No direct video URL found on page: {page_url} ({last_diag})"
 
         chosen_url = ""
         known_size: int | None = None
