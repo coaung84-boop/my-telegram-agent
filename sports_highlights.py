@@ -40,8 +40,22 @@ def _has_ffmpeg() -> bool:
     return shutil.which("ffmpeg") is not None
 
 
+def _extract_media_from_html(html: str, base_url: str) -> list[str]:
+    raw_urls = re.findall(
+        r"""https?://[^\s"'<>\\]+?\.(?:mp4|m3u8|webm)(?:\?[^\s"'<>\\]*)?""",
+        html or "",
+        flags=re.I,
+    )
+    cleaned: list[str] = []
+    for u in raw_urls:
+        full_u = urljoin(base_url, u.replace("&amp;", "&").strip())
+        if full_u not in cleaned:
+            cleaned.append(full_u)
+    return cleaned
+
+
 def extract_direct_media_urls_from_page(page_url: str, timeout: int = 15) -> tuple[str, list[str]]:
-    """Lightweight HTML fetch to extract page title and direct .mp4/.m3u8/.webm URLs."""
+    """Lightweight HTML fetch to extract page title and direct .mp4/.m3u8/.webm URLs (including inside iframes)."""
     if not page_url or not page_url.startswith("http"):
         return "", []
 
@@ -52,18 +66,28 @@ def extract_direct_media_urls_from_page(page_url: str, timeout: int = 15) -> tup
     title_m = re.search(r"<title[^>]*>(.*?)</title>", html, flags=re.I | re.S)
     page_title = re.sub(r"\s+", " ", title_m.group(1)).strip() if title_m else ""
 
-    raw_urls = re.findall(
-        r"""https?://[^\s"'<>\\]+?\.(?:mp4|m3u8|webm)(?:\?[^\s"'<>\\]*)?""",
-        html,
-        flags=re.I,
-    )
-    cleaned: list[str] = []
-    for u in raw_urls:
-        full_u = urljoin(page_url, u.replace("&amp;", "&").strip())
-        if full_u not in cleaned:
-            cleaned.append(full_u)
-    return page_title, cleaned
+    cleaned = _extract_media_from_html(html, page_url)
+    if cleaned:
+        return page_title, cleaned
 
+    # Fallback: inspect iframe embeds for direct media URLs
+    iframe_srcs = re.findall(r"""<iframe[^>]+src=["']([^"']+)["']""", html, flags=re.I)
+    for src in iframe_srcs[:4]:
+        iframe_url = urljoin(page_url, src.replace("&amp;", "&").strip())
+        if not iframe_url.startswith("http"):
+            continue
+        try:
+            ir = requests.get(iframe_url, headers=BROWSER_HEADERS, timeout=10)
+            if ir.status_code == 200 and ir.text:
+                for mu in _extract_media_from_html(ir.text, iframe_url):
+                    if mu not in cleaned:
+                        cleaned.append(mu)
+                if cleaned:
+                    break
+        except Exception:
+            continue
+
+    return page_title, cleaned
 
 def _probe_remote_video(url: str) -> tuple[bool, int | None, str]:
     """Check if URL looks like a downloadable/playable video and estimate size in bytes."""
