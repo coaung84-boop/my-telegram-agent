@@ -906,7 +906,7 @@ def _poll_daily_results_odds():
             return
 
         yest_str = (now_mm - timedelta(days=1)).strftime("%Y-%m-%d")
-        topic_txt = f"Premier League La Liga Serie A Bundesliga Ligue 1 Champions League Europa League Conference League domestic cup results {yest_str}"
+        topic_txt = f"Premier League La Liga Serie A Bundesliga Ligue 1 Champions League Europa League Conference League FA Cup Carabao Cup Copa del Rey Coppa Italia DFB Pokal Coupe de France results {yest_str}"
         supabase.table("sports_media_jobs").insert({
             "requested_by": int(ADMIN_USER_ID),
             "topic": topic_txt[:250],
@@ -955,3 +955,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
