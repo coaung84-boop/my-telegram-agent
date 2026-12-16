@@ -225,63 +225,88 @@ def _load_graphic_font(size: int = 24, bold: bool = False):
     return ImageFont.load_default()
 
 
+def _extract_image_urls(res_obj: dict | None, bad_tokens: tuple[str, ...]) -> list[str]:
+    out: list[str] = []
+    if not isinstance(res_obj, dict):
+        return out
+    for im in (res_obj.get("images") or []):
+        u = im.get("url") if isinstance(im, dict) else str(im or "")
+        u = (u or "").strip()
+        if not u.startswith("http"):
+            continue
+        low = u.lower()
+        if any(bad in low for bad in bad_tokens):
+            continue
+        if u not in out:
+            out.append(u)
+    return out
+
+
 def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
     if not tavily_client:
         return "", ""
     main_url = ""
     inset_url = ""
     bad_tokens = ("logo", "icon", "avatar", "sprite", "svg", "placeholder", "banner", "ad_")
+    clean_t = re.sub(
+        r"\b(?:today|tomorrow|predictions?|prediction|preview|post|results?|odds|live|breaking|news|fb|facebook|\d{4}-\d{2}-\d{2})\b",
+        " ",
+        topic or "",
+        flags=re.I,
+    )
+    clean_t = re.sub(r"\s+", " ", clean_t).strip() or (topic or "football")
     try:
-        mode_norm = _normalize_mode(mode)
-        if mode_norm == "banter":
-            q_main = f"{topic} football player reaction match stadium"
-        elif mode_norm == "post":
-            q_main = f"{topic} football match action stadium"
-        else:
-            q_main = f"{topic} football {mode_norm} stadium match"
-        res = tavily_client.search(
-            query=q_main,
-            topic="news" if mode in ("breaking", "news", "transfers", "banter") else "general",
-            search_depth="basic",
-            max_results=8,
-            include_images=True,
-        )
-        imgs = res.get("images") or []
+        queries_main = [
+            f"{clean_t} football match stadium player",
+            f"{clean_t} soccer match action",
+            "football stadium match player action",
+        ]
         valid_urls: list[str] = []
-        for im in imgs:
-            u = im.get("url") if isinstance(im, dict) else str(im or "")
-            u = (u or "").strip()
-            if u.startswith("http") and not any(bad in u.lower() for bad in bad_tokens):
-                if u not in valid_urls:
-                    valid_urls.append(u)
+        for q_m in queries_main:
+            for t_mode in ("general", "news"):
+                res = tavily_client.search(
+                    query=q_m,
+                    topic=t_mode,
+                    search_depth="basic",
+                    max_results=8,
+                    include_images=True,
+                )
+                for u in _extract_image_urls(res, bad_tokens):
+                    if u not in valid_urls:
+                        valid_urls.append(u)
+                if len(valid_urls) >= 2:
+                    break
+            if len(valid_urls) >= 2:
+                break
+
         if valid_urls:
             main_url = valid_urls[0]
             if len(valid_urls) > 1:
                 inset_url = valid_urls[1]
 
         if not inset_url:
-            q_inset = f"{topic} football manager coach player portrait"
-            res2 = tavily_client.search(
-                query=q_inset,
-                topic="news",
-                search_depth="basic",
-                max_results=6,
-                include_images=True,
-            )
-            for im2 in (res2.get("images") or []):
-                u2 = im2.get("url") if isinstance(im2, dict) else str(im2 or "")
-                u2 = (u2 or "").strip()
-                if (
-                    u2.startswith("http")
-                    and u2 != main_url
-                    and not any(bad in u2.lower() for bad in bad_tokens)
-                ):
-                    inset_url = u2
+            queries_inset = [
+                f"{clean_t} football manager coach player",
+                "football manager player portrait",
+            ]
+            for q_i in queries_inset:
+                res2 = tavily_client.search(
+                    query=q_i,
+                    topic="news",
+                    search_depth="basic",
+                    max_results=6,
+                    include_images=True,
+                )
+                for u2 in _extract_image_urls(res2, bad_tokens):
+                    if u2 != main_url:
+                        inset_url = u2
+                        break
+                if inset_url:
                     break
     except Exception as e:
         print(f"[sports_worker] Image search warning: {e}", flush=True)
     return main_url, inset_url
-
+    
 def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
     w, h = 1200, 630
     img = Image.new("RGB", (w, h), (15, 23, 42))
@@ -339,9 +364,10 @@ def _download_pil_rgb(url: str, min_w: int = 200, min_h: int = 150) -> Image.Ima
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                     "AppleWebKit/537.36 (KHTML, like Gecko) "
                     "Chrome/124.0.0.0 Safari/537.36"
-                )
+                ),
+                "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
             },
-            timeout=8,
+            timeout=10,
         )
         if r.status_code == 200 and r.content and len(r.content) <= 8_000_000:
             opened = Image.open(io.BytesIO(r.content))
@@ -350,7 +376,6 @@ def _download_pil_rgb(url: str, min_w: int = 200, min_h: int = 150) -> Image.Ima
     except Exception as e:
         print(f"[sports_worker] Image download warning ({url[:60]}): {e}", flush=True)
     return None
-
 
 def _paste_circular_inset(canvas_rgba: Image.Image, inset_rgb: Image.Image | None, diameter: int = 176):
     if inset_rgb is None:
@@ -389,8 +414,8 @@ def _paste_circular_inset(canvas_rgba: Image.Image, inset_rgb: Image.Image | Non
 def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> bytes:
     mode_norm = _normalize_mode(mode)
     main_url, inset_url = _find_topic_image_urls(topic, mode_norm)
-    src_img = _download_pil_rgb(main_url, min_w=360, min_h=220)
-    inset_img = _download_pil_rgb(inset_url, min_w=140, min_h=140)
+    src_img = _download_pil_rgb(main_url, min_w=260, min_h=160)
+    inset_img = _download_pil_rgb(inset_url, min_w=100, min_h=100)
 
     if src_img is None:
         return _build_branded_graphic_bytes(topic, mode_norm)
