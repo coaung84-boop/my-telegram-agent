@@ -595,12 +595,31 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             topic_type="news",
         )
         fd_events_txt = _collect_finished_fd_events_for_window(yest_date, cur_date)
+        allowed_dates_pat = rf"\b(?:{re.escape(yest_date)}|{re.escape(cur_date)}|{re.escape(yest_eng_date)}|{re.escape(cur_eng_date)})\b"
+        supp_lines = []
+        for raw_ln in f"{ls_res}\n{ls_reports}".splitlines():
+            s_ln = raw_ln.strip()
+            if not s_ln:
+                continue
+            if re.search(allowed_dates_pat, s_ln, flags=re.I) and not re.search(
+                r"\b2026-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b",
+                re.sub(allowed_dates_pat, "", s_ln, flags=re.I),
+            ):
+                supp_lines.append(s_ln)
+        filtered_supp = "\n".join(supp_lines[:24]).strip()
+
         if fd_events_txt:
             ls_res = (
                 f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]:\n"
                 f"{fd_events_txt}\n\n"
-                f"[Supplementary-Goalscorer-Search-Reports]:\n"
-                f"{ls_res}\n{ls_reports}"
+                f"[Supplementary-Goalscorer-Search-Reports-In-Window]:\n"
+                f"{filtered_supp or 'None'}"
+            ).strip()
+        else:
+            ls_res = (
+                f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]: None found.\n"
+                f"[Supplementary-Goalscorer-Search-Reports-In-Window]:\n"
+                f"{filtered_supp or 'None'}"
             ).strip()
         else:
             ls_res = (
