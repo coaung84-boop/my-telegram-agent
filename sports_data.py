@@ -29,10 +29,25 @@ SPORTS_BOT_TOKEN = os.getenv("SPORTS_BOT_TOKEN", "").strip()
 MAIN_BOT_TOKEN = os.getenv("MAIN_BOT_TOKEN", "").strip()
 ADMIN_USER_ID = os.getenv("ADMIN_USER_ID", "").strip()
 
-TAVILY_API_KEY = (
-    os.getenv("SPORTS_TAVILY_API_KEY", "").strip()
-    or os.getenv("TAVILY_API_KEY", "").strip()
-)
+TAVILY_API_KEYS: list[str] = []
+for _env_k in (
+    "SPORTS_TAVILY_API_KEY",
+    "SPORTS_TAVILY_API_KEY_2",
+    "SPORTS_TAVILY_API_KEYS",
+    "TAVILY_API_KEY",
+    "TAVILY_API_KEY_2",
+    "TAVILY_API_KEYS",
+):
+    _raw_v = (os.getenv(_env_k) or "").strip()
+    if not _raw_v:
+        continue
+    for _part in _raw_v.split(","):
+        _item = _part.strip()
+        if _item and _item not in TAVILY_API_KEYS:
+            TAVILY_API_KEYS.append(_item)
+
+TAVILY_API_KEY = TAVILY_API_KEYS[0] if TAVILY_API_KEYS else ""
+_BAD_TAVILY_KEYS: dict[str, float] = {}
 THENEWSAPI_TOKEN = (
     os.getenv("THENEWSAPI_TOKEN", "").strip()
     or os.getenv("THE_NEWS_API_KEY", "").strip()
@@ -73,6 +88,53 @@ EXTRA_SPORTS_DOMAINS = [
 ]
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY) if (SUPABASE_URL and SUPABASE_KEY) else None
 tavily_client = TavilyClient(api_key=TAVILY_API_KEY) if TAVILY_API_KEY else None
+
+
+def tavily_search_with_fallback(**kwargs) -> dict:
+    if not TAVILY_API_KEYS:
+        raise RuntimeError("No Tavily API key configured")
+
+    now_m = time.monotonic()
+    active_keys = [k for k in TAVILY_API_KEYS if _BAD_TAVILY_KEYS.get(k, 0.0) <= now_m]
+    if not active_keys:
+        _BAD_TAVILY_KEYS.clear()
+        active_keys = list(TAVILY_API_KEYS)
+
+    last_err = None
+    for idx, api_k in enumerate(active_keys, start=1):
+        try:
+            client_k = TavilyClient(api_key=api_k) if api_k != TAVILY_API_KEY or not tavily_client else tavily_client
+            return client_k.search(**kwargs)
+        except Exception as e:
+            last_err = e
+            err_low = str(e).lower()
+            is_quota_or_auth = any(
+                w in err_low
+                for w in (
+                    "quota",
+                    "limit",
+                    "exceed",
+                    "credit",
+                    "429",
+                    "432",
+                    "433",
+                    "401",
+                    "403",
+                    "unauthorized",
+                    "invalid",
+                )
+            )
+            if is_quota_or_auth:
+                _BAD_TAVILY_KEYS[api_k] = time.monotonic() + 3600.0
+            print(
+                f"[tavily] Key #{idx}/{len(active_keys)} failed ({type(e).__name__}: {str(e)[:140]}), trying next={'yes' if idx < len(active_keys) else 'no'}",
+                flush=True,
+            )
+            if idx < len(active_keys):
+                continue
+            raise
+
+    raise last_err or RuntimeError("Tavily search failed")
 
 def _now_mm_dt() -> datetime:
     return datetime.now(MM_TZ)
@@ -348,10 +410,10 @@ def _search_bucket_rich(
     topic_type: str = "news",
     inspect_odds_pages: bool = False,
 ) -> str:
-    if not tavily_client or not domains:
+    if not TAVILY_API_KEYS or not domains:
         return ""
     try:
-        res = tavily_client.search(
+        res = tavily_search_with_fallback(
             query=query,
             topic=topic_type,
             search_depth=search_depth,
