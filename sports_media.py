@@ -463,6 +463,44 @@ def _paste_circular_inset(canvas_rgba: Image.Image, inset_rgb: Image.Image | Non
         print(f"[sports_worker] Circular inset warning: {e}", flush=True)
 
 
+def _generate_engaging_short_hook(topic: str, mode: str) -> str:
+    mode_norm = _normalize_mode(mode)
+    fallback_hooks = {
+        "predictions": "ဒီညပွဲတွေမှာ ဘယ်အသင်း မှားစရာရှိလဲ?",
+        "preview": "အဓိကအချက်က ဒီနေရာမှာ ရှိနေတယ်",
+        "post": "ပွဲအပြီးမှာ အငြင်းပွားစရာ ဖြစ်လာတဲ့ အချက်",
+        "banter": "စကားလုံးနဲ့တင် ပွဲဆူသွားစေမယ့် အခြေအနေ",
+        "breaking": "အခုပဲ တက်လာတဲ့ အရေးပါတဲ့ အပြောင်းအလဲ",
+        "transfers": "ဒီအပြောင်းအရွှေ့က ဘာကို ပြောင်းလဲစေမလဲ?",
+    }
+    default_h = fallback_hooks.get(mode_norm, "ဒီအကြောင်းအရာမှာ ဘယ်သူ မှန်မလဲ?")
+    if not GEMINI_KEYS:
+        return default_h
+    try:
+        prompt = (
+            f"Topic: '{topic or 'football'}', Mode: '{mode_norm}'. "
+            "Write ONE short, punchy Myanmar social media hook sentence (max 8-11 Myanmar words, no hashtags, no quotes, no topic copy-paste). "
+            "Make it curious and engaging for comments."
+        )
+        raw, _ = _call_sports_ai(prompt, max_tokens=256)
+        cleaned = _clean_sports_output_text(raw or "")
+        cleaned = re.sub(r"[\"'`]+", "", cleaned).strip()
+        first_line = next((ln.strip() for ln in cleaned.splitlines() if ln.strip()), "")
+        if first_line and re.search(r"[\u1000-\u109F]", first_line) and len(first_line) <= 65:
+            return first_line
+    except Exception:
+        pass
+    return default_h
+
+
+def _measure_text_box(draw: ImageDraw.ImageDraw, text: str, font_obj) -> tuple[int, int]:
+    try:
+        bbox = draw.textbbox((0, 0), text, font=font_obj)
+        return max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
+    except Exception:
+        return max(1, len(text) * 18), 36
+
+
 def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> bytes:
     mode_norm = _normalize_mode(mode)
     main_url, _ = _find_topic_image_urls(topic, mode_norm)
@@ -506,26 +544,30 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     overlay = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
     odraw = ImageDraw.Draw(overlay)
     band_h = 220
-    max_alpha = 225
+    max_alpha = 185
     for y in range(target_h - band_h, target_h):
         alpha = int(((y - (target_h - band_h)) / float(band_h)) * max_alpha)
         odraw.line([(0, y), (target_w, y)], fill=(8, 10, 14, alpha))
 
     f_badge = _load_graphic_font(22, bold=True)
-    f_hook = _load_graphic_font(36, bold=True)
+    f_hook = _load_graphic_font(34, bold=True)
 
     badge_txt = "#Thebroadcaster"
     badge_w = 230
-    badge_y0 = target_h - band_h + 14
-    odraw.rounded_rectangle([32, badge_y0, 32 + badge_w, badge_y0 + 40], radius=8, fill=(15, 23, 42, 235))
-    odraw.text((46, badge_y0 + 7), badge_txt, font=f_badge, fill=(255, 255, 255, 255))
+    badge_y0 = target_h - band_h + 10
+    odraw.rounded_rectangle([32, badge_y0, 32 + badge_w, badge_y0 + 38], radius=8, fill=(15, 23, 42, 235))
+    odraw.text((46, badge_y0 + 6), badge_txt, font=f_badge, fill=(255, 255, 255, 255))
 
-    clean_hook = re.sub(r"\s+", " ", (hook_line or topic or "").strip())[:90]
+    chosen_hook = (hook_line or "").strip()
+    if not chosen_hook or chosen_hook.lower() == (topic or "").strip().lower():
+        chosen_hook = _generate_engaging_short_hook(topic, mode_norm)
+
+    clean_hook = re.sub(r"\s+", " ", chosen_hook)[:75]
     has_my = bool(re.search(r"[\u1000-\u109F]", clean_hook))
     if has_my and not _supports_myanmar_font(f_hook):
         ascii_only = re.sub(r"[^\x20-\x7E]+", " ", clean_hook)
         ascii_only = re.sub(r"\s+", " ", ascii_only).strip()
-        clean_hook = ascii_only or re.sub(r"\s+", " ", re.sub(r"[^\x20-\x7E]+", " ", (topic or "Sports Update"))).strip() or "Sports Update"
+        clean_hook = ascii_only or "Who takes the spotlight tonight?"
         has_my = False
 
     if clean_hook:
@@ -543,16 +585,31 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
                 cur = w_item
         if cur:
             lines_h.append(cur)
-        y_h = badge_y0 + 54
+
+        y_h = badge_y0 + 50
+        pad_x = 18
+        pad_y = 8
         for ln in lines_h[:2]:
-            odraw.text((34, y_h), ln, font=f_hook, fill=(255, 255, 255, 255))
-            y_h += 48
+            tw, th = _measure_text_box(odraw, ln, f_hook)
+            box_x0 = 34
+            box_y0 = y_h
+            box_x1 = min(target_w - 34, box_x0 + tw + pad_x * 2)
+            box_y1 = box_y0 + th + pad_y * 2
+            odraw.rounded_rectangle(
+                [box_x0, box_y0, box_x1, box_y1],
+                radius=10,
+                fill=(245, 158, 11, 240),
+                outline=(254, 243, 199, 255),
+                width=2,
+            )
+            odraw.text((box_x0 + pad_x, box_y0 + pad_y - 2), ln, font=f_hook, fill=(15, 23, 42, 255))
+            y_h = box_y1 + 10
 
     final_img = Image.alpha_composite(base_rgba, overlay).convert("RGB")
     out_buf = io.BytesIO()
     final_img.save(out_buf, format="JPEG", quality=88, optimize=True)
     return out_buf.getvalue()
-
+    
 def _clean_sports_output_text(text: str) -> str:
     txt = (text or "").strip()
     if not txt:
