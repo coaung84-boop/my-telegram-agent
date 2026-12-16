@@ -214,21 +214,62 @@ def _load_graphic_font(size: int = 24, bold: bool = False):
     font_candidates = [
         "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansMyanmarUI-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansMyanmarUI-Regular.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
     for fp in font_candidates:
         if fp and os.path.exists(fp):
             try:
-                return ImageFont.truetype(fp, size=size)
+                f_obj = ImageFont.truetype(fp, size=size)
+                setattr(f_obj, "_resolved_path", fp)
+                return f_obj
             except Exception:
                 continue
-    return ImageFont.load_default()
+    d_font = ImageFont.load_default()
+    setattr(d_font, "_resolved_path", None)
+    return d_font
 
 
-def _extract_image_urls(res_obj: dict | None, bad_tokens: tuple[str, ...]) -> list[str]:
-    out: list[str] = []
+def _supports_myanmar_font(font_obj) -> bool:
+    fp = getattr(font_obj, "_resolved_path", None) or getattr(font_obj, "path", None) or ""
+    low = str(fp).lower()
+    return bool(low and ("myanmar" in low or "noto" in low))
+
+
+def _score_image_url_relevance(url: str, context_text: str, kw_tokens: list[str], is_inset: bool = False) -> int:
+    low_u = (url or "").lower()
+    low_c = (context_text or "").lower()
+    score = 0
+    for kw in kw_tokens:
+        if kw in low_u:
+            score += 6
+        if kw in low_c:
+            score += 3
+    if any(dom in low_u for dom in ("bbc", "skysports", "guardian", "espn", "premierleague", "getty", "reuters", "apimages", "alamy", "onefootball", "goal")):
+        score += 5
+    if is_inset and any(w in low_u for w in ("portrait", "headshot", "manager", "coach", "player", "profile")):
+        score += 5
+    if any(bad in low_u for bad in ("/16x9", "thumbnail", "thumb_", "_sm", "_xs", "small", "tiny", "sprite", "icon", "logo")):
+        score -= 8
+    return score
+
+
+def _extract_ranked_image_urls(
+    res_obj: dict | None,
+    bad_tokens: tuple[str, ...],
+    kw_tokens: list[str],
+    is_inset: bool = False,
+) -> list[str]:
     if not isinstance(res_obj, dict):
-        return out
+        return []
+    ctx_parts: list[str] = []
+    for r_item in (res_obj.get("results") or []):
+        if isinstance(r_item, dict):
+            ctx_parts.append(f"{r_item.get('title') or ''} {r_item.get('content') or ''} {r_item.get('url') or ''}")
+    ctx_blob = " ".join(ctx_parts)
+
+    scored: list[tuple[int, str]] = []
+    seen = set()
     for im in (res_obj.get("images") or []):
         u = im.get("url") if isinstance(im, dict) else str(im or "")
         u = (u or "").strip()
@@ -237,9 +278,13 @@ def _extract_image_urls(res_obj: dict | None, bad_tokens: tuple[str, ...]) -> li
         low = u.lower()
         if any(bad in low for bad in bad_tokens):
             continue
-        if u not in out:
-            out.append(u)
-    return out
+        if u in seen:
+            continue
+        seen.add(u)
+        sc = _score_image_url_relevance(u, ctx_blob, kw_tokens, is_inset=is_inset)
+        scored.append((sc, u))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [u for _, u in scored]
 
 
 def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
@@ -255,49 +300,51 @@ def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
         flags=re.I,
     )
     clean_t = re.sub(r"\s+", " ", clean_t).strip() or (topic or "football")
+    kw_tokens = [w.lower() for w in re.findall(r"[A-Za-z0-9]{3,}", clean_t) if w.lower() not in ("cup", "the", "and", "for", "with")]
+
     try:
         queries_main = [
-            f"{clean_t} football match stadium player",
-            f"{clean_t} soccer match action",
+            f"{clean_t} football match stadium player action news",
+            f"{clean_t} fixtures teams match preview news",
             "football stadium match player action",
         ]
-        valid_urls: list[str] = []
+        ranked_main: list[str] = []
         for q_m in queries_main:
-            for t_mode in ("general", "news"):
+            for t_mode in ("news", "general"):
                 res = tavily_client.search(
                     query=q_m,
                     topic=t_mode,
-                    search_depth="basic",
-                    max_results=8,
+                    search_depth="advanced",
+                    max_results=10,
                     include_images=True,
                 )
-                for u in _extract_image_urls(res, bad_tokens):
-                    if u not in valid_urls:
-                        valid_urls.append(u)
-                if len(valid_urls) >= 2:
+                for u in _extract_ranked_image_urls(res, bad_tokens, kw_tokens, is_inset=False):
+                    if u not in ranked_main:
+                        ranked_main.append(u)
+                if len(ranked_main) >= 3:
                     break
-            if len(valid_urls) >= 2:
+            if len(ranked_main) >= 3:
                 break
 
-        if valid_urls:
-            main_url = valid_urls[0]
-            if len(valid_urls) > 1:
-                inset_url = valid_urls[1]
+        if ranked_main:
+            main_url = ranked_main[0]
+            if len(ranked_main) > 1:
+                inset_url = ranked_main[1]
 
         if not inset_url:
             queries_inset = [
-                f"{clean_t} football manager coach player",
-                "football manager player portrait",
+                f"{clean_t} manager coach key player portrait",
+                "football manager coach player portrait",
             ]
             for q_i in queries_inset:
                 res2 = tavily_client.search(
                     query=q_i,
                     topic="news",
-                    search_depth="basic",
-                    max_results=6,
+                    search_depth="advanced",
+                    max_results=8,
                     include_images=True,
                 )
-                for u2 in _extract_image_urls(res2, bad_tokens):
+                for u2 in _extract_ranked_image_urls(res2, bad_tokens, kw_tokens, is_inset=True):
                     if u2 != main_url:
                         inset_url = u2
                         break
@@ -458,8 +505,10 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
 
     clean_hook = re.sub(r"\s+", " ", (hook_line or topic or "").strip())[:90]
     has_my = bool(re.search(r"[\u1000-\u109F]", clean_hook))
-    if has_my and getattr(f_hook, "path", None) is None:
-        clean_hook = re.sub(r"[^\x20-\x7E]+", " ", (topic or "Sports Update")).strip()
+    if has_my and not _supports_myanmar_font(f_hook):
+        ascii_topic = re.sub(r"[^\x20-\x7E]+", " ", (topic or "Sports Update")).strip()
+        ascii_topic = re.sub(r"\s+", " ", ascii_topic).strip()
+        clean_hook = ascii_topic or "Sports Update"
     if clean_hook:
         words = clean_hook.split()
         lines_h: list[str] = []
