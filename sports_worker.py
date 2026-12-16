@@ -452,30 +452,43 @@ def _process_one_job(job: dict):
                 (bundle.get("yesterday_mm") if isinstance(bundle, dict) else "")
                 or (_now_mm_dt() - timedelta(days=1)).strftime("%Y-%m-%d")
             )
-            ev_blob = f"{(bundle.get('livescore') if isinstance(bundle, dict) else '')} {(bundle.get('extra') if isinstance(bundle, dict) else '')}".lower()
-            has_real_res = bool(
-                (yest_key and yest_key in ev_blob)
-                or re.search(r"\b\d{1,2}\s*[-–:]\s*\d{1,2}\b", ev_blob)
-                or any(k in ev_blob for k in ("full time", "ft ", "goal", "scorer", "red card"))
+            extra_blob = str((bundle.get("extra") if isinstance(bundle, dict) else "") or "")
+            has_verified_fd_match = (
+                "[Verified-Finished-Matches-In-MMT-Window" in extra_blob
+                and "[Verified-Finished-Matches-In-MMT-Window" in extra_blob
+                and "None found." not in extra_blob.split("[Supplementary-Goalscorer-Search-Reports-In-Window]")[0]
             )
+            has_formatted_match_line = bool(
+                re.search(r"(?:^|\n)[•\-]\s*[A-Za-z][^\n]{1,50}\s+\d{1,2}\s*[-–]\s*\d{1,2}\s+[A-Za-z][^\n]{1,50}", full_msg)
+            )
+            no_match_phrasing = any(
+                w in full_msg
+                for w in (
+                    "အချက်အလက် မရှိသေးပါ",
+                    "ရလဒ် အချက်အလက် မရှိ",
+                    "မတွေ့ရှိပါ",
+                    "ဆက်လက်တင်ဆက်ပေးသွားမည်",
+                )
+            )
+            has_real_res = bool((has_verified_fd_match or has_formatted_match_line) and not no_match_phrasing)
             force_post = os.getenv("FORCE_RESULTS_ODDS_POST", "").strip().lower() in ("1", "true", "yes")
 
             if not has_real_res and not force_post:
-                skip_note = f"⏭️ Skipped daily results_odds ({yest_key}): ယမန်နေ့ ပွဲပြီးရလဒ် အချက်အလက် မတွေ့ရှိပါ။"
+                skip_note = f"⏭️ Skipped daily results_odds ({yest_key}): ယမန်နေ့ ({yest_key}) သတ်မှတ်အချိန်အတွင်း ပြီးဆုံးသည့် ပွဲရလဒ် မရှိသဖြင့် FB ပေါ် မတင်ပါ။"
                 supabase.table("sports_media_jobs").update({
                     "status": "skipped",
                     "updated_at": _now_mm_dt().isoformat(),
                     "source_bundle": bundle,
                     "draft_message": full_msg,
                     "output_facebook": full_msg,
-                    "error_log": "No match result data found for yesterday",
+                    "error_log": "No finished match results in MMT window",
                     "delivered": False,
                 }).eq("id", job_id).execute()
                 if notify_token and req_by:
                     _send_telegram_text(notify_token, req_by, skip_note)
                 print(f"[sports_worker] {skip_note}", flush=True)
                 return
-
+                
             ok_fb, fb_info, fb_post_id = _publish_facebook_feed(full_msg)
             now_done = _now_mm_dt().isoformat()
             if ok_fb:
