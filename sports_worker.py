@@ -455,11 +455,10 @@ def _process_one_job(job: dict):
             extra_blob = str((bundle.get("extra") if isinstance(bundle, dict) else "") or "")
             has_verified_fd_match = (
                 "[Verified-Finished-Matches-In-MMT-Window" in extra_blob
-                and "[Verified-Finished-Matches-In-MMT-Window" in extra_blob
                 and "None found." not in extra_blob.split("[Supplementary-Goalscorer-Search-Reports-In-Window]")[0]
             )
             has_formatted_match_line = bool(
-                re.search(r"(?:^|\n)[•\-]\s*[A-Za-z][^\n]{1,50}\s+\d{1,2}\s*[-–]\s*\d{1,2}\s+[A-Za-z][^\n]{1,50}", full_msg)
+                re.search(r"(?:^|\n)[•\-]\s*[A-Za-z][^\n]{1,60}\s+\d{1,2}\s*[-–]\s*\d{1,2}\s+[A-Za-z][^\n]{1,60}", full_msg)
             )
             no_match_phrasing = any(
                 w in full_msg
