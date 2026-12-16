@@ -368,6 +368,78 @@ def _build_sports_format_keyboard() -> InlineKeyboardMarkup:
     ])
 
 
+async def ffmpegcheck_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
+        return
+    import shutil
+    import subprocess
+
+    ff_path = shutil.which("ffmpeg")
+    if not ff_path:
+        await update.message.reply_text("⚠️ `ffmpeg` not found in environment (PATH).")
+        return
+    try:
+        proc = await asyncio.to_thread(
+            lambda: subprocess.run(["ffmpeg", "-version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10)
+        )
+        first_line = (proc.stdout or proc.stderr or "").splitlines()[0] if (proc.stdout or proc.stderr) else "ffmpeg available"
+    except Exception as e:
+        first_line = f"version check error: {e}"
+    await update.message.reply_text(f"✅ `ffmpeg` found: `{ff_path}`\n• {first_line}")
+
+
+async def highlights_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
+        return
+    raw = (update.message.text or "").strip()
+    arg = raw.split(None, 1)[1].strip() if len(raw.split(None, 1)) > 1 else ""
+    if not arg:
+        await update.message.reply_text(
+            "🎬 <b>Highlights Usage</b>\n"
+            "• <code>/highlights https://dasfootball.com/match/...</code>\n"
+            "• <code>/highlights Hull City vs Tottenham</code>\n"
+            "• <code>/highlights Liverpool | Custom Caption</code>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="upload_video")
+    wait_msg = await update.message.reply_text("⏳ Highlight ရှာဖွေ/ပြင်ဆင်နေပါတယ်ရှင်...")
+
+    parts = [p.strip() for p in arg.split("|")]
+    target = parts[0]
+    custom_cap = parts[1] if len(parts) > 1 else ""
+
+    try:
+        from sports_highlights import (
+            send_highlight_by_query_stateless,
+            send_highlight_from_page_stateless,
+        )
+
+        if target.startswith("http"):
+            ok, info = await asyncio.to_thread(
+                send_highlight_from_page_stateless,
+                page_url=target,
+                caption=custom_cap,
+                bot_token=TELEGRAM_BOT_TOKEN,
+            )
+        else:
+            ok, info = await asyncio.to_thread(
+                send_highlight_by_query_stateless,
+                query=target,
+                caption=custom_cap,
+                bot_token=TELEGRAM_BOT_TOKEN,
+            )
+        status_txt = f"✅ {info}" if ok else f"⚠️ {info}"
+    except Exception as e:
+        status_txt = f"❌ Highlight error: {type(e).__name__}: {str(e)[:220]}"
+
+    try:
+        await wait_msg.edit_text(status_txt)
+    except Exception:
+        await update.message.reply_text(status_txt)
+
+
 async def results_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
         return
@@ -1364,6 +1436,8 @@ def _build_application():
     app.add_handler(CommandHandler("news", news_command))
     app.add_handler(CommandHandler("livescore", livescore_command))
     app.add_handler(CommandHandler("results", results_command))
+    app.add_handler(CommandHandler("highlights", highlights_command))
+    app.add_handler(CommandHandler("ffmpegcheck", ffmpegcheck_command))
     app.add_handler(CommandHandler("sports", sports_command))
     app.add_handler(CallbackQueryHandler(handle_sports_quick_callback, pattern=r"^sports_quick:"))
     app.add_handler(CallbackQueryHandler(handle_fbpub_callback, pattern=r"^fbpub:"))
