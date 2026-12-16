@@ -205,6 +205,54 @@ def _fetch_tipsomatic_deep_stats(url: str) -> str:
         return ""
 
 
+def _fetch_tipsomatic_day_results_and_odds(date_str: str, league_hint: str = "") -> str:
+    if not date_str:
+        return ""
+    url = f"https://tipsomatic.com/games/date-{date_str}"
+    try:
+        r = requests.get(
+            url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/124.0.0.0 Safari/537.36"
+                ),
+                "Accept-Language": "en-US,en;q=0.9",
+            },
+            timeout=10,
+        )
+        if r.status_code != 200 or not r.text:
+            return ""
+        txt = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>|<[^>]+>", " ", r.text, flags=re.S | re.I)
+        txt = re.sub(r"\s+", " ", txt).strip()
+
+        entries = []
+        seen = set()
+        for m in re.finditer(
+            r"([A-Za-z][A-Za-z0-9 .'\-&/]{1,28}?)\s+(\d{1,2})\s*[-–:]\s*(\d{1,2})\s+([A-Za-z][A-Za-z0-9 .'\-&/]{1,28}?)(?:\s+(?:FT|AET|PEN))?(?:\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2}))?",
+            txt,
+        ):
+            h_team = re.sub(r"^.*?\b([A-Z][A-Za-z0-9 .'\-&/]{1,26})$", r"\1", m.group(1)).strip()
+            g_h = m.group(2).strip()
+            g_a = m.group(3).strip()
+            a_team = m.group(4).strip()
+            o1, ox, o2 = m.group(5), m.group(6), m.group(7)
+            key = f"{h_team.lower()}|{g_h}-{g_a}|{a_team.lower()}"
+            if h_team and a_team and h_team.lower() != a_team.lower() and key not in seen:
+                seen.add(key)
+                odds_part = f" | Odds: {o1} / {ox} / {o2}" if (o1 and ox and o2) else ""
+                entries.append(f"• {h_team} {g_h} - {g_a} {a_team}{odds_part}")
+
+        if not entries:
+            return _fetch_tipsomatic_day_odds(date_str, league_hint=league_hint)
+
+        prefix = f"[Tipsomatic-{date_str}" + (f" | {league_hint}" if league_hint else "") + "]:\n"
+        return (prefix + "\n".join(entries[:35])).strip()
+    except Exception:
+        return _fetch_tipsomatic_day_odds(date_str, league_hint=league_hint)
+
+
 def _fetch_tipsomatic_day_odds(date_str: str, league_hint: str = "") -> str:
     if not date_str:
         return ""
@@ -561,8 +609,8 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
     elif mode_norm == "results_odds":
         yest_eng_date = yest_mm.strftime("%B %d %Y")
         window_label = f"{yest_date} 15:00 MMT to {cur_date} 06:30 MMT"
-        ts_yest_odds = _fetch_tipsomatic_day_odds(yest_date, league_hint=topic)
-        ts_cur_odds = _fetch_tipsomatic_day_odds(cur_date, league_hint=topic)
+        ts_yest_odds = _fetch_tipsomatic_day_results_and_odds(yest_date, league_hint=topic)
+        ts_cur_odds = _fetch_tipsomatic_day_results_and_odds(cur_date, league_hint=topic)
         ts_search = _search_bucket_rich(
             f"{topic} {yest_date} {cur_date} {yest_eng_date} {cur_eng_date} 1 X 2 odds results",
             ["tipsomatic.com"],
@@ -609,10 +657,18 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
                 supp_lines.append(s_ln)
         filtered_supp = "\n".join(supp_lines[:24]).strip()
 
-        if fd_events_txt:
+        ts_window_blob = "\n\n".join([x for x in (ts_yest_odds, ts_cur_odds) if x]).strip()
+        if fd_events_txt or ts_window_blob:
+            verified_combined = "\n\n".join([x for x in (fd_events_txt, ts_window_blob) if x]).strip()
             ls_res = (
                 f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]:\n"
-                f"{fd_events_txt}\n\n"
+                f"{verified_combined}\n\n"
+                f"[Supplementary-Goalscorer-Search-Reports-In-Window]:\n"
+                f"{filtered_supp or 'None'}"
+            ).strip()
+        else:
+            ls_res = (
+                f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]: None found.\n"
                 f"[Supplementary-Goalscorer-Search-Reports-In-Window]:\n"
                 f"{filtered_supp or 'None'}"
             ).strip()
