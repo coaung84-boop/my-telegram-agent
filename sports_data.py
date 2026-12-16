@@ -650,12 +650,21 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             s_ln = raw_ln.strip()
             if not s_ln:
                 continue
-            if re.search(allowed_dates_pat, s_ln, flags=re.I) and not re.search(
-                r"\b2026-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b",
-                re.sub(allowed_dates_pat, "", s_ln, flags=re.I),
-            ):
+            low_ln = s_ln.lower()
+            has_date = bool(re.search(allowed_dates_pat, s_ln, flags=re.I))
+            has_cup_or_score = bool(
+                re.search(r"\b\d{1,2}\s*[-–:]\s*\d{1,2}\b", s_ln)
+                or re.search(r"\b(?:copa del rey|efl cup|carabao cup|fa cup|coppa italia|dfb-pokal|coupe de france|full[- ]time|ft)\b", low_ln)
+            )
+            other_iso = bool(
+                re.search(
+                    r"\b2026-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b",
+                    re.sub(allowed_dates_pat, "", s_ln, flags=re.I),
+                )
+            )
+            if not other_iso and (has_date or has_cup_or_score):
                 supp_lines.append(s_ln)
-        filtered_supp = "\n".join(supp_lines[:24]).strip()
+        filtered_supp = "\n".join(supp_lines[:30]).strip()
 
         ts_window_blob = "\n\n".join([x for x in (ts_yest_odds, ts_cur_odds) if x]).strip()
         if fd_events_txt or ts_window_blob:
@@ -663,12 +672,6 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             ls_res = (
                 f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]:\n"
                 f"{verified_combined}\n\n"
-                f"[Supplementary-Goalscorer-Search-Reports-In-Window]:\n"
-                f"{filtered_supp or 'None'}"
-            ).strip()
-        else:
-            ls_res = (
-                f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]: None found.\n"
                 f"[Supplementary-Goalscorer-Search-Reports-In-Window]:\n"
                 f"{filtered_supp or 'None'}"
             ).strip()
