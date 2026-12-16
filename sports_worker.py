@@ -518,9 +518,16 @@ def _process_one_job(job: dict):
                 if notify_token and req_by:
                     _send_telegram_text(notify_token, req_by, f"❌ Auto-Publish FB Failed (Job #{job_id}): {fb_info}")
         elif single_platform == "facebook":
-            first_hook = ""
-            if mode == "banter":
-                first_hook = next((ln.strip() for ln in body_txt.splitlines() if ln.strip() and not ln.strip().startswith("#")), topic)
+            first_hook = next(
+                (
+                    ln.strip()
+                    for ln in body_txt.splitlines()
+                    if ln.strip()
+                    and not ln.strip().startswith("#")
+                    and not ln.strip().startswith("http")
+                ),
+                topic,
+            )
             photo_bytes = _prepare_post_photo_bytes(topic, mode, hook_line=first_hook) if mode != "live" else b""
             photo_b64 = base64.b64encode(photo_bytes).decode("ascii") if photo_bytes else None
             update_payload = {
@@ -967,6 +974,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
