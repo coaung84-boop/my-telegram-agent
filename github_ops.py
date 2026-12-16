@@ -32,6 +32,7 @@ ALLOWED_GITHUB_FILES = {
     "sports_worker.py",
     "sports_media.py",
     "sports_data.py",
+    "sports_highlights.py",
 }
 
 _PENDING_PATCHES: dict[str, dict] = {}
