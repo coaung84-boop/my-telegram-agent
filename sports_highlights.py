@@ -210,6 +210,124 @@ def _send_local_mp4_to_telegram(video_path: str, caption: str, chat_id: str, bot
         return False, f"Telegram sendVideo error: {type(e).__name__}: {str(e)[:160]}"
 
 
+INDEX_PAGES = [
+    "https://www.dasfootball.com/",
+    "https://www.dasfootball.com/premier-league-highlights/",
+    "https://www.dasfootball.com/la-liga-highlights/",
+    "https://www.dasfootball.com/bundesliga-highlights/",
+    "https://www.dasfootball.com/serie-a-highlights/",
+    "https://www.dasfootball.com/ligue-1-highlights/",
+]
+
+
+def _tokenize_match_query(query: str) -> list[str]:
+    cleaned = re.sub(r"[^a-zA-Z0-9\s-]", " ", (query or "").lower())
+    stopwords = {"vs", "v", "fc", "cf", "united", "city", "highlights", "highlight", "match", "today", "live"}
+    raw_tokens = [t.strip("-") for t in re.split(r"[\s-]+", cleaned) if len(t.strip("-")) >= 2]
+    tokens = [t for t in raw_tokens if t not in stopwords]
+    return tokens or raw_tokens
+
+
+def find_highlight_page_url(query: str, timeout: int = 12) -> str:
+    """Search Dasfootball index/league pages for a match or team URL matching `query`."""
+    q = (query or "").strip()
+    if not q:
+        return ""
+    if q.startswith("http"):
+        return q
+
+    tokens = _tokenize_match_query(q)
+    if not tokens:
+        return ""
+
+    candidates: list[tuple[int, str]] = []
+    seen_pages: set[str] = set()
+
+    for idx_url in INDEX_PAGES:
+        try:
+            r = requests.get(idx_url, headers=BROWSER_HEADERS, timeout=timeout)
+            if r.status_code != 200:
+                continue
+            html = r.text or ""
+            for href in re.findall(r"""href=["']([^"']+)["']""", html, flags=re.I):
+                full = urljoin(idx_url, href.replace("&amp;", "&").strip())
+                base_u = full.split("#")[0]
+                if "dasfootball.com" not in base_u:
+                    continue
+                if "/match/" not in base_u and "-highlights" not in base_u:
+                    continue
+                if base_u in seen_pages:
+                    continue
+                seen_pages.add(base_u)
+
+                hay = re.sub(r"[^a-z0-9]+", " ", base_u.lower())
+                score = sum(1 for tok in tokens if re.search(rf"\b{re.escape(tok)}\b", hay))
+                if score > 0:
+                    if "/match/" in base_u:
+                        score += 2
+                    target_u = base_u if base_u.endswith("#highlights") else f"{base_u.rstrip('/')}/#highlights"
+                    candidates.append((score, target_u))
+        except Exception:
+            continue
+
+    if not candidates:
+        return ""
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates[0][1]
+
+
+def send_highlight_by_query_stateless(
+    query: str,
+    caption: str = "",
+    chat_id: str = "",
+    bot_token: str = "",
+    max_source_mb: int = DEFAULT_MAX_SOURCE_MB,
+) -> tuple[bool, str]:
+    """Find matching highlight page by team/match name and deliver video statelessly."""
+    target_url = find_highlight_page_url(query)
+    if not target_url:
+        return False, f"No matching highlight page found for: {query}"
+    return send_highlight_from_page_stateless(
+        page_url=target_url,
+        caption=caption or query,
+        chat_id=chat_id,
+        bot_token=bot_token,
+        max_source_mb=max_source_mb,
+    )
+
+
+def _candidate_page_urls(page_url: str) -> list[str]:
+    clean = (page_url or "").strip()
+    if not clean:
+        return []
+    base = clean.split("#", 1)[0].rstrip("/")
+    cands: list[str] = []
+    if "/match/" in base:
+        cands.append(f"{base}/#highlights")
+    if clean not in cands:
+        cands.append(clean)
+    if base and base not in cands:
+        cands.append(base)
+    return cands
+
+
+def _extract_media_with_fallback(page_url: str) -> tuple[str, list[str], str]:
+    last_title = ""
+    last_used = page_url
+    for cand_u in _candidate_page_urls(page_url):
+        try:
+            title, urls = extract_direct_media_urls_from_page(cand_u)
+            if title:
+                last_title = title
+            last_used = cand_u
+            if urls:
+                return last_title, urls, cand_u
+        except Exception:
+            continue
+    return last_title, [], last_used
+
+
 def send_highlight_from_page_stateless(
     page_url: str,
     caption: str = "",
@@ -219,7 +337,7 @@ def send_highlight_from_page_stateless(
 ) -> tuple[bool, str]:
     """
     Stateless pipeline (no database persistence):
-    1) Extract direct media URL from highlight page
+    1) Try #highlights first, then fallback to base match URL
     2) Check size/type & enforce source size cap
     3) Compress via ffmpeg if >= 50 MB
     4) Send via Telegram sendVideo and remove all temp files immediately
@@ -233,7 +351,7 @@ def send_highlight_from_page_stateless(
 
     tmp_dir = tempfile.mkdtemp(prefix="tg_hl_")
     try:
-        page_title, media_urls = extract_direct_media_urls_from_page(page_url)
+        page_title, media_urls, _ = _extract_media_with_fallback(page_url)
         if not media_urls:
             return False, f"No direct video URL found on page: {page_url}"
 
@@ -269,7 +387,8 @@ def send_highlight_from_page_stateless(
             if r.status_code == 200 and (r.json() or {}).get("ok"):
                 sz_mb = round(known_size / (1024 * 1024), 2)
                 return True, f"Sent direct video URL ({sz_mb} MB) to {target_chat}"
-
+            print(f"[highlights] direct URL sendVideo fallback ({r.status_code}): {(r.text or '')[:160]}", flush=True)
+            
         raw_path, dl_err = _download_to_temp_mp4(chosen_url, tmp_dir, max_source_mb=max_source_mb)
         if not raw_path:
             return False, dl_err
