@@ -574,21 +574,22 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             topic_type="general",
             inspect_odds_pages=False,
         )
+        cup_terms = "FA Cup Carabao Cup EFL Cup Copa del Rey Coppa Italia DFB Pokal Coupe de France domestic cup"
         ls_res = _search_bucket_rich(
-            f"{topic} full time results scorers assists red card {yest_date} {yest_eng_date}",
+            f"{topic} {cup_terms} full time results scorers assists red card {yest_date} {yest_eng_date}",
             [LIVESCORE_DOMAIN, "bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com"],
             "week",
-            12,
+            14,
             "Results-Scorers",
             1600,
             search_depth="basic",
             topic_type="news",
         )
         ls_reports = _search_bucket_rich(
-            f"{topic} goalscorers scored by minute assist red card full time {yest_date} {yest_eng_date}",
+            f"{topic} {cup_terms} goalscorers scored by minute assist red card full time {yest_date} {yest_eng_date}",
             ["bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com", LIVESCORE_DOMAIN],
             "week",
-            12,
+            14,
             "Match-Reports",
             1600,
             search_depth="basic",
@@ -1106,3 +1107,7 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
