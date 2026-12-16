@@ -72,7 +72,7 @@ from sports_media import (
     _call_sports_ai,
     _build_live_update_message,
     _load_graphic_font,
-    _find_topic_image_url,
+    _find_topic_image_urls,
     _build_branded_graphic_bytes,
     _prepare_post_photo_bytes,
     _clean_sports_output_text,
@@ -974,6 +974,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
