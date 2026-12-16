@@ -427,7 +427,8 @@ def send_highlight_from_page_stateless(
                     media_urls = u_cand
                     break
             except Exception as e_c:
-                last_diag = f"err={type(e_c).__name__}"
+                code = getattr(getattr(e_c, "response", None), "status_code", "")
+                last_diag = f"err={type(e_c).__name__}:{code}" if code else f"err={type(e_c).__name__}"
                 continue
         page_title = last_title
         if not media_urls:
