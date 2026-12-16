@@ -277,12 +277,13 @@ def _fetch_tipsomatic_day_odds(date_str: str, league_hint: str = "") -> str:
         pairs = []
         seen = set()
         for m in re.finditer(
-            r"(?:^|(?<=\s))([A-Za-z0-9 .'\-&/]{2,28}?)\s+(?:\d{1,2}:\d{2}\s+)?([A-Za-z0-9 .'\-&/]{2,28}?)\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2})(?=\s|$)",
+            r"(?:^|(?<=\s))([A-Za-z0-9 .'\-&/]{2,28}?)\s+(?:(\d{1,2}:\d{2})\s+)?([A-Za-z0-9 .'\-&/]{2,28}?)\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2})(?=\s|$)",
             txt,
         ):
             h_team = re.sub(r"^.*?(\b[A-Z][A-Za-z0-9 .'\-&/]{1,26})$", r"\1", m.group(1)).strip()
-            a_team = m.group(2).strip()
-            o1, ox, o2 = m.group(3), m.group(4), m.group(5)
+            ko_time = (m.group(2) or "").strip()
+            a_team = m.group(3).strip()
+            o1, ox, o2 = m.group(4), m.group(5), m.group(6)
             key = f"{h_team.lower()}|{a_team.lower()}"
             if (
                 h_team
@@ -293,7 +294,8 @@ def _fetch_tipsomatic_day_odds(date_str: str, league_hint: str = "") -> str:
                 and key not in seen
             ):
                 seen.add(key)
-                pairs.append(f"{h_team} vs {a_team}: 1={o1}, X={ox}, 2={o2}")
+                ko_lbl = f" [{ko_time}]" if ko_time else ""
+                pairs.append(f"{h_team} vs {a_team}{ko_lbl}: 1={o1}, X={ox}, 2={o2}")
         prefix = f"[{league_hint}] " if league_hint else ""
         return (prefix + " | ".join(pairs[:35])).strip()
     except Exception:
@@ -1166,6 +1168,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
