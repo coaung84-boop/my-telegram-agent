@@ -831,7 +831,17 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
 
         ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 8, f"Sports-{mode_norm.upper()}", 750)
         ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "week", 6, "Sports-DeepStats", 650)
-        extra_txt = "\n".join([x for x in (ex_1, ex_2) if x])
+        nd_fallback_lines = []
+        if not THENEWSAPI_TOKEN or NEWSDATA_API_KEY:
+            nd_arts = _fetch_newsdata_io_articles(topic, max_results=5)
+            for idx_n, art in enumerate(nd_arts, start=1):
+                t_n = (art.get("title") or "").strip()
+                d_n = (art.get("description") or "").strip()
+                u_n = (art.get("url") or "").strip()
+                if t_n or d_n:
+                    nd_fallback_lines.append(f"{idx_n}. [NewsData-{art.get('source_id') or 'io'}] {t_n}: {d_n[:500]} ({u_n})")
+        nd_block = "\n".join(nd_fallback_lines)
+        extra_txt = "\n".join([x for x in (ex_1, ex_2, nd_block) if x])
         if mode_norm in ("preview", "predictions", "post"):
             _cache_prematch_odds(cur_date, f"{livescore_txt}\n{extra_txt}", competition=topic, source=f"bundle_{mode_norm}")
     return {
@@ -1332,6 +1342,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
