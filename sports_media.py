@@ -210,11 +210,44 @@ JSON format တစ်ခုတည်းဖြင့် ပြန်ဖြေပ�
 
     return merged_msg, sig, is_finished
 
+_MYANMAR_FONT_CACHE_PATH = "/tmp/NotoSansMyanmar-Regular.ttf"
+_MYANMAR_FONT_URLS = [
+    "https://github.com/google/fonts/raw/main/ofl/notosansmyanmar/NotoSansMyanmar%5Bwdth%2Cwght%5D.ttf",
+    "https://github.com/notofonts/myanmar/raw/main/fonts/NotoSansMyanmar/unhinted/ttf/NotoSansMyanmar-Regular.ttf",
+]
+
+
+def _ensure_myanmar_font_file() -> str:
+    local_paths = [
+        "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansMyanmarUI-Regular.ttf",
+        "fonts/NotoSansMyanmar-Regular.ttf",
+        "NotoSansMyanmar-Regular.ttf",
+        _MYANMAR_FONT_CACHE_PATH,
+    ]
+    for p in local_paths:
+        if p and os.path.exists(p) and os.path.getsize(p) > 20000:
+            return p
+    for u in _MYANMAR_FONT_URLS:
+        try:
+            r = requests.get(u, timeout=8)
+            if r.status_code == 200 and r.content and len(r.content) > 20000:
+                with open(_MYANMAR_FONT_CACHE_PATH, "wb") as f:
+                    f.write(r.content)
+                return _MYANMAR_FONT_CACHE_PATH
+        except Exception:
+            continue
+    return ""
+
+
 def _load_graphic_font(size: int = 24, bold: bool = False):
     font_candidates = [
         "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansMyanmarUI-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansMyanmarUI-Regular.ttf",
+        "fonts/NotoSansMyanmar-Regular.ttf",
+        _MYANMAR_FONT_CACHE_PATH,
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
     for fp in font_candidates:
@@ -225,6 +258,16 @@ def _load_graphic_font(size: int = 24, bold: bool = False):
                 return f_obj
             except Exception:
                 continue
+
+    ensured = _ensure_myanmar_font_file()
+    if ensured:
+        try:
+            f_obj = ImageFont.truetype(ensured, size=size)
+            setattr(f_obj, "_resolved_path", ensured)
+            return f_obj
+        except Exception:
+            pass
+
     d_font = ImageFont.load_default()
     setattr(d_font, "_resolved_path", None)
     return d_font
@@ -236,20 +279,18 @@ def _supports_myanmar_font(font_obj) -> bool:
     return bool(low and ("myanmar" in low or "noto" in low))
 
 
-def _score_image_url_relevance(url: str, context_text: str, kw_tokens: list[str], is_inset: bool = False) -> int:
+def _score_image_url_relevance(url: str, context_text: str, kw_tokens: list[str]) -> int:
     low_u = (url or "").lower()
     low_c = (context_text or "").lower()
     score = 0
     for kw in kw_tokens:
         if kw in low_u:
-            score += 6
+            score += 7
         if kw in low_c:
             score += 3
     if any(dom in low_u for dom in ("bbc", "skysports", "guardian", "espn", "premierleague", "getty", "reuters", "apimages", "alamy", "onefootball", "goal")):
         score += 5
-    if is_inset and any(w in low_u for w in ("portrait", "headshot", "manager", "coach", "player", "profile")):
-        score += 5
-    if any(bad in low_u for bad in ("/16x9", "thumbnail", "thumb_", "_sm", "_xs", "small", "tiny", "sprite", "icon", "logo")):
+    if any(bad in low_u for bad in ("thumbnail", "thumb_", "_sm", "_xs", "small", "tiny", "sprite", "icon", "logo")):
         score -= 8
     return score
 
@@ -258,7 +299,6 @@ def _extract_ranked_image_urls(
     res_obj: dict | None,
     bad_tokens: tuple[str, ...],
     kw_tokens: list[str],
-    is_inset: bool = False,
 ) -> list[str]:
     if not isinstance(res_obj, dict):
         return []
@@ -281,17 +321,16 @@ def _extract_ranked_image_urls(
         if u in seen:
             continue
         seen.add(u)
-        sc = _score_image_url_relevance(u, ctx_blob, kw_tokens, is_inset=is_inset)
+        sc = _score_image_url_relevance(u, ctx_blob, kw_tokens)
         scored.append((sc, u))
     scored.sort(key=lambda x: x[0], reverse=True)
     return [u for _, u in scored]
 
 
 def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
-    if not TAVILY_API_KEYS:
+    if not tavily_client:
         return "", ""
     main_url = ""
-    inset_url = ""
     bad_tokens = ("logo", "icon", "avatar", "sprite", "svg", "placeholder", "banner", "ad_")
     clean_t = re.sub(
         r"\b(?:today|tomorrow|predictions?|prediction|preview|post|results?|odds|live|breaking|news|fb|facebook|\d{4}-\d{2}-\d{2})\b",
@@ -300,60 +339,24 @@ def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
         flags=re.I,
     )
     clean_t = re.sub(r"\s+", " ", clean_t).strip() or (topic or "football")
-    kw_tokens = [w.lower() for w in re.findall(r"[A-Za-z0-9]{3,}", clean_t) if w.lower() not in ("cup", "the", "and", "for", "with")]
+    kw_tokens = [w.lower() for w in re.findall(r"[A-Za-z0-9]{3,}", clean_t) if w.lower() not in ("the", "and", "for", "with")]
 
     try:
-        queries_main = [
-            f"{clean_t} football match stadium player action news",
-            f"{clean_t} fixtures teams match preview news",
-            "football stadium match player action",
-        ]
-        ranked_main: list[str] = []
-        for q_m in queries_main:
-            for t_mode in ("news", "general"):
-                res = tavily_search_with_fallback(
-                    query=q_m,
-                    topic=t_mode,
-                    search_depth="basic",
-                    max_results=8,
-                    include_images=True,
-                )
-                for u in _extract_ranked_image_urls(res, bad_tokens, kw_tokens, is_inset=False):
-                    if u not in ranked_main:
-                        ranked_main.append(u)
-                if len(ranked_main) >= 3:
-                    break
-            if len(ranked_main) >= 3:
-                break
-
-        if ranked_main:
-            main_url = ranked_main[0]
-            if len(ranked_main) > 1:
-                inset_url = ranked_main[1]
-
-        if not inset_url:
-            queries_inset = [
-                f"{clean_t} manager coach key player portrait",
-                "football manager coach player portrait",
-            ]
-            for q_i in queries_inset:
-                res2 = tavily_search_with_fallback(
-                    query=q_i,
-                    topic="news",
-                    search_depth="basic",
-                    max_results=6,
-                    include_images=True,
-                )
-                for u2 in _extract_ranked_image_urls(res2, bad_tokens, kw_tokens, is_inset=True):
-                    if u2 != main_url:
-                        inset_url = u2
-                        break
-                if inset_url:
-                    break
+        q_m = f"{clean_t} football match stadium player"
+        res = tavily_client.search(
+            query=q_m,
+            topic="news" if mode in ("breaking", "news", "transfers", "banter", "post") else "general",
+            search_depth="basic",
+            max_results=8,
+            include_images=True,
+        )
+        ranked = _extract_ranked_image_urls(res, bad_tokens, kw_tokens)
+        if ranked:
+            main_url = ranked[0]
     except Exception as e:
         print(f"[sports_worker] Image search warning: {e}", flush=True)
-    return main_url, inset_url
-
+    return main_url, ""
+    
 def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
     w, h = 1200, 630
     img = Image.new("RGB", (w, h), (15, 23, 42))
@@ -460,9 +463,8 @@ def _paste_circular_inset(canvas_rgba: Image.Image, inset_rgb: Image.Image | Non
 
 def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> bytes:
     mode_norm = _normalize_mode(mode)
-    main_url, inset_url = _find_topic_image_urls(topic, mode_norm)
+    main_url, _ = _find_topic_image_urls(topic, mode_norm)
     src_img = _download_pil_rgb(main_url, min_w=260, min_h=160)
-    inset_img = _download_pil_rgb(inset_url, min_w=100, min_h=100)
 
     if src_img is None:
         return _build_branded_graphic_bytes(topic, mode_norm)
@@ -484,11 +486,10 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     cropped = ImageEnhance.Contrast(cropped).enhance(1.10)
 
     base_rgba = cropped.convert("RGBA")
-    _paste_circular_inset(base_rgba, inset_img, diameter=176)
 
     overlay = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
     odraw = ImageDraw.Draw(overlay)
-    band_h = 230
+    band_h = 220
     max_alpha = 225
     for y in range(target_h - band_h, target_h):
         alpha = int(((y - (target_h - band_h)) / float(band_h)) * max_alpha)
@@ -499,21 +500,23 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
 
     badge_txt = "#Thebroadcaster"
     badge_w = 230
-    badge_y0 = target_h - band_h + 16
-    odraw.rounded_rectangle([32, badge_y0, 32 + badge_w, badge_y0 + 42], radius=8, fill=(15, 23, 42, 235))
-    odraw.text((46, badge_y0 + 8), badge_txt, font=f_badge, fill=(255, 255, 255, 255))
+    badge_y0 = target_h - band_h + 14
+    odraw.rounded_rectangle([32, badge_y0, 32 + badge_w, badge_y0 + 40], radius=8, fill=(15, 23, 42, 235))
+    odraw.text((46, badge_y0 + 7), badge_txt, font=f_badge, fill=(255, 255, 255, 255))
 
     clean_hook = re.sub(r"\s+", " ", (hook_line or topic or "").strip())[:90]
     has_my = bool(re.search(r"[\u1000-\u109F]", clean_hook))
     if has_my and not _supports_myanmar_font(f_hook):
-        ascii_topic = re.sub(r"[^\x20-\x7E]+", " ", (topic or "Sports Update")).strip()
-        ascii_topic = re.sub(r"\s+", " ", ascii_topic).strip()
-        clean_hook = ascii_topic or "Sports Update"
+        ascii_only = re.sub(r"[^\x20-\x7E]+", " ", clean_hook)
+        ascii_only = re.sub(r"\s+", " ", ascii_only).strip()
+        clean_hook = ascii_only or re.sub(r"\s+", " ", re.sub(r"[^\x20-\x7E]+", " ", (topic or "Sports Update"))).strip() or "Sports Update"
+        has_my = False
+
     if clean_hook:
         words = clean_hook.split()
         lines_h: list[str] = []
         cur = ""
-        lim = 24 if has_my else 34
+        lim = 24 if has_my else 36
         for w_item in words:
             cand = f"{cur} {w_item}".strip()
             if len(cand) <= lim:
@@ -524,7 +527,7 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
                 cur = w_item
         if cur:
             lines_h.append(cur)
-        y_h = badge_y0 + 56
+        y_h = badge_y0 + 54
         for ln in lines_h[:2]:
             odraw.text((34, y_h), ln, font=f_hook, fill=(255, 255, 255, 255))
             y_h += 48
@@ -533,7 +536,7 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     out_buf = io.BytesIO()
     final_img.save(out_buf, format="JPEG", quality=88, optimize=True)
     return out_buf.getvalue()
-
+    
 def _clean_sports_output_text(text: str) -> str:
     txt = (text or "").strip()
     if not txt:
