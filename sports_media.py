@@ -328,7 +328,7 @@ def _extract_ranked_image_urls(
 
 
 def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
-    if not tavily_client:
+    if not TAVILY_API_KEYS:
         return "", ""
     main_url = ""
     bad_tokens = ("logo", "icon", "avatar", "sprite", "svg", "placeholder", "banner", "ad_")
@@ -343,7 +343,7 @@ def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
 
     try:
         q_m = f"{clean_t} football match stadium player"
-        res = tavily_client.search(
+        res = tavily_search_with_fallback(
             query=q_m,
             topic="news" if mode in ("breaking", "news", "transfers", "banter", "post") else "general",
             search_depth="basic",
@@ -356,7 +356,7 @@ def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
     except Exception as e:
         print(f"[sports_worker] Image search warning: {e}", flush=True)
     return main_url, ""
-    
+
 def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
     w, h = 1200, 630
     img = Image.new("RGB", (w, h), (15, 23, 42))
@@ -536,7 +536,7 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     out_buf = io.BytesIO()
     final_img.save(out_buf, format="JPEG", quality=88, optimize=True)
     return out_buf.getvalue()
-    
+
 def _clean_sports_output_text(text: str) -> str:
     txt = (text or "").strip()
     if not txt:
@@ -764,6 +764,10 @@ Platform ညွှန်ကြားချက်:
         "youtube": content_text if target_platform == "youtube" else "",
         "media_prompts": media_prompts,
     }
+
+
+
+
 
 
 
