@@ -312,7 +312,7 @@ def _cut_segments_stream_copy(src_path: str, tmp_dir: str, seg_len: int, count: 
 
 
 def _apply_subtle_watermark(video_path: str, tmp_dir: str) -> str:
-    """Overlay a subtle semi-transparent text watermark onto a short/trimmed video."""
+    """Overlay a subtle semi-transparent text watermark onto the final video."""
     wm_text = (os.getenv("HIGHLIGHT_WATERMARK_TEXT") or "@thebroadcastermm").strip()
     if not wm_text or not _has_ffmpeg():
         return video_path
@@ -333,8 +333,8 @@ def _apply_subtle_watermark(video_path: str, tmp_dir: str) -> str:
 
     vf_expr = (
         f"drawtext=text='{safe_text}'{font_opt}:"
-        "fontcolor=white@0.35:fontsize=22:"
-        "x=w-tw-18:y=h-th-18"
+        "fontcolor=white@0.35:fontsize=20:"
+        "x=w-tw-18:y=16"
     )
     cmd = [
         "ffmpeg",
@@ -360,11 +360,13 @@ def _apply_subtle_watermark(video_path: str, tmp_dir: str) -> str:
         out_path,
     ]
     try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45)
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         if proc.returncode == 0 and os.path.exists(out_path):
             sz = os.path.getsize(out_path)
             if 10_000 < sz < TELEGRAM_MAX_VIDEO_BYTES:
                 return out_path
+        err_tail = (proc.stderr or b"").decode("utf-8", errors="ignore").strip().splitlines()
+        print(f"[highlights] watermark skipped (rc={proc.returncode}): {err_tail[-1] if err_tail else ''}", flush=True)
     except Exception as e:
         print(f"[highlights] watermark error: {e}", flush=True)
 
@@ -379,12 +381,12 @@ def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None,
     # Pass 1: 20s x 4 segments via fast stream copy
     cut_20x4 = _cut_segments_stream_copy(src_path, tmp_dir, seg_len=20, count=4)
     if cut_20x4 and os.path.getsize(cut_20x4) < TELEGRAM_MAX_VIDEO_BYTES:
-        return _apply_subtle_watermark(cut_20x4, tmp_dir), ""
+        return cut_20x4, ""
 
     # Pass 2: 20s x 3 segments via fast stream copy if still >= 50 MB
     cut_20x3 = _cut_segments_stream_copy(src_path, tmp_dir, seg_len=20, count=3)
     if cut_20x3 and os.path.getsize(cut_20x3) < TELEGRAM_MAX_VIDEO_BYTES:
-        return _apply_subtle_watermark(cut_20x3, tmp_dir), ""
+        return cut_20x3, ""
 
     # Pass 3: Single fast re-encode fallback (360p, 35s timeout)
     dst_path = os.path.join(tmp_dir, "tg_360p_fast.mp4")
@@ -426,7 +428,7 @@ def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None,
         if proc.returncode == 0 and os.path.exists(dst_path):
             sz = os.path.getsize(dst_path)
             if 10_000 < sz < TELEGRAM_MAX_VIDEO_BYTES:
-                return _apply_subtle_watermark(dst_path, tmp_dir), ""
+                return dst_path, ""
     except Exception as e:
         print(f"[highlights] ffmpeg 360p_fast fallback error: {e}", flush=True)
 
@@ -666,6 +668,7 @@ def send_highlight_from_page_stateless(
                 return False, comp_err
             send_path = comp_path
 
+        send_path = _apply_subtle_watermark(send_path, tmp_dir)
         return _send_local_mp4_to_telegram(send_path, final_caption, target_chat, token)
     finally:
         # Always clean temporary files so nothing stays on disk
