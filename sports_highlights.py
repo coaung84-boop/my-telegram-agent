@@ -211,9 +211,8 @@ def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None,
         return None, "ffmpeg is not installed in environment"
 
     profiles = [
-        ("480p_med", "scale=-2:480:force_original_aspect_ratio=decrease", "850k", "96k", "1700k"),
-        ("360p_low", "scale=-2:360:force_original_aspect_ratio=decrease", "550k", "64k", "1100k"),
-        ("270p_tiny", "scale=-2:270:force_original_aspect_ratio=decrease", "380k", "64k", "760k"),
+        ("360p_fast", "scale=-2:360:force_original_aspect_ratio=decrease", "550k", "64k", "1100k"),
+        ("270p_fast", "scale=-2:270:force_original_aspect_ratio=decrease", "380k", "64k", "760k"),
     ]
     for name, vf_scale, v_bitrate, a_bitrate, bufsize in profiles:
         dst_path = os.path.join(tmp_dir, f"tg_{name}.mp4")
@@ -224,12 +223,16 @@ def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None,
             "2",
             "-i",
             src_path,
+            "-t",
+            "180",
             "-vf",
             vf_scale,
             "-c:v",
             "libx264",
             "-preset",
             "ultrafast",
+            "-tune",
+            "fastdecode",
             "-b:v",
             v_bitrate,
             "-maxrate",
@@ -245,7 +248,7 @@ def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None,
             dst_path,
         ]
         try:
-            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=360)
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
             if proc.returncode == 0 and os.path.exists(dst_path):
                 sz = os.path.getsize(dst_path)
                 if 10_000 < sz < TELEGRAM_MAX_VIDEO_BYTES:
@@ -495,6 +498,10 @@ def send_highlight_from_page_stateless(
     finally:
         # Always clean temporary files so nothing stays on disk
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+
+
 
 
 
