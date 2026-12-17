@@ -211,14 +211,17 @@ def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None,
         return None, "ffmpeg is not installed in environment"
 
     profiles = [
-        ("480p_med", "scale=-2:480:force_original_aspect_ratio=decrease", "900k", "96k"),
-        ("360p_low", "scale=-2:360:force_original_aspect_ratio=decrease", "600k", "64k"),
+        ("480p_med", "scale=-2:480:force_original_aspect_ratio=decrease", "850k", "96k", "1700k"),
+        ("360p_low", "scale=-2:360:force_original_aspect_ratio=decrease", "550k", "64k", "1100k"),
+        ("270p_tiny", "scale=-2:270:force_original_aspect_ratio=decrease", "380k", "64k", "760k"),
     ]
-    for name, vf_scale, v_bitrate, a_bitrate in profiles:
+    for name, vf_scale, v_bitrate, a_bitrate, bufsize in profiles:
         dst_path = os.path.join(tmp_dir, f"tg_{name}.mp4")
         cmd = [
             "ffmpeg",
             "-y",
+            "-threads",
+            "2",
             "-i",
             src_path,
             "-vf",
@@ -226,13 +229,13 @@ def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None,
             "-c:v",
             "libx264",
             "-preset",
-            "veryfast",
+            "ultrafast",
             "-b:v",
             v_bitrate,
             "-maxrate",
             v_bitrate,
             "-bufsize",
-            "1800k",
+            bufsize,
             "-c:a",
             "aac",
             "-b:a",
@@ -242,7 +245,7 @@ def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None,
             dst_path,
         ]
         try:
-            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=360)
             if proc.returncode == 0 and os.path.exists(dst_path):
                 sz = os.path.getsize(dst_path)
                 if 10_000 < sz < TELEGRAM_MAX_VIDEO_BYTES:
@@ -440,7 +443,7 @@ def send_highlight_from_page_stateless(
             page_title = last_title
             if not media_urls:
                 return False, f"No direct video URL found on page: {page_url} ({last_diag})"
-                
+
         chosen_url = ""
         known_size: int | None = None
         for mu in media_urls:
@@ -474,7 +477,7 @@ def send_highlight_from_page_stateless(
                 sz_mb = round(known_size / (1024 * 1024), 2)
                 return True, f"Sent direct video URL ({sz_mb} MB) to {target_chat}"
             print(f"[highlights] direct URL sendVideo fallback ({r.status_code}): {(r.text or '')[:160]}", flush=True)
-            
+
         raw_path, dl_err = _download_to_temp_mp4(chosen_url, tmp_dir, max_source_mb=max_source_mb)
         if not raw_path:
             return False, dl_err
@@ -492,3 +495,7 @@ def send_highlight_from_page_stateless(
     finally:
         # Always clean temporary files so nothing stays on disk
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+
+
