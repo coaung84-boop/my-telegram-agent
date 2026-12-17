@@ -205,61 +205,170 @@ def _download_to_temp_mp4(url: str, tmp_dir: str, max_source_mb: int = DEFAULT_M
         return None, f"Download error: {type(e).__name__}: {str(e)[:140]}"
 
 
-def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None, str]:
-    """Transcode with ffmpeg to lower resolution/bitrate so output stays under 50 MB."""
-    if not _has_ffmpeg():
-        return None, "ffmpeg is not installed in environment"
-
-    profiles = [
-        ("360p_fast", "scale=-2:360:force_original_aspect_ratio=decrease", "450k", "64k", "900k"),
+def _probe_duration_seconds(src_path: str) -> float:
+    probe_bin = shutil.which("ffprobe")
+    if not probe_bin:
+        return 0.0
+    cmd = [
+        probe_bin,
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        src_path,
     ]
-    for name, vf_scale, v_bitrate, a_bitrate, bufsize in profiles:
-        dst_path = os.path.join(tmp_dir, f"tg_{name}.mp4")
+    try:
+        out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=10).decode("utf-8", errors="ignore").strip()
+        val = float(out)
+        return val if val > 0 else 0.0
+    except Exception:
+        return 0.0
+
+
+def _cut_segments_stream_copy(src_path: str, tmp_dir: str, seg_len: int, count: int = 3) -> str | None:
+    duration = _probe_duration_seconds(src_path)
+    if duration <= 0:
+        duration = 480.0
+
+    max_start = max(0.0, duration - seg_len)
+    if count == 3:
+        ratios = [0.15, 0.50, 0.80]
+    else:
+        ratios = [i / max(1, count) for i in range(count)]
+
+    starts: list[float] = []
+    for r_pos in ratios:
+        raw_start = duration * r_pos
+        if r_pos >= 0.75:
+            raw_start = max(0.0, raw_start - seg_len)
+        starts.append(min(max_start, max(0.0, raw_start)))
+
+    seg_files: list[str] = []
+    for idx, st in enumerate(starts):
+        seg_out = os.path.join(tmp_dir, f"cut_{seg_len}s_{idx}.mp4")
         cmd = [
             "ffmpeg",
             "-y",
-            "-threads",
-            "2",
+            "-ss",
+            f"{st:.2f}",
             "-i",
             src_path,
             "-t",
-            "120",
-            "-r",
-            "24",
-            "-vf",
-            vf_scale,
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-tune",
-            "fastdecode",
-            "-b:v",
-            v_bitrate,
-            "-maxrate",
-            v_bitrate,
-            "-bufsize",
-            bufsize,
-            "-c:a",
-            "aac",
-            "-b:a",
-            a_bitrate,
-            "-movflags",
-            "+faststart",
-            dst_path,
+            str(seg_len),
+            "-c",
+            "copy",
+            "-avoid_negative_ts",
+            "make_zero",
+            seg_out,
         ]
         try:
-            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35)
-            if proc.returncode == 0 and os.path.exists(dst_path):
-                sz = os.path.getsize(dst_path)
-                if 10_000 < sz < TELEGRAM_MAX_VIDEO_BYTES:
-                    return dst_path, ""
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+            if proc.returncode == 0 and os.path.exists(seg_out) and os.path.getsize(seg_out) > 10_000:
+                seg_files.append(seg_out)
         except Exception as e:
-            print(f"[highlights] ffmpeg {name} error: {e}", flush=True)
+            print(f"[highlights] segment {seg_len}s #{idx} error: {e}", flush=True)
             continue
 
-    return None, "Could not compress video below 50 MB"
+    if not seg_files:
+        return None
 
+    if len(seg_files) == 1:
+        return seg_files[0]
+
+    list_path = os.path.join(tmp_dir, f"concat_{seg_len}s.txt")
+    with open(list_path, "w", encoding="utf-8") as lf:
+        for sf in seg_files:
+            safe_p = sf.replace("\\", "/").replace("'", "'\\''")
+            lf.write(f"file '{safe_p}'\n")
+
+    merged_out = os.path.join(tmp_dir, f"merged_{seg_len}sx{count}.mp4")
+    concat_cmd = [
+        "ffmpeg",
+        "-y",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        list_path,
+        "-c",
+        "copy",
+        "-movflags",
+        "+faststart",
+        merged_out,
+    ]
+    try:
+        proc = subprocess.run(concat_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+        if proc.returncode == 0 and os.path.exists(merged_out) and os.path.getsize(merged_out) > 10_000:
+            return merged_out
+    except Exception as e:
+        print(f"[highlights] concat {seg_len}s error: {e}", flush=True)
+
+    return None
+
+
+def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None, str]:
+    """Cut 30s x 3 first; if still >= 50 MB, cut 20s x 3; fallback to 360p fast pass."""
+    if not _has_ffmpeg():
+        return None, "ffmpeg is not installed in environment"
+
+    # Pass 1: 30s x 3 segments via fast stream copy
+    cut_30 = _cut_segments_stream_copy(src_path, tmp_dir, seg_len=30, count=3)
+    if cut_30 and os.path.getsize(cut_30) < TELEGRAM_MAX_VIDEO_BYTES:
+        return cut_30, ""
+
+    # Pass 2: 20s x 3 segments via fast stream copy if still >= 50 MB
+    cut_20 = _cut_segments_stream_copy(src_path, tmp_dir, seg_len=20, count=3)
+    if cut_20 and os.path.getsize(cut_20) < TELEGRAM_MAX_VIDEO_BYTES:
+        return cut_20, ""
+
+    # Pass 3: Single fast re-encode fallback (360p, 35s timeout)
+    dst_path = os.path.join(tmp_dir, "tg_360p_fast.mp4")
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-threads",
+        "2",
+        "-i",
+        src_path,
+        "-t",
+        "90",
+        "-r",
+        "24",
+        "-vf",
+        "scale=-2:360:force_original_aspect_ratio=decrease",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-tune",
+        "fastdecode",
+        "-b:v",
+        "450k",
+        "-maxrate",
+        "450k",
+        "-bufsize",
+        "900k",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "64k",
+        "-movflags",
+        "+faststart",
+        dst_path,
+    ]
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35)
+        if proc.returncode == 0 and os.path.exists(dst_path):
+            sz = os.path.getsize(dst_path)
+            if 10_000 < sz < TELEGRAM_MAX_VIDEO_BYTES:
+                return dst_path, ""
+    except Exception as e:
+        print(f"[highlights] ffmpeg 360p_fast fallback error: {e}", flush=True)
+
+    return None, "Could not bring video below 50 MB even after 30s/20s segment trims"
 
 def _send_local_mp4_to_telegram(video_path: str, caption: str, chat_id: str, bot_token: str) -> tuple[bool, str]:
     url = f"https://api.telegram.org/bot{bot_token}/sendVideo"
