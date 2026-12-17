@@ -8,7 +8,7 @@ from urllib.parse import urljoin
 import requests
 
 TELEGRAM_MAX_VIDEO_BYTES = 50 * 1024 * 1024  # 50 MB Telegram Bot API limit
-DEFAULT_MAX_SOURCE_MB = int(os.getenv("MAX_HIGHLIGHT_SOURCE_MB", "160"))
+DEFAULT_MAX_SOURCE_MB = int(os.getenv("MAX_HIGHLIGHT_SOURCE_MB", "300"))
 
 BROWSER_HEADERS = {
     "User-Agent": (
@@ -608,6 +608,10 @@ def send_highlight_from_page_stateless(
     finally:
         # Always clean temporary files so nothing stays on disk
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+
+
 
 
 
