@@ -311,68 +311,6 @@ def _cut_segments_stream_copy(src_path: str, tmp_dir: str, seg_len: int, count: 
     return None
 
 
-def _apply_subtle_watermark(video_path: str, tmp_dir: str) -> str:
-    """Overlay a subtle semi-transparent text watermark onto the final video."""
-    wm_text = (os.getenv("HIGHLIGHT_WATERMARK_TEXT") or "@thebroadcastermm").strip()
-    if not wm_text or not _has_ffmpeg():
-        return video_path
-
-    safe_text = wm_text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-    out_path = os.path.join(tmp_dir, "wm_out.mp4")
-
-    font_candidates = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    ]
-    font_opt = ""
-    for fp in font_candidates:
-        if os.path.exists(fp):
-            font_opt = f":fontfile='{fp}'"
-            break
-
-    vf_expr = (
-        f"drawtext=text='{safe_text}'{font_opt}:"
-        "fontcolor=white@0.35:fontsize=20:"
-        "x=w-tw-18:y=16"
-    )
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-threads",
-        "2",
-        "-i",
-        video_path,
-        "-vf",
-        vf_expr,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "ultrafast",
-        "-tune",
-        "fastdecode",
-        "-crf",
-        "26",
-        "-c:a",
-        "copy",
-        "-movflags",
-        "+faststart",
-        out_path,
-    ]
-    try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
-        if proc.returncode == 0 and os.path.exists(out_path):
-            sz = os.path.getsize(out_path)
-            if 10_000 < sz < TELEGRAM_MAX_VIDEO_BYTES:
-                return out_path
-        err_tail = (proc.stderr or b"").decode("utf-8", errors="ignore").strip().splitlines()
-        print(f"[highlights] watermark skipped (rc={proc.returncode}): {err_tail[-1] if err_tail else ''}", flush=True)
-    except Exception as e:
-        print(f"[highlights] watermark error: {e}", flush=True)
-
-    return video_path
-
-
 def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None, str]:
     """Cut 20s x 4 first; if still >= 50 MB, cut 20s x 3; fallback to 360p fast pass."""
     if not _has_ffmpeg():
@@ -433,7 +371,7 @@ def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None,
         print(f"[highlights] ffmpeg 360p_fast fallback error: {e}", flush=True)
 
     return None, "Could not bring video below 50 MB even after 30s/20s segment trims"
-    
+
 def _send_local_mp4_to_telegram(video_path: str, caption: str, chat_id: str, bot_token: str) -> tuple[bool, str]:
     url = f"https://api.telegram.org/bot{bot_token}/sendVideo"
     sz_mb = round(os.path.getsize(video_path) / (1024 * 1024), 2)
@@ -668,11 +606,12 @@ def send_highlight_from_page_stateless(
                 return False, comp_err
             send_path = comp_path
 
-        send_path = _apply_subtle_watermark(send_path, tmp_dir)
         return _send_local_mp4_to_telegram(send_path, final_caption, target_chat, token)
     finally:
         # Always clean temporary files so nothing stays on disk
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 
 
 
