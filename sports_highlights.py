@@ -227,24 +227,26 @@ def _probe_duration_seconds(src_path: str) -> float:
         return 0.0
 
 
-def _cut_segments_stream_copy(src_path: str, tmp_dir: str, seg_len: int, count: int = 3) -> str | None:
+def _cut_segments_stream_copy(src_path: str, tmp_dir: str, seg_len: int, count: int = 4) -> str | None:
     duration = _probe_duration_seconds(src_path)
     if duration <= 0:
         duration = 480.0
 
     max_start = max(0.0, duration - seg_len)
-    if count == 3:
-        ratios = [0.15, 0.50, 0.80]
+    if count == 4:
+        ratios = [0.12, 0.38, 0.65, 0.88]
+    elif count == 3:
+        ratios = [0.15, 0.50, 0.82]
     else:
         ratios = [i / max(1, count) for i in range(count)]
 
     starts: list[float] = []
     for r_pos in ratios:
         raw_start = duration * r_pos
-        if r_pos >= 0.75:
+        if r_pos >= 0.80:
             raw_start = max(0.0, raw_start - seg_len)
         starts.append(min(max_start, max(0.0, raw_start)))
-
+        
     seg_files: list[str] = []
     for idx, st in enumerate(starts):
         seg_out = os.path.join(tmp_dir, f"cut_{seg_len}s_{idx}.mp4")
@@ -310,19 +312,19 @@ def _cut_segments_stream_copy(src_path: str, tmp_dir: str, seg_len: int, count: 
 
 
 def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None, str]:
-    """Cut 30s x 3 first; if still >= 50 MB, cut 20s x 3; fallback to 360p fast pass."""
+    """Cut 20s x 4 first; if still >= 50 MB, cut 20s x 3; fallback to 360p fast pass."""
     if not _has_ffmpeg():
         return None, "ffmpeg is not installed in environment"
 
-    # Pass 1: 30s x 3 segments via fast stream copy
-    cut_30 = _cut_segments_stream_copy(src_path, tmp_dir, seg_len=30, count=3)
-    if cut_30 and os.path.getsize(cut_30) < TELEGRAM_MAX_VIDEO_BYTES:
-        return cut_30, ""
+    # Pass 1: 20s x 4 segments via fast stream copy
+    cut_20x4 = _cut_segments_stream_copy(src_path, tmp_dir, seg_len=20, count=4)
+    if cut_20x4 and os.path.getsize(cut_20x4) < TELEGRAM_MAX_VIDEO_BYTES:
+        return cut_20x4, ""
 
     # Pass 2: 20s x 3 segments via fast stream copy if still >= 50 MB
-    cut_20 = _cut_segments_stream_copy(src_path, tmp_dir, seg_len=20, count=3)
-    if cut_20 and os.path.getsize(cut_20) < TELEGRAM_MAX_VIDEO_BYTES:
-        return cut_20, ""
+    cut_20x3 = _cut_segments_stream_copy(src_path, tmp_dir, seg_len=20, count=3)
+    if cut_20x3 and os.path.getsize(cut_20x3) < TELEGRAM_MAX_VIDEO_BYTES:
+        return cut_20x3, ""
 
     # Pass 3: Single fast re-encode fallback (360p, 35s timeout)
     dst_path = os.path.join(tmp_dir, "tg_360p_fast.mp4")
@@ -383,7 +385,7 @@ def _send_local_mp4_to_telegram(video_path: str, caption: str, chat_id: str, bot
                     "supports_streaming": "true",
                 },
                 files={"video": ("highlight.mp4", vf, "video/mp4")},
-                timeout=120,
+                timeout=(20, 150),
             )
         if r.status_code == 200 and (r.json() or {}).get("ok"):
             return True, f"Sent video ({sz_mb} MB) to {chat_id}"
