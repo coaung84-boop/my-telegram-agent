@@ -246,7 +246,7 @@ def _cut_segments_stream_copy(src_path: str, tmp_dir: str, seg_len: int, count: 
         if r_pos >= 0.80:
             raw_start = max(0.0, raw_start - seg_len)
         starts.append(min(max_start, max(0.0, raw_start)))
-        
+
     seg_files: list[str] = []
     for idx, st in enumerate(starts):
         seg_out = os.path.join(tmp_dir, f"cut_{seg_len}s_{idx}.mp4")
@@ -312,21 +312,22 @@ def _cut_segments_stream_copy(src_path: str, tmp_dir: str, seg_len: int, count: 
 
 
 def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None, str]:
-    """Full-length re-encode at lower resolution with dynamic bitrate to stay under 50 MB."""
+    """Cut 20s x 4 first; if still >= 50 MB, cut 20s x 3; fallback to 360p fast pass."""
     if not _has_ffmpeg():
         return None, "ffmpeg is not installed in environment"
 
-    duration = _probe_duration_seconds(src_path)
-    if duration <= 0:
-        duration = 540.0  # safe 9-min fallback estimate
+    # Pass 1: 20s x 4 segments via fast stream copy
+    cut_20x4 = _cut_segments_stream_copy(src_path, tmp_dir, seg_len=20, count=4)
+    if cut_20x4 and os.path.getsize(cut_20x4) < TELEGRAM_MAX_VIDEO_BYTES:
+        return cut_20x4, ""
 
-    # Target ~42 MB total file size so we stay safely below Telegram's 50 MB limit
-    target_total_kbps = int((42 * 1024 * 8) / max(30.0, duration))
-    audio_kbps = 48
-    video_kbps = max(250, min(900, target_total_kbps - audio_kbps))
-    buf_kbps = video_kbps * 2
+    # Pass 2: 20s x 3 segments via fast stream copy if still >= 50 MB
+    cut_20x3 = _cut_segments_stream_copy(src_path, tmp_dir, seg_len=20, count=3)
+    if cut_20x3 and os.path.getsize(cut_20x3) < TELEGRAM_MAX_VIDEO_BYTES:
+        return cut_20x3, ""
 
-    dst_path = os.path.join(tmp_dir, "tg_full_360p.mp4")
+    # Pass 3: Single fast re-encode fallback (360p, 35s timeout)
+    dst_path = os.path.join(tmp_dir, "tg_360p_fast.mp4")
     cmd = [
         "ffmpeg",
         "-y",
@@ -334,6 +335,8 @@ def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None,
         "2",
         "-i",
         src_path,
+        "-t",
+        "90",
         "-r",
         "24",
         "-vf",
@@ -345,34 +348,30 @@ def _compress_video_under_50mb(src_path: str, tmp_dir: str) -> tuple[str | None,
         "-tune",
         "fastdecode",
         "-b:v",
-        f"{video_kbps}k",
+        "450k",
         "-maxrate",
-        f"{video_kbps}k",
+        "450k",
         "-bufsize",
-        f"{buf_kbps}k",
+        "900k",
         "-c:a",
         "aac",
         "-b:a",
-        f"{audio_kbps}k",
+        "64k",
         "-movflags",
         "+faststart",
         dst_path,
     ]
     try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=210)
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35)
         if proc.returncode == 0 and os.path.exists(dst_path):
             sz = os.path.getsize(dst_path)
             if 10_000 < sz < TELEGRAM_MAX_VIDEO_BYTES:
                 return dst_path, ""
-            return None, f"Encoded full video is still too large ({round(sz / (1024 * 1024), 1)} MB)"
-    except subprocess.TimeoutExpired:
-        return None, "Full-length ffmpeg re-encode timed out on server (CPU limit)"
     except Exception as e:
-        print(f"[highlights] ffmpeg full 360p error: {e}", flush=True)
-        return None, f"ffmpeg error: {str(e)[:120]}"
+        print(f"[highlights] ffmpeg 360p_fast fallback error: {e}", flush=True)
 
-    return None, "Could not compress full video below 50 MB"
-    
+    return None, "Could not bring video below 50 MB even after 30s/20s segment trims"
+
 def _send_local_mp4_to_telegram(video_path: str, caption: str, chat_id: str, bot_token: str) -> tuple[bool, str]:
     url = f"https://api.telegram.org/bot{bot_token}/sendVideo"
     sz_mb = round(os.path.getsize(video_path) / (1024 * 1024), 2)
@@ -611,6 +610,8 @@ def send_highlight_from_page_stateless(
     finally:
         # Always clean temporary files so nothing stays on disk
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 
 
 
