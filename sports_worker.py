@@ -719,10 +719,12 @@ def _poll_breaking_news():
             except Exception:
                 pass
 
+        now_mm_brk = _now_mm_dt()
         bundle = {
-            "date": _now_mm_dt().strftime("%Y-%m-%d"),
-            "today_mm": _now_mm_dt().strftime("%Y-%m-%d"),
-            "tomorrow_mm": (_now_mm_dt() + timedelta(days=1)).strftime("%Y-%m-%d"),
+            "date": now_mm_brk.strftime("%Y-%m-%d"),
+            "today_mm": now_mm_brk.strftime("%Y-%m-%d"),
+            "yesterday_mm": (now_mm_brk - timedelta(days=1)).strftime("%Y-%m-%d"),
+            "tomorrow_mm": (now_mm_brk + timedelta(days=1)).strftime("%Y-%m-%d"),
             "mode": "breaking",
             "livescore": f"[{src_lbl}] {title}\n{summary_txt}\nURL: {url_txt}".strip(),
             "extra": tavily_extra or "အပို sports source data မတွေ့ပါ။",
@@ -916,7 +918,7 @@ def _poll_daily_results_odds():
             supabase.table("sports_media_jobs")
             .select("id, status")
             .eq("job_type", "results_odds")
-            .gte("created_at", f"{today_key}T00:00:00")
+            .gte("created_at", f"{today_key}T00:00:00+06:30")
             .limit(5)
             .execute()
         )
@@ -974,6 +976,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
