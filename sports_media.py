@@ -4,6 +4,7 @@ import io
 import json
 import time
 import base64
+from pathlib import Path
 from datetime import timedelta
 
 import requests
@@ -433,7 +434,8 @@ def _parse_results_rows_for_card(text: str, max_rows: int = 4) -> list[dict]:
     rows: list[dict] = []
     cur: dict | None = None
     for raw_ln in (text or "").splitlines():
-        ln = raw_ln.strip()
+        ln = re.sub(r"[*_`]+", "", raw_ln or "").strip()
+        ln = re.sub(r"\s*\((?:FT|AET|PEN(?:\s+\d+-\d+)?)\)\s*$", "", ln, flags=re.I).strip()
         if not ln:
             continue
         m_match = re.match(r"^[•\-]\s*(.+?)\s+(\d{1,2}\s*[-–:]\s*\d{1,2})\s+(.+)$", ln)
@@ -461,9 +463,9 @@ def _parse_results_rows_for_card(text: str, max_rows: int = 4) -> list[dict]:
 
 def _build_results_card_bytes(topic: str, results_text: str, date_label: str = "") -> bytes:
     w, h = 1280, 720
-    bg_path = os.getenv("RESULTS_CARD_BG_PATH", "assets/results_card_bg.png")
+    bg_path = _resolve_results_bg_path()
 
-    if bg_path and os.path.exists(bg_path):
+    if bg_path:
         base = Image.open(bg_path).convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
     else:
         base = Image.new("RGBA", (w, h), (9, 20, 26, 255))
@@ -482,18 +484,20 @@ def _build_results_card_bytes(topic: str, results_text: str, date_label: str = "
     f_score = _load_graphic_font(30, bold=True)
     f_odds = _load_graphic_font(18, bold=False)
 
-    # Header plate (matches the broadcast card aesthetic)
     draw.rounded_rectangle([460, 24, 820, 68], radius=8, fill=(212, 175, 55, 245))
     hdr_txt = "THE BROADCASTER"
     hw, hh = _measure_text_box(draw, hdr_txt, f_hdr)
     draw.text(((w - hw) // 2, 24 + (44 - hh) // 2 - 2), hdr_txt, font=f_hdr, fill=(15, 23, 42, 255))
 
-    draw.polygon([(270, 76), (1010, 76), (985, 142), (295, 142)], fill=(13, 115, 78, 245), outline=(234, 197, 84, 255))
+    draw.polygon([(270, 76), (1010, 76), (985, 142), (295, 142)], fill=(13, 115, 78, 245))
+    draw.line([(270, 76), (1010, 76)], fill=(234, 197, 84, 255), width=3)
+    draw.line([(295, 142), (985, 142)], fill=(234, 197, 84, 255), width=3)
     title_txt = "FULL TIME RESULTS"
     tw, th = _measure_text_box(draw, title_txt, f_title)
     draw.text(((w - tw) // 2, 76 + (66 - th) // 2 - 3), title_txt, font=f_title, fill=(250, 224, 130, 255))
 
-    sub_txt = (date_label or re.sub(r"\s+", " ", topic or "")).strip()[:72]
+    raw_sub = date_label or re.sub(r"[^\x20-\x7E]+", " ", topic or "")
+    sub_txt = _truncate_to_width(draw, raw_sub, f_sub, 860)
     if sub_txt:
         sw, _ = _measure_text_box(draw, sub_txt, f_sub)
         draw.text(((w - sw) // 2, 152), sub_txt, font=f_sub, fill=(226, 232, 240, 225))
@@ -502,23 +506,22 @@ def _build_results_card_bytes(topic: str, results_text: str, date_label: str = "
     start_y = 196
     row_h = 104
     gap = 16
+    team_max_w = 275
 
     for idx in range(4):
         y0 = start_y + idx * (row_h + gap)
         y1 = y0 + row_h
         draw.rounded_rectangle([140, y0, w - 140, y1], radius=14, fill=(12, 24, 34, 210), outline=(212, 175, 55, 165), width=2)
 
-        # Left & right shield badges
         for sx in (164, w - 232):
             draw.rounded_rectangle([sx, y0 + 18, sx + 68, y1 - 18], radius=10, fill=(25, 42, 58, 235), outline=(148, 163, 184, 160), width=2)
 
-        # Center score pill
-        draw.polygon([(555, y0 + 14), (725, y0 + 14), (708, y1 - 14), (572, y1 - 14)], fill=(15, 23, 42, 245), outline=(234, 197, 84, 230))
+        draw.polygon([(555, y0 + 14), (725, y0 + 14), (708, y1 - 14), (572, y1 - 14)], fill=(15, 23, 42, 245))
 
         if idx < len(rows):
             r_item = rows[idx]
-            home_lbl = r_item["home"][:24]
-            away_lbl = r_item["away"][:24]
+            home_lbl = _truncate_to_width(draw, r_item["home"], f_team, team_max_w)
+            away_lbl = _truncate_to_width(draw, r_item["away"], f_team, team_max_w)
             score_lbl = r_item["score"].replace("-", " : ")
             draw.text((252, y0 + 28), home_lbl, font=f_team, fill=(248, 250, 252, 255))
             sw_s, sh_s = _measure_text_box(draw, score_lbl, f_score)
@@ -537,7 +540,7 @@ def _build_results_card_bytes(topic: str, results_text: str, date_label: str = "
     buf = io.BytesIO()
     final_img.save(buf, format="JPEG", quality=92, optimize=True)
     return buf.getvalue()
-
+    
 def _truncate_to_width(draw: ImageDraw.ImageDraw, text: str, font, max_w: int) -> str:
     txt = re.sub(r"\s+", " ", (text or "").strip())
     if not txt:
