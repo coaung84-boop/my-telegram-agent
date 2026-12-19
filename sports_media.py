@@ -608,12 +608,12 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
             odraw.text((x_h, y_h), ln, font=f_hook, fill=(254, 240, 138, 250))
             _, th = _measure_text_box(odraw, ln, f_hook)
             y_h += max(38, th + 10)
-            
+
     final_img = Image.alpha_composite(base_rgba, overlay).convert("RGB")
     out_buf = io.BytesIO()
     final_img.save(out_buf, format="JPEG", quality=88, optimize=True)
     return out_buf.getvalue()
-    
+
 def _clean_sports_output_text(text: str) -> str:
     txt = (text or "").strip()
     if not txt:
@@ -737,11 +737,11 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "- အသင်း/ကစားသမား နာမည်များကို English အတိုင်းသာ ရေးပါ။"
         ),
         "predictions": (
-            f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် မြန်မာစံတော်ချိန် လက်ရှိအချိန် ({now_str})၊ ယနေ့ MM date ({today_mm}) နှင့် နောက်တစ်နေ့ MM date ({tomorrow_mm}) တို့ကို တိတိကျကျ အသုံးပြုပြီး ရှာဖွေစစ်ဆေးပါ။ "
-            f"ဥရောပပွဲစဉ်များ၏ ညဦးပိုင်း၊ ညနက်ပိုင်း (late night) နှင့် နောက်တစ်နေ့ မနက်အစောပိုင်း (early morning MMT +06:30) ပွဲစဉ်များကိုလည်း MMT အချိန်အလိုက် မှန်ကန်စွာ စစ်ထုတ်ပါ။ "
-            f"ကန်ပြီးသား ပွဲရလဒ်များ (FT / Full Time / completed results) သို့မဟုတ် သက်ဆိုင်ရာရက်စွဲ/အချိန်နှင့် မကိုက်ညီသော ပွဲစဉ်ဟောင်းများကို ခန့်မှန်းချက်ထဲ လုံးဝ မထည့်ပါနှင့်။ "
-            f"Topic ထဲတွင် 'today' သို့မဟုတ် ယနေ့ရက်စွဲ ({today_mm}) ပါရှိပါက ယနေ့ ({today_mm}) MM date အခြေခံ ညဦး/ညနက်/နောက်တစ်နေ့မနက်အစောပိုင်းအထိ ကန်မည့် ပွဲစဉ်များကို စစ်ထုတ်ဖော်ပြပါ — ကန်ပြီးသားပွဲများကို လုံးဝ မထည့်ပါနှင့်။ "
-            f"'tomorrow' သို့မဟုတ် မနက်ဖန်ရက်စွဲ ({tomorrow_mm}) သီးသန့် ပါရှိမှသာ မနက်ဖန် ({tomorrow_mm}) ပွဲစဉ်များကို ဖော်ပြပါ။ Topic ထဲ ရက်စွဲမပါမှသာ ယနေ့ ({today_mm}) နှင့် မနက်ဖန် ({tomorrow_mm}) ခွဲဖော်ပြပါ။ "
+            f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် မြန်မာစံတော်ချိန် လက်ရှိအချိန် ({now_str}) နှင့် prediction window ({bundle.get('prediction_window') or f'{today_mm} 18:00 MMT -> {tomorrow_mm} 07:00 MMT'}) တို့ကို တိတိကျကျ အသုံးပြုပါ။ "
+            f"today ခေါ်ရင် ယနေ့ ({today_mm}) ညဦး/ညနက်ပွဲများနှင့် နောက်တစ်နေ့ ({tomorrow_mm}) မနက်အစောပိုင်းပွဲများကို တစ်စုတည်း ပေါင်းဖော်ပြပါ။ "
+            f"tomorrow ခေါ်ရင် နောက်တစ်နေ့ ({tomorrow_mm}) ညဦး/ညနက်ပွဲများနှင့် ၎င်း၏နောက်တစ်နေ့ မနက်အစောပိုင်းပွဲများကို တစ်စုတည်း ပေါင်းဖော်ပြပါ။ "
+            f"[MMT_DATE] tag နှင့် kickoff time မသေချာသော row များကို မရောပါနှင့်။ "
+            f"ကန်ပြီးသား FT / Full Time ရလဒ်များကို ဖြုတ်ပြီး MMT kickoff time အစဉ်လိုက် (ညဦး -> ညနက် -> မနက်အစော) စီရေးပါ။ "
             "သုံးသပ်ချက် အရှည်ကြီးများ မရေးဘဲ ပွဲစဉ်တစ်ခုချင်းစီအတွက် ဈေးနှင့် stats အခြေခံကို ရှေ့တန်းတင်၍ team news / form-motivation / in-game plan / pundit မှတ်ချက်များကို ပေါင်းစပ်ပြီး ၂ ကြောင်းခန့် တိုတိုတုတ်တုတ် ထိမိစွာ ရေးပါ (ဒေတာအဟောင်း/မသေချာသော သတင်းအဟောင်းများကို မသုံးပါနှင့်)။ "
             "TipsomaticStats / Tipsomatic-Direct / Odds-Preview ထဲက Goals For/Against, Average Scored/Conceded, W/D/L, Over/Under, BTTS နှင့် 1X2 ဈေးကိန်းဂဏန်းများကို အဓိက အခြေခံ (primary anchor) အဖြစ် ဦးစားပေး ခန့်မှန်းပါ။ ထို့နောက် Latest-TeamNews ထဲက ဒဏ်ရာရ/ပွဲပယ်/လူစာရင်း/နောက်ဆုံးရသတင်းများနှင့် နောက်ဆုံးပွဲရလဒ်များကြောင့် ဖြစ်လာသော team balance နဲ့ motivation၊ နည်းပြ၏ in-game plan / substitution အလားအလာ၊ လက်ရှိခြေစွမ်းနှင့် pundit/analyst မှတ်ချက်များကို ပေါင်းစပ်ချိန်ထိုးပြီး အနိုင်အရှုံး/ရလဒ်ကို ပိုခိုင်မာစွာ သုံးသပ်ပါ။ (ဤအချက်များကိုအခြေခံကာ ပိုမိုခွဲခြမ်းစိတ်ဖြာပြီး သင်၏ခန့်မှန်းချက်ကို ဖော်ပြပါ။)။ "
             "ပွဲစဉ်တိုင်းတွင် 'ဈေး:' ဟု ဖော်ပြပါ (Tipsomatic-Direct သို့မဟုတ် အခြား data ထဲ ပွဲစဉ်ဘေးတွင် 1X2 decimal/fractional odds သို့မဟုတ် win probability / bookmaker favorite ပါလျှင် Home / Draw / Away ဖြင့် တိတိကျကျ ဖော်ပြပါ၊ data ထဲ မည်သည့် ဈေးဂဏန်းမျှ မပါမှသာ 'ဒေတာထဲ ဈေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
@@ -841,6 +841,10 @@ Platform ညွှန်ကြားချက်:
         "youtube": content_text if target_platform == "youtube" else "",
         "media_prompts": media_prompts,
     }
+
+
+
+
 
 
 
