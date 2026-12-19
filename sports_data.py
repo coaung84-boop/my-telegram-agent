@@ -777,7 +777,7 @@ def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
             )
             other_iso = bool(
                 re.search(
-                    r"\b2026-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b",
+                    r"\b20\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b",
                     re.sub(allowed_dates_pat, "", s_ln, flags=re.I),
                 )
             )
@@ -1342,6 +1342,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
