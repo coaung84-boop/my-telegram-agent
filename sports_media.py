@@ -359,30 +359,53 @@ def _find_topic_image_urls(topic: str, mode: str) -> tuple[str, str]:
         print(f"[sports_worker] Image search warning: {e}", flush=True)
     return main_url, ""
 
+def _mode_accent_palette(mode: str) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    m = _normalize_mode(mode)
+    palettes = {
+        "predictions": ((245, 158, 11), (14, 116, 144)),
+        "post": ((16, 185, 129), (30, 41, 59)),
+        "breaking": ((239, 68, 68), (127, 29, 29)),
+        "transfers": ((56, 189, 248), (30, 64, 175)),
+        "banter": ((251, 146, 60), (88, 28, 135)),
+        "results_odds": ((34, 197, 94), (15, 23, 42)),
+    }
+    return palettes.get(m, ((56, 189, 248), (2, 132, 199)))
+
+
 def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
     w, h = 1200, 630
-    img = Image.new("RGB", (w, h), (15, 23, 42))
-    draw = ImageDraw.Draw(img)
+    accent, accent_dark = _mode_accent_palette(mode)
+    base_rgba = Image.new("RGBA", (w, h), (9, 14, 26, 255))
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
 
-    for y in range(h):
-        ratio = y / max(1, h - 1)
-        r = int(15 + ratio * 12)
-        g = int(23 + ratio * 42)
-        b = int(42 + ratio * 38)
-        draw.line([(0, y), (w, y)], fill=(r, g, b))
+    # Diagonal broadcast energy panels
+    draw.polygon([(w - 460, 0), (w, 0), (w, h), (w - 180, h)], fill=(*accent_dark, 110))
+    draw.polygon([(w - 485, 0), (w - 455, 0), (w - 175, h), (w - 205, h)], fill=(*accent, 190))
 
-    draw.rectangle([48, 48, w - 48, h - 48], outline=(56, 189, 248), width=2)
-    draw.rectangle([72, 76, 330, 122], fill=(2, 132, 199))
-    mode_lbl = (mode or "SPORTS").upper()
-    draw.text((88, 91), f"THE BROADCASTER | {mode_lbl}", fill=(255, 255, 255))
+    # Subtle pitch center-circle motif on the right
+    cx, cy = w - 210, h // 2
+    draw.ellipse([cx - 150, cy - 150, cx + 150, cy + 150], outline=(*accent, 65), width=3)
+    draw.line([(cx - 210, cy), (cx + 210, cy)], fill=(*accent, 55), width=2)
 
-    clean_topic = re.sub(r"\s+", " ", (topic or "Football Update").strip())[:70]
+    f_pill = _load_graphic_font(22, bold=True)
+    f_title = _load_graphic_font(48, bold=True)
+    f_sub = _load_graphic_font(24, bold=False)
+
+    mode_lbl = _normalize_mode(mode).replace("_", " ").upper()
+    pill_txt = f"THE BROADCASTER  •  {mode_lbl}"
+    pw, ph = _measure_text_box(draw, pill_txt, f_pill)
+    draw.rounded_rectangle([64, 64, 64 + pw + 36, 64 + ph + 18], radius=10, fill=(*accent, 225))
+    draw.text((82, 73), pill_txt, font=f_pill, fill=(10, 15, 28, 255))
+
+    clean_topic = re.sub(r"\s+", " ", (topic or "Football Update").strip())[:95]
     words = clean_topic.split()
     lines: list[str] = []
     cur = ""
     for word in words:
         cand = f"{cur} {word}".strip()
-        if len(cand) <= 28:
+        tw, _ = _measure_text_box(draw, cand, f_title)
+        if tw <= 760:
             cur = cand
         else:
             if cur:
@@ -391,19 +414,157 @@ def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
     if cur:
         lines.append(cur)
 
-    y_cursor = 185
-    for ln in lines[:4]:
-        draw.text((76, y_cursor), ln, fill=(248, 250, 252))
-        y_cursor += 68
+    y_cursor = 175
+    for ln in lines[:3]:
+        draw.text((66, y_cursor + 3), ln, font=f_title, fill=(0, 0, 0, 160))
+        draw.text((64, y_cursor), ln, font=f_title, fill=(248, 250, 252, 255))
+        y_cursor += 72
 
-    draw.line([(76, h - 110), (w - 76, h - 110)], fill=(148, 163, 184), width=1)
-    draw.text((76, h - 88), "#Thebroadcaster", fill=(125, 211, 252))
-    draw.text((w - 260, h - 88), "Sports Media Update", fill=(203, 213, 225))
+    draw.rounded_rectangle([64, h - 116, 176, h - 108], radius=4, fill=(*accent, 240))
+    draw.text((64, h - 90), "#Thebroadcaster", font=f_sub, fill=(226, 232, 240, 240))
+    draw.text((w - 310, h - 90), "MMT Sports Desk", font=f_sub, fill=(148, 163, 184, 220))
 
+    final_img = Image.alpha_composite(base_rgba, overlay).convert("RGB")
     buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=88, optimize=True)
+    final_img.save(buf, format="JPEG", quality=90, optimize=True)
     return buf.getvalue()
 
+def _parse_results_rows_for_card(text: str, max_rows: int = 4) -> list[dict]:
+    rows: list[dict] = []
+    cur: dict | None = None
+    for raw_ln in (text or "").splitlines():
+        ln = raw_ln.strip()
+        if not ln:
+            continue
+        m_match = re.match(r"^[•\-]\s*(.+?)\s+(\d{1,2}\s*[-–:]\s*\d{1,2})\s+(.+)$", ln)
+        if m_match:
+            if cur:
+                rows.append(cur)
+            cur = {
+                "home": m_match.group(1).strip(),
+                "score": re.sub(r"\s*", "", m_match.group(2).replace("–", "-").replace(":", "-")),
+                "away": m_match.group(3).strip(),
+                "odds": "",
+            }
+            if len(rows) >= max_rows:
+                cur = None
+                break
+            continue
+        if cur and ("ပေါက်ဈေး" in ln or re.search(r"\b\d+\.\d{2}\s*/\s*\d+\.\d{2}\s*/\s*\d+\.\d{2}\b", ln)):
+            m_odds = re.search(r"(\d+\.\d{2}\s*/\s*\d+\.\d{2}\s*/\s*\d+\.\d{2})", ln)
+            if m_odds:
+                cur["odds"] = re.sub(r"\s+", "", m_odds.group(1))
+    if cur and len(rows) < max_rows:
+        rows.append(cur)
+    return rows[:max_rows]
+
+
+def _build_results_card_bytes(topic: str, results_text: str, date_label: str = "") -> bytes:
+    w, h = 1280, 720
+    bg_path = os.getenv("RESULTS_CARD_BG_PATH", "assets/results_card_bg.png")
+
+    if bg_path and os.path.exists(bg_path):
+        base = Image.open(bg_path).convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
+    else:
+        base = Image.new("RGBA", (w, h), (9, 20, 26, 255))
+        gdraw = ImageDraw.Draw(base)
+        gdraw.polygon([(0, 0), (340, 0), (140, h), (0, h)], fill=(16, 110, 72, 180))
+        gdraw.polygon([(w - 300, 0), (w, 0), (w, h), (w - 120, h)], fill=(16, 110, 72, 180))
+        gdraw.ellipse([w // 2 - 170, h // 2 - 170, w // 2 + 170, h // 2 + 170], outline=(212, 175, 55, 70), width=3)
+
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    f_hdr = _load_graphic_font(22, bold=True)
+    f_title = _load_graphic_font(40, bold=True)
+    f_sub = _load_graphic_font(20, bold=False)
+    f_team = _load_graphic_font(28, bold=True)
+    f_score = _load_graphic_font(30, bold=True)
+    f_odds = _load_graphic_font(18, bold=False)
+
+    # Header plate (matches the broadcast card aesthetic)
+    draw.rounded_rectangle([460, 24, 820, 68], radius=8, fill=(212, 175, 55, 245))
+    hdr_txt = "THE BROADCASTER"
+    hw, hh = _measure_text_box(draw, hdr_txt, f_hdr)
+    draw.text(((w - hw) // 2, 24 + (44 - hh) // 2 - 2), hdr_txt, font=f_hdr, fill=(15, 23, 42, 255))
+
+    draw.polygon([(270, 76), (1010, 76), (985, 142), (295, 142)], fill=(13, 115, 78, 245), outline=(234, 197, 84, 255))
+    title_txt = "FULL TIME RESULTS"
+    tw, th = _measure_text_box(draw, title_txt, f_title)
+    draw.text(((w - tw) // 2, 76 + (66 - th) // 2 - 3), title_txt, font=f_title, fill=(250, 224, 130, 255))
+
+    sub_txt = (date_label or re.sub(r"\s+", " ", topic or "")).strip()[:72]
+    if sub_txt:
+        sw, _ = _measure_text_box(draw, sub_txt, f_sub)
+        draw.text(((w - sw) // 2, 152), sub_txt, font=f_sub, fill=(226, 232, 240, 225))
+
+    rows = _parse_results_rows_for_card(results_text, max_rows=4)
+    start_y = 196
+    row_h = 104
+    gap = 16
+
+    for idx in range(4):
+        y0 = start_y + idx * (row_h + gap)
+        y1 = y0 + row_h
+        draw.rounded_rectangle([140, y0, w - 140, y1], radius=14, fill=(12, 24, 34, 210), outline=(212, 175, 55, 165), width=2)
+
+        # Left & right shield badges
+        for sx in (164, w - 232):
+            draw.rounded_rectangle([sx, y0 + 18, sx + 68, y1 - 18], radius=10, fill=(25, 42, 58, 235), outline=(148, 163, 184, 160), width=2)
+
+        # Center score pill
+        draw.polygon([(555, y0 + 14), (725, y0 + 14), (708, y1 - 14), (572, y1 - 14)], fill=(15, 23, 42, 245), outline=(234, 197, 84, 230))
+
+        if idx < len(rows):
+            r_item = rows[idx]
+            home_lbl = r_item["home"][:24]
+            away_lbl = r_item["away"][:24]
+            score_lbl = r_item["score"].replace("-", " : ")
+            draw.text((252, y0 + 28), home_lbl, font=f_team, fill=(248, 250, 252, 255))
+            sw_s, sh_s = _measure_text_box(draw, score_lbl, f_score)
+            draw.text(((w - sw_s) // 2, y0 + (row_h - sh_s) // 2 - 8), score_lbl, font=f_score, fill=(250, 224, 130, 255))
+            aw_t, _ = _measure_text_box(draw, away_lbl, f_team)
+            draw.text((w - 252 - aw_t, y0 + 28), away_lbl, font=f_team, fill=(248, 250, 252, 255))
+            if r_item["odds"]:
+                ow, _ = _measure_text_box(draw, r_item["odds"], f_odds)
+                draw.text(((w - ow) // 2, y1 - 28), r_item["odds"], font=f_odds, fill=(134, 239, 172, 235))
+        else:
+            empty_lbl = "-- : --"
+            ew, eh = _measure_text_box(draw, empty_lbl, f_score)
+            draw.text(((w - ew) // 2, y0 + (row_h - eh) // 2 - 2), empty_lbl, font=f_score, fill=(148, 163, 184, 200))
+
+    final_img = Image.alpha_composite(base, overlay).convert("RGB")
+    buf = io.BytesIO()
+    final_img.save(buf, format="JPEG", quality=92, optimize=True)
+    return buf.getvalue()
+
+def _truncate_to_width(draw: ImageDraw.ImageDraw, text: str, font, max_w: int) -> str:
+    txt = re.sub(r"\s+", " ", (text or "").strip())
+    if not txt:
+        return ""
+    w, _ = _measure_text_box(draw, txt, font)
+    if w <= max_w:
+        return txt
+    while len(txt) > 1:
+        txt = txt[:-1].rstrip()
+        cand = f"{txt}..."
+        w, _ = _measure_text_box(draw, cand, font)
+        if w <= max_w:
+            return cand
+    return "..."
+
+
+def _resolve_results_bg_path() -> str | None:
+    env_path = (os.getenv("RESULTS_CARD_BG_PATH") or "").strip()
+    candidates = [
+        env_path,
+        str(Path(__file__).resolve().parent / "assets" / "results_card_bg.png"),
+        "assets/results_card_bg.png",
+    ]
+    for p in candidates:
+        if p and os.path.exists(p):
+            return p
+    return None
 
 def _download_pil_rgb(url: str, min_w: int = 200, min_h: int = 150) -> Image.Image | None:
     if not url or not url.startswith("http"):
