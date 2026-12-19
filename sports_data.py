@@ -579,7 +579,63 @@ def _load_cached_prematch_odds(match_dates: list[str], limit: int = 30) -> str:
     return "\n".join(lines)
 
 
-def _collect_sports_bundle(topic: str, mode: str = "preview") -> dict:
+def _get_prediction_mmt_window(topic: str, now_mm: datetime) -> dict:
+    t_low = (topic or "").lower()
+    m_date = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", t_low)
+    if m_date:
+        base_mm = datetime.strptime(m_date.group(1), "%Y-%m-%d").replace(tzinfo=MM_TZ)
+        label = "custom_date"
+    elif "tomorrow" in t_low:
+        base_mm = now_mm + timedelta(days=1)
+        label = "tomorrow_night_to_next_morning"
+    else:
+        base_mm = now_mm
+        label = "today_night_to_tomorrow_morning"
+
+    start_mm = base_mm.replace(hour=18, minute=0, second=0, microsecond=0)
+    end_mm = (base_mm + timedelta(days=1)).replace(hour=7, minute=0, second=0, microsecond=0)
+    d0 = base_mm.strftime("%Y-%m-%d")
+    d1 = (base_mm + timedelta(days=1)).strftime("%Y-%m-%d")
+    return {
+        "label": label,
+        "base_date": d0,
+        "next_date": d1,
+        "start_mm": start_mm,
+        "end_mm": end_mm,
+        "window_str": f"{d0} 18:00 MMT -> {d1} 07:00 MMT",
+        "source_dates": [d0, d1],
+    }
+
+
+def _tag_lines_with_mmt_kickoff(text: str, fallback_date: str, src_offset_hours: int = 0) -> str:
+    if not text:
+        return text
+    src_tz = timezone(timedelta(hours=src_offset_hours))
+    out_lines = []
+    for line in text.splitlines():
+        ln = line.strip()
+        if not ln:
+            continue
+        m_iso = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", ln)
+        m_hm = re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", ln)
+        if m_hm:
+            base_d_str = m_iso.group(1) if m_iso else fallback_date
+            try:
+                src_dt = datetime.strptime(
+                    f"{base_d_str} {int(m_hm.group(1)):02d}:{m_hm.group(2)}",
+                    "%Y-%m-%d %H:%M",
+                ).replace(tzinfo=src_tz)
+                mm_dt = src_dt.astimezone(MM_TZ)
+                tag = f"[{mm_dt.strftime('%Y-%m-%d %H:%M MMT')}]"
+                if tag not in ln:
+                    ln = f"{tag} {ln}"
+            except ValueError:
+                pass
+        out_lines.append(ln)
+    return "\n".join(out_lines)
+
+
+def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
     now_mm = _now_mm_dt()
     yest_mm = now_mm - timedelta(days=1)
     tom_mm = now_mm + timedelta(days=1)
