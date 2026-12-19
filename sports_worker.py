@@ -74,6 +74,7 @@ from sports_media import (
     _load_graphic_font,
     _find_topic_image_urls,
     _build_branded_graphic_bytes,
+    _build_results_card_bytes,
     _prepare_post_photo_bytes,
     _clean_sports_output_text,
     _build_media_package,
@@ -448,6 +449,10 @@ def _process_one_job(job: dict):
             if notify_token and req_by:
                 _send_telegram_text(notify_token, req_by, f"{live_msg}{fb_status_note}".strip())
         elif mode == "results_odds" and single_platform == "facebook":
+            cur_key = (
+                (bundle.get("today_mm") if isinstance(bundle, dict) else "")
+                or _now_mm_dt().strftime("%Y-%m-%d")
+            )
             yest_key = (
                 (bundle.get("yesterday_mm") if isinstance(bundle, dict) else "")
                 or (_now_mm_dt() - timedelta(days=1)).strftime("%Y-%m-%d")
@@ -474,7 +479,7 @@ def _process_one_job(job: dict):
             force_post = os.getenv("FORCE_RESULTS_ODDS_POST", "").strip().lower() in ("1", "true", "yes")
 
             if not has_real_res and not force_post:
-                skip_note = f"⏭️ Skipped daily results_odds ({yest_key}): ယမန်နေ့ ({yest_key}) သတ်မှတ်အချိန်အတွင်း ပြီးဆုံးသည့် ပွဲရလဒ် မရှိသဖြင့် FB ပေါ် မတင်ပါ။"
+                skip_note = f"⏭️ Skipped daily results_odds ({yest_key} -> {cur_key}): ယမန်နေ့ ({yest_key}) သတ်မှတ်အချိန်အတွင်း ပြီးဆုံးသည့် ပွဲရလဒ် မရှိသဖြင့် FB ပေါ် မတင်ပါ။"
                 supabase.table("sports_media_jobs").update({
                     "status": "skipped",
                     "updated_at": _now_mm_dt().isoformat(),
@@ -489,7 +494,28 @@ def _process_one_job(job: dict):
                 print(f"[sports_worker] {skip_note}", flush=True)
                 return
 
-            ok_fb, fb_info, fb_post_id = _publish_facebook_feed(full_msg)
+            card_bytes = _build_results_card_bytes(
+                topic=topic,
+                results_text=full_msg,
+                date_label=f"{yest_key} 18:00 - {cur_key} 07:00 MMT" if "cur_key" in locals() else f"{yest_key} MMT Results",
+            )
+            ok_fb, fb_info, fb_post_id = False, "", None
+            if card_bytes and FB_PAGE_ID and FB_PAGE_ACCESS_TOKEN:
+                try:
+                    rp = requests.post(
+                        f"https://graph.facebook.com/v21.0/{FB_PAGE_ID}/photos",
+                        data={"caption": full_msg, "access_token": FB_PAGE_ACCESS_TOKEN},
+                        files={"source": ("results_card.jpg", io.BytesIO(card_bytes), "image/jpeg")},
+                        timeout=25,
+                    )
+                    pdata = rp.json() if rp.text else {}
+                    pid = pdata.get("post_id") or pdata.get("id")
+                    if rp.status_code == 200 and pid:
+                        ok_fb, fb_info, fb_post_id = True, f"Published FB photo post: {pid}", str(pid)
+                except Exception as e_photo:
+                    print(f"[sports_worker] FB results photo fallback: {e_photo}", flush=True)
+            if not ok_fb:
+                ok_fb, fb_info, fb_post_id = _publish_facebook_feed(full_msg)
             now_done = _now_mm_dt().isoformat()
             if ok_fb:
                 supabase.table("sports_media_jobs").update({
@@ -978,6 +1004,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
