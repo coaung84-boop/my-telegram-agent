@@ -692,21 +692,15 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
     }
     q_ls, q_ex = mode_queries.get(mode_norm, mode_queries["preview"])
 
+    pred_win = _get_prediction_mmt_window(topic, now_mm) if mode_norm == "predictions" else None
     if mode_norm == "predictions":
         clean_topic = re.sub(r"\b(?:today|tomorrow|\d{4}-\d{2}-\d{2})\b", "", topic or "", flags=re.I).strip() or (topic or "")
-        topic_low = (topic or "").lower()
-        date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", topic_low)
-        if date_match:
-            target_odds_date = date_match.group(1)
-            target_weekday_en = ""
-        elif "tomorrow" in topic_low:
-            target_odds_date = tom_date
+        target_odds_date = pred_win["base_date"]
+        target_weekday_en = now_mm.strftime("%A") if pred_win["label"] != "custom_date" else ""
+        if pred_win["label"] == "tomorrow_night_to_next_morning":
             target_weekday_en = tom_weekday_en
-        else:
-            target_odds_date = cur_date
-            target_weekday_en = cur_weekday_en
 
-        mm_search_dates = " ".join(dict.fromkeys([cur_date, target_odds_date, tom_date]))
+        mm_search_dates = " ".join(dict.fromkeys(pred_win["source_dates"]))
         ws_1 = _search_bucket_rich(
             f"{clean_topic} fixtures odds prediction preview {cur_date} {cur_eng_date} {tom_date} {tom_eng_date}",
             ["whoscored.com"],
@@ -779,6 +773,11 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
             topic_type="general",
             inspect_odds_pages=True,
         )
+        fb_date = pred_win["base_date"]
+        ts_odds = _tag_lines_with_mmt_kickoff(ts_odds, fb_date, src_offset_hours=0)
+        ts_h2h_stats = _tag_lines_with_mmt_kickoff(ts_h2h_stats, fb_date, src_offset_hours=0)
+        ws_1 = _tag_lines_with_mmt_kickoff(ws_1, fb_date, src_offset_hours=0)
+        ws_2 = _tag_lines_with_mmt_kickoff(ws_2, fb_date, src_offset_hours=0)
         livescore_txt = "\n".join([x for x in (ts_odds, ts_h2h_stats, ws_news, ws_1, ws_2) if x])
         extra_txt = ""
     elif mode_norm == "results_odds":
@@ -906,6 +905,8 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
         "yesterday_mm": yest_date,
         "tomorrow_mm": tom_date,
         "mode": mode_norm,
+        "prediction_window": pred_win["window_str"] if pred_win else "",
+        "prediction_dates": pred_win["source_dates"] if pred_win else [],
         "livescore": livescore_txt or "LiveScore data မတွေ့ပါ။",
         "extra": extra_txt or "အပို sports source data မတွေ့ပါ။",
     }
@@ -1398,6 +1399,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
