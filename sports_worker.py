@@ -720,6 +720,7 @@ def _poll_breaking_news():
                 pass
 
         now_mm_brk = _now_mm_dt()
+        now_mm_brk = _now_mm_dt()
         bundle = {
             "date": now_mm_brk.strftime("%Y-%m-%d"),
             "today_mm": now_mm_brk.strftime("%Y-%m-%d"),
@@ -914,11 +915,12 @@ def _poll_daily_results_odds():
         return
 
     try:
+        utc_cutoff = (now_mm - timedelta(days=1)).astimezone(timezone.utc).isoformat()
         existing = (
             supabase.table("sports_media_jobs")
             .select("id, status")
             .eq("job_type", "results_odds")
-            .gte("created_at", f"{today_key}T00:00:00+06:30")
+            .gte("created_at", utc_cutoff)
             .limit(5)
             .execute()
         )
