@@ -915,7 +915,10 @@ FB_PAGE_ID = os.getenv("FB_PAGE_ID", "").strip()
 FB_PAGE_ACCESS_TOKEN = os.getenv("FB_PAGE_ACCESS_TOKEN", "").strip()
 FOOTBALL_DATA_API_TOKEN = os.getenv("FOOTBALL_DATA_API_TOKEN", "").strip()
 
-_FD_COMPETITION_CODES = ["PL", "BL1", "SA", "PD", "FL1", "CL", "DED", "PPL", "ELC"]
+_FD_COMPETITION_CODES = [
+    "PL", "BL1", "SA", "PD", "FL1", "CL", "DED", "PPL", "ELC",
+    "FAC", "ELC_CUP", "CDR", "CIT", "DFB", "CDF",
+]
 _FD_CACHE: dict[str, tuple[float, list[dict]]] = {}
 
 
@@ -1399,6 +1402,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
