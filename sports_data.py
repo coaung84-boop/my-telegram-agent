@@ -782,7 +782,7 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
         extra_txt = ""
     elif mode_norm == "results_odds":
         yest_eng_date = yest_mm.strftime("%B %d %Y")
-        window_label = f"{yest_date} 15:00 MMT to {cur_date} 06:30 MMT"
+        window_label = f"{yest_date} 18:00 MMT to {cur_date} 07:00 MMT"
         ts_yest_odds = _fetch_tipsomatic_day_results_and_odds(yest_date, league_hint=topic)
         ts_cur_odds = _fetch_tipsomatic_day_results_and_odds(cur_date, league_hint=topic)
         ts_search = _search_bucket_rich(
@@ -796,15 +796,15 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
             topic_type="general",
             inspect_odds_pages=False,
         )
-        cup_terms = "FA Cup Carabao Cup EFL Cup Copa del Rey Coppa Italia DFB Pokal Coupe de France domestic cup"
+        cup_terms = "FA Cup Carabao Cup EFL Cup Copa del Rey Coppa Italia DFB Pokal Coupe de France Taca de Portugal KNVB Cup"
         ls_res = _search_bucket_rich(
             f"{topic} {cup_terms} full time results scorers assists red card {yest_date} {yest_eng_date}",
-            [LIVESCORE_DOMAIN, "bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com"],
+            [LIVESCORE_DOMAIN, "bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com", "flashscore.com"],
             "week",
-            14,
+            18,
             "Results-Scorers",
-            1600,
-            search_depth="basic",
+            1800,
+            search_depth="advanced",
             topic_type="news",
         )
         ls_reports = _search_bucket_rich(
@@ -1044,8 +1044,8 @@ def _is_in_mmt_results_window(utc_raw: str, yest_date: str, cur_date: str) -> tu
         dt_mm = datetime.fromisoformat(utc_raw.replace("Z", "+00:00")).astimezone(MM_TZ)
         d_str = dt_mm.strftime("%Y-%m-%d")
         in_win = (
-            (d_str == yest_date and dt_mm.hour >= 15)
-            or (d_str == cur_date and (dt_mm.hour < 6 or (dt_mm.hour == 6 and dt_mm.minute <= 30)))
+            (d_str == yest_date and dt_mm.hour >= 18)
+            or (d_str == cur_date and (dt_mm.hour < 7 or (dt_mm.hour == 7 and dt_mm.minute == 0)))
         )
         return in_win, dt_mm.strftime("%Y-%m-%d %H:%M MMT")
     except Exception:
@@ -1402,6 +1402,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
