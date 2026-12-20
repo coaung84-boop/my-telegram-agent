@@ -852,17 +852,19 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
         window_label = f"{yest_date} 18:00 MMT to {cur_date} 07:00 MMT"
         ts_yest_odds = _fetch_tipsomatic_day_results_and_odds(yest_date, league_hint=topic)
         ts_cur_odds = _fetch_tipsomatic_day_results_and_odds(cur_date, league_hint=topic)
-        ts_search = _search_bucket_rich(
-            f"{topic} {yest_date} {cur_date} {yest_eng_date} {cur_eng_date} 1 X 2 odds results",
-            ["tipsomatic.com"],
-            "week",
-            10,
-            "Tipsomatic-ResultsOdds",
-            1600,
-            search_depth="basic",
-            topic_type="general",
-            inspect_odds_pages=False,
-        )
+        ts_search = ""
+        if not ts_yest_odds and not ts_cur_odds:
+            ts_search = _search_bucket_rich(
+                f"{topic} {yest_date} {cur_date} {yest_eng_date} {cur_eng_date} 1 X 2 odds results",
+                ["tipsomatic.com"],
+                "week",
+                6,
+                "Tipsomatic-ResultsOdds",
+                1200,
+                search_depth="basic",
+                topic_type="general",
+                inspect_odds_pages=False,
+            )
         fd_events_txt = ""
         filtered_supp = ""
 
@@ -1464,6 +1466,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
