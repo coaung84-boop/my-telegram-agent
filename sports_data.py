@@ -341,34 +341,46 @@ def _fetch_tipsomatic_day_results_and_odds(date_str: str, league_hint: str = "")
         )
         if r.status_code != 200 or not r.text:
             return ""
-        txt = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>|<[^>]+>", " ", r.text, flags=re.S | re.I)
-        txt = re.sub(r"\s+", " ", txt).strip()
+
+        html_clean = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>", " ", r.text, flags=re.S | re.I)
+        blocks = re.findall(r"<(?:tr|li|article|div)[^>]*>.*?</(?:tr|li|article|div)>", html_clean, flags=re.S | re.I)
+        candidates = blocks if blocks else [html_clean]
 
         entries = []
         seen = set()
-        for m in re.finditer(
-            r"(?:^|[\s|•\-])([A-Z][A-Za-z0-9 .'\-&/]{1,30}?)\s+(\d{1,2})\s*[-–:]\s*(\d{1,2})\s+([A-Z][A-Za-z0-9 .'\-&/]{1,30}?)(?:\s+(?:FT|AET|PEN))?(?:\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2})\s+(\d+\.\d{1,2}))?",
-            txt,
-        ):
-            h_team = re.sub(r"^.*?\b([A-Z][A-Za-z0-9 .'\-&/]{1,28})$", r"\1", m.group(1)).strip()
+        for blk in candidates:
+            plain = re.sub(r"<[^>]+>", " ", blk)
+            plain = re.sub(r"\s+", " ", plain).strip()
+            if not plain or len(plain) > 400:
+                continue
+            m = re.search(
+                r"\b([A-Za-z][A-Za-z0-9 .'\-&/]{1,28}?)\s+(\d{1,2})\s*[-–]\s*(\d{1,2})\s+([A-Za-z][A-Za-z0-9 .'\-&/]{1,28}?)\b",
+                plain,
+            )
+            if not m:
+                continue
+            h_team = m.group(1).strip()
             g_h = m.group(2).strip()
             g_a = m.group(3).strip()
             a_team = m.group(4).strip()
-            o1, ox, o2 = m.group(5), m.group(6), m.group(7)
-            key = f"{h_team.lower()}|{g_h}-{g_a}|{a_team.lower()}"
-            if h_team and a_team and h_team.lower() != a_team.lower() and key not in seen:
-                seen.add(key)
-                odds_part = f" | Odds: {o1} / {ox} / {o2}" if (o1 and ox and o2) else ""
-                entries.append(f"• {h_team} {g_h} - {g_a} {a_team}{odds_part}")
+            if h_team.lower() == a_team.lower():
+                continue
+            tail = plain[m.end():]
+            odds_m = re.search(r"\b(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\b", tail)
+            odds_part = f" | Odds: {odds_m.group(1)} / {odds_m.group(2)} / {odds_m.group(3)}" if odds_m else ""
+            key = f"{h_team.lower()}|{a_team.lower()}"
+            if key in seen:
+                continue
+            seen.add(key)
+            entries.append(f"• {h_team} {g_h} - {g_a} {a_team}{odds_part}")
 
         if not entries:
-            return _fetch_tipsomatic_day_odds(date_str, league_hint=league_hint)
+            return ""
 
         prefix = f"[Tipsomatic-{date_str}" + (f" | {league_hint}" if league_hint else "") + "]:\n"
         return (prefix + "\n".join(entries[:35])).strip()
     except Exception:
-        return _fetch_tipsomatic_day_odds(date_str, league_hint=league_hint)
-
+        return ""
 
 def _fetch_tipsomatic_day_odds(date_str: str, league_hint: str = "") -> str:
     if not date_str:
