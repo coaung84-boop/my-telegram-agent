@@ -430,6 +430,42 @@ def _fetch_tipsomatic_day_odds(date_str: str, league_hint: str = "") -> str:
     except Exception:
         return ""
 
+def _lock_finished_prematch_odds(match_date: str, finished_results: list[dict]) -> int:
+    """
+    finished_results item format:
+      {"match_key": "...", "ft_score": "2-1"}
+    """
+    if not supabase or not match_date or not finished_results:
+        return 0
+    locked = 0
+    now_iso = _now_mm_dt().isoformat()
+    for item in finished_results:
+        m_key = (item.get("match_key") or "").strip()
+        ft_score = (item.get("ft_score") or "").strip()
+        if not m_key or not ft_score:
+            continue
+        try:
+            existing = (
+                supabase.table("sports_prematch_odds")
+                .select("match_key, is_finished, ft_score")
+                .eq("match_date", match_date)
+                .eq("match_key", m_key)
+                .limit(1)
+                .execute()
+            )
+            if existing.data and existing.data[0].get("is_finished"):
+                continue
+            supabase.table("sports_prematch_odds").update({
+                "ft_score": ft_score,
+                "is_finished": True,
+                "locked_at": now_iso,
+                "updated_at": now_iso,
+            }).eq("match_date", match_date).eq("match_key", m_key).execute()
+            locked += 1
+        except Exception as e:
+            print(f"[sports_worker] Lock warning ({match_date} {m_key}): {e}", flush=True)
+    return locked
+
 
 def _fetch_page_odds_hint(url: str) -> str:
     if not url or not url.startswith("http"):
