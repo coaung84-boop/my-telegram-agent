@@ -840,9 +840,36 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
                 supp_lines.append(s_ln)
         filtered_supp = "\n".join(supp_lines[:30]).strip()
 
+        ts_result_lines: list[str] = []
+        ts_seen: set[str] = set()
+        for raw_ts_ln in (ts_yest_odds or "").splitlines():
+            s_ts = raw_ts_ln.strip()
+            m_ts = re.match(
+                r"^[•\-]\s*([A-Za-z0-9 .'\-&/]{2,35}?)\s+(\d{1,2})\s*[-–:]\s*(\d{1,2})\s+([A-Za-z0-9 .'\-&/]{2,35}?)(?:\s*\|\s*Odds:\s*([0-9. /]+))?$",
+                s_ts,
+            )
+            if not m_ts:
+                continue
+            h_t, gh_t, ga_t, a_t, odds_t = (
+                m_ts.group(1).strip(),
+                m_ts.group(2),
+                m_ts.group(3),
+                m_ts.group(4).strip(),
+                (m_ts.group(5) or "").strip(),
+            )
+            k_ts = f"{h_t.lower()}|{gh_t}-{ga_t}|{a_t.lower()}"
+            if k_ts in ts_seen:
+                continue
+            ts_seen.add(k_ts)
+            entry_ts = f"• {h_t} {gh_t} - {ga_t} {a_t}"
+            if odds_t:
+                entry_ts += f"\n- ပေါက်ဈေး: {odds_t}"
+            ts_result_lines.append(entry_ts)
+
         ts_window_blob = "\n\n".join([x for x in (ts_yest_odds, ts_cur_odds) if x]).strip()
-        if fd_events_txt or ts_window_blob:
-            verified_combined = "\n\n".join([x for x in (fd_events_txt, ts_window_blob) if x]).strip()
+        ts_verified_block = "\n\n".join(ts_result_lines) if ts_result_lines else ts_window_blob
+        if ts_verified_block or fd_events_txt:
+            verified_combined = "\n\n".join([x for x in (ts_verified_block, fd_events_txt) if x]).strip()
             ls_res = (
                 f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]:\n"
                 f"{verified_combined}\n\n"
@@ -1402,6 +1429,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
