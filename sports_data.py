@@ -813,49 +813,8 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
             topic_type="general",
             inspect_odds_pages=False,
         )
-        cup_terms = "FA Cup Carabao Cup EFL Cup Copa del Rey Coppa Italia DFB Pokal Coupe de France Taca de Portugal KNVB Cup"
-        ls_res = _search_bucket_rich(
-            f"{topic} {cup_terms} full time results scorers assists red card {yest_date} {yest_eng_date}",
-            [LIVESCORE_DOMAIN, "bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com", "flashscore.com"],
-            "week",
-            18,
-            "Results-Scorers",
-            1800,
-            search_depth="advanced",
-            topic_type="news",
-        )
-        ls_reports = _search_bucket_rich(
-            f"{topic} {cup_terms} goalscorers scored by minute assist red card full time {yest_date} {yest_eng_date}",
-            ["bbc.com", "skysports.com", "theguardian.com", "espn.com", "fotmob.com", LIVESCORE_DOMAIN],
-            "week",
-            14,
-            "Match-Reports",
-            1600,
-            search_depth="basic",
-            topic_type="news",
-        )
-        fd_events_txt = _collect_finished_fd_events_for_window(yest_date, cur_date)
-        allowed_dates_pat = rf"\b(?:{re.escape(yest_date)}|{re.escape(cur_date)}|{re.escape(yest_eng_date)}|{re.escape(cur_eng_date)})\b"
-        supp_lines = []
-        for raw_ln in f"{ls_res}\n{ls_reports}".splitlines():
-            s_ln = raw_ln.strip()
-            if not s_ln:
-                continue
-            low_ln = s_ln.lower()
-            has_date = bool(re.search(allowed_dates_pat, s_ln, flags=re.I))
-            has_cup_or_score = bool(
-                re.search(r"\b\d{1,2}\s*[-–:]\s*\d{1,2}\b", s_ln)
-                or re.search(r"\b(?:copa del rey|efl cup|carabao cup|fa cup|coppa italia|dfb-pokal|coupe de france|full[- ]time|ft)\b", low_ln)
-            )
-            other_iso = bool(
-                re.search(
-                    r"\b20\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b",
-                    re.sub(allowed_dates_pat, "", s_ln, flags=re.I),
-                )
-            )
-            if not other_iso and (has_date or has_cup_or_score):
-                supp_lines.append(s_ln)
-        filtered_supp = "\n".join(supp_lines[:30]).strip()
+        fd_events_txt = ""
+        filtered_supp = ""
 
         ts_result_lines: list[str] = []
         ts_seen: set[str] = set()
@@ -889,13 +848,10 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
                 ts_yest_odds = ""
         ts_window_blob = "\n\n".join([x for x in (ts_yest_odds, ts_cur_odds) if x]).strip()
         ts_verified_block = "\n\n".join(ts_result_lines) if ts_result_lines else ts_window_blob
-        if ts_verified_block or fd_events_txt:
-            verified_combined = "\n\n".join([x for x in (ts_verified_block, fd_events_txt) if x]).strip()
+        if ts_verified_block:
             ls_res = (
                 f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]:\n"
-                f"{verified_combined}\n\n"
-                f"[Supplementary-Goalscorer-Search-Reports-In-Window]:\n"
-                f"{filtered_supp or 'None'}"
+                f"{ts_verified_block}"
             ).strip()
         else:
             ls_res = (
@@ -1469,6 +1425,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
