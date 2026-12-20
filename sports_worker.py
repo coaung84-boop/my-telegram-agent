@@ -374,8 +374,11 @@ def _process_one_job(job: dict):
             m_chart = re.search(r"📊[^\n]*\n[\s\S]*", body_txt)
             clean_res = m_chart.group(0).strip() if m_chart else body_txt
             clean_res = re.sub(r"\n*(?:🔍\s*)?သုံးသပ်ချက်[\s\S]*$", "", clean_res).strip()
+            clean_res = "\n".join(
+                ln for ln in clean_res.splitlines()
+                if not re.match(r"^\s*-\s*(?:⚽|🟥)\b", ln)
+            ).strip()
             clean_res = re.sub(r"\n*နောက်ထပ် ရလဒ်အချက်အလက်များ[^\n]*", "", clean_res).strip()
-            clean_res = re.sub(r"\n*ယမန်နေ့ ရလဒ်တွေထဲမှာ[^\n]*", "", clean_res).strip()
             clean_res = re.sub(r"\n*သဘောကျတယ်ဆို ဒီ page ကို Like and Follow[^\n]*", "", clean_res).strip()
             clean_res = re.sub(r"(?:\n*#[A-Za-z0-9_\u1000-\u109F]+(?:\s+#[A-Za-z0-9_\u1000-\u109F]+)*)+\s*$", "", clean_res).strip()
             fixed_lines = []
