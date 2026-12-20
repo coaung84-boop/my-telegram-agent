@@ -699,12 +699,27 @@ def _process_due_scheduled_jobs():
     except Exception as e:
         print(f"[sports_worker] Scheduled check error: {e}", flush=True)
 
+def _is_mmt_quiet_hours(now_mm: datetime) -> bool:
+    start_h = int(os.getenv("QUIET_HOURS_START_MMT", "22"))
+    end_h = int(os.getenv("QUIET_HOURS_END_MMT", "6"))
+    if start_h == end_h:
+        return False
+    if start_h > end_h:
+        return now_mm.hour >= start_h or now_mm.hour < end_h
+    return start_h <= now_mm.hour < end_h
+
+
 def _poll_breaking_news():
     global _LAST_BREAKING_POLL_TS
     if not supabase or not ADMIN_USER_ID:
         return
+    now_mm = _now_mm_dt()
+    quiet_skip = os.getenv("BREAKING_QUIET_SKIP", "1").strip().lower() in ("1", "true", "yes")
+    if quiet_skip and _is_mmt_quiet_hours(now_mm):
+        return
+    poll_sec = float(os.getenv("BREAKING_POLL_INTERVAL_SEC", "600"))
     now_mono = time.monotonic()
-    if _LAST_BREAKING_POLL_TS and (now_mono - _LAST_BREAKING_POLL_TS) < 600.0:
+    if _LAST_BREAKING_POLL_TS and (now_mono - _LAST_BREAKING_POLL_TS) < poll_sec:
         return
     _LAST_BREAKING_POLL_TS = now_mono
 
@@ -738,7 +753,7 @@ def _poll_breaking_news():
         url_txt = top_item.get("link", "")
 
         tavily_extra = ""
-        use_breaking_tavily = os.getenv("BREAKING_USE_TAVILY_VERIFY", "").strip().lower() in ("1", "true", "yes")
+        use_breaking_tavily = os.getenv("BREAKING_USE_TAVILY_VERIFY", "0").strip().lower() in ("1", "true", "yes")
         if use_breaking_tavily and tavily_client:
             try:
                 today_mm_str = _now_mm_dt().strftime("%Y-%m-%d")
@@ -831,8 +846,12 @@ def _poll_tracked_live_matches():
         return
     if not FOOTBALL_DATA_API_TOKEN and not tavily_client:
         return
+    now_mm_q = _now_mm_dt()
+    base_live_sec = float(os.getenv("LIVE_POLL_INTERVAL_SEC", "90"))
+    quiet_live_sec = float(os.getenv("LIVE_QUIET_POLL_INTERVAL_SEC", "900"))
+    live_interval = quiet_live_sec if _is_mmt_quiet_hours(now_mm_q) else base_live_sec
     now_mono = time.monotonic()
-    if now_mono - _LAST_LIVE_POLL_TS < 90.0:
+    if now_mono - _LAST_LIVE_POLL_TS < live_interval:
         return
     _LAST_LIVE_POLL_TS = now_mono
 
@@ -1037,6 +1056,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
