@@ -560,17 +560,22 @@ def _cache_prematch_odds(
             "updated_at": now_iso,
         }
         try:
-            if preserve_existing:
-                existing = (
-                    supabase.table("sports_prematch_odds")
-                    .select("match_key")
-                    .eq("match_date", match_date)
-                    .eq("match_key", row["match_key"])
-                    .limit(1)
-                    .execute()
-                )
-                if existing.data:
+            existing = (
+                supabase.table("sports_prematch_odds")
+                .select("match_key, is_finished, ft_score, odds_1, odds_x, odds_2")
+                .eq("match_date", match_date)
+                .eq("match_key", row["match_key"])
+                .limit(1)
+                .execute()
+            )
+            if existing.data:
+                ex_row = existing.data[0]
+                if ex_row.get("is_finished") or (ex_row.get("ft_score") or "").strip():
+                    # ကန်ပြီးသားပွဲ -> pre-match odds ကို လုံးဝ overwrite မလုပ်ပါ
                     continue
+                if preserve_existing and ex_row.get("odds_1") and ex_row.get("odds_x") and ex_row.get("odds_2"):
+                    continue
+            row["is_finished"] = False
             supabase.table("sports_prematch_odds").upsert(row, on_conflict="match_date,match_key").execute()
             saved += 1
         except Exception:
@@ -854,8 +859,9 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
                 entry_ts += f"\n- ပေါက်ဈေး: {odds_t}"
             ts_result_lines.append(entry_ts)
 
-        if not ts_yest_odds and supabase:
-            ts_yest_odds = ""
+        cached_pre_blob = ""
+        if supabase:
+            cached_pre_blob = _load_cached_prematch_odds([yest_date, cur_date], limit=60)
         ts_window_blob = "\n\n".join([x for x in (ts_yest_odds, ts_cur_odds) if x]).strip()
         ts_verified_block = "\n\n".join(ts_result_lines) if ts_result_lines else ts_window_blob
         if ts_verified_block:
@@ -873,7 +879,7 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
             _cache_prematch_odds(yest_date, ts_yest_odds, competition=topic, source="tipsomatic")
         if ts_search:
             _cache_prematch_odds(yest_date, ts_search, competition=topic, source="tipsomatic_search")
-        cached_odds = ""
+        cached_odds = cached_pre_blob
         ctx = _get_mm_date_context()
         date_guard_header = (
             f"[CURRENT_MMT_NOW]: {ctx['now_mm_str']}\n"
@@ -1416,6 +1422,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
