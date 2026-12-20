@@ -941,15 +941,15 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
         livescore_txt = "\n".join(odds_parts) or "Odds data မတွေ့ပါ။"
         extra_txt = f"{date_guard_header}\n{ls_res or 'Result data မတွေ့ပါ။'}".strip()
     else:
-        ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 10, "LiveScore-Main", 1100)
-        ls_2 = _search_bucket_rich(f"{topic} scores fixtures results lineups team news {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-NewsLineups", 1000)
-        ls_3 = _search_bucket_rich(f"{topic} head to head h2h standings form stats highlights {cur_date}", [LIVESCORE_DOMAIN], "month", 10, "LiveScore-H2HStats", 1000)
-        ls_4 = _search_bucket_rich(f"{topic} match report analysis injury suspension {cur_date}", [LIVESCORE_DOMAIN], "week", 8, "LiveScore-DeepReport", 1000)
-        ls_5 = _search_bucket_rich(f"{topic} head to head previous meetings results h2h", [LIVESCORE_DOMAIN], "year", 10, "LiveScore-H2HHistory", 1000)
-        livescore_txt = "\n".join([x for x in (ls_1, ls_2, ls_3, ls_4, ls_5) if x])
+        ls_1 = _search_bucket_rich(q_ls, [LIVESCORE_DOMAIN], "week", 8, "LiveScore-Main", 1000, search_depth="basic")
+        ls_2 = _search_bucket_rich(f"{topic} lineups injury h2h stats {cur_date}", [LIVESCORE_DOMAIN], "month", 6, "LiveScore-Context", 900, search_depth="basic")
+        ls_3 = ""
+        ls_4 = ""
+        ls_5 = ""
+        livescore_txt = "\n".join([x for x in (ls_1, ls_2) if x])
 
-        ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 8, f"Sports-{mode_norm.upper()}", 750)
-        ex_2 = _search_bucket_rich(f"{topic} stats analysis lineup injury news {cur_date}", EXTRA_SPORTS_DOMAINS, "week", 6, "Sports-DeepStats", 650)
+        ex_1 = _search_bucket_rich(q_ex, EXTRA_SPORTS_DOMAINS, "week", 6, f"Sports-{mode_norm.upper()}", 700, search_depth="basic")
+        ex_2 = ""
         nd_fallback_lines = []
         if not THENEWSAPI_TOKEN or NEWSDATA_API_KEY:
             nd_arts = _fetch_newsdata_io_articles(topic, max_results=5)
@@ -1466,6 +1466,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
