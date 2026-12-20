@@ -915,28 +915,44 @@ def _poll_tracked_live_matches():
 
 
 _LAST_DAILY_RESULTS_DATE = ""
-_LAST_PREMATCH_ODDS_CACHE_KEY = ""
+_LAST_PREMATCH_ODDS_POLL_TS = 0.0
+_PREMATCH_ODDS_INTERVAL_SEC = 9 * 3600
+
+
+def _cleanup_old_prematch_odds_3d():
+    if not supabase:
+        return
+    try:
+        res = supabase.rpc("cleanup_old_sports_prematch_odds", {"keep_days": 3}).execute()
+        print(f"[sports_worker] Cleaned old sports_prematch_odds (>3d): {res.data}", flush=True)
+    except Exception as e:
+        print(f"[sports_worker] Cleanup RPC warning: {e}", flush=True)
 
 
 def _poll_prematch_odds_cache():
-    global _LAST_PREMATCH_ODDS_CACHE_KEY
+    global _LAST_PREMATCH_ODDS_POLL_TS
     if not supabase:
         return
+    now_mono = time.monotonic()
+    if _LAST_PREMATCH_ODDS_POLL_TS and (now_mono - _LAST_PREMATCH_ODDS_POLL_TS) < _PREMATCH_ODDS_INTERVAL_SEC:
+        return
+    _LAST_PREMATCH_ODDS_POLL_TS = now_mono
+
     now_mm = _now_mm_dt()
-    if now_mm.hour >= 18:
-        return
-    slot_key = f"{now_mm.strftime('%Y-%m-%d')}-{now_mm.hour // 2}"
-    if _LAST_PREMATCH_ODDS_CACHE_KEY == slot_key:
-        return
-    _LAST_PREMATCH_ODDS_CACHE_KEY = slot_key
     cur_d = now_mm.strftime("%Y-%m-%d")
     tom_d = (now_mm + timedelta(days=1)).strftime("%Y-%m-%d")
     for d_str in (cur_d, tom_d):
         blob = _fetch_tipsomatic_day_odds(d_str, league_hint="European Football")
         if blob:
-            saved = _cache_prematch_odds(d_str, blob, competition="European Football", source="tipsomatic_snapshot")
+            saved = _cache_prematch_odds(
+                d_str,
+                blob,
+                competition="European Football",
+                source="tipsomatic_9h",
+                preserve_existing=False,
+            )
             if saved:
-                print(f"[sports_worker] Pre-cached {saved} match/odds rows for {d_str}", flush=True)
+                print(f"[sports_worker] Pre-cached {saved} new/open match/odds rows for {d_str}", flush=True)
 
 
 def _poll_daily_results_odds():
@@ -976,6 +992,7 @@ def _poll_daily_results_odds():
             "updated_at": now_mm.isoformat(),
         }).execute()
         _LAST_DAILY_RESULTS_DATE = today_key
+        _cleanup_old_prematch_odds_3d()
         print(f"[sports_worker] Enqueued daily 07:00 MMT results_odds job for {today_key}", flush=True)
     except Exception as e:
         print(f"[sports_worker] Daily results_odds enqueue error: {e}", flush=True)
@@ -1014,6 +1031,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
