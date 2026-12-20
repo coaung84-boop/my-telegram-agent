@@ -373,7 +373,7 @@ def _process_one_job(job: dict):
         elif mode == "results_odds":
             m_chart = re.search(r"📊[^\n]*\n[\s\S]*", body_txt)
             clean_res = m_chart.group(0).strip() if m_chart else body_txt
-            clean_res = re.sub(r"\n*🔍\s*သုံးသပ်ချက်[\s\S]*?(?=\n*ယမန်နေ့ ရလဒ်တွေထဲမှာ|\n*#Thebroadcaster|$)", "", clean_res).strip()
+            clean_res = re.sub(r"\n*(?:🔍\s*)?သုံးသပ်ချက်[\s\S]*$", "", clean_res).strip()
             clean_res = re.sub(r"\n*နောက်ထပ် ရလဒ်အချက်အလက်များ[^\n]*", "", clean_res).strip()
             clean_res = re.sub(r"\n*ယမန်နေ့ ရလဒ်တွေထဲမှာ[^\n]*", "", clean_res).strip()
             clean_res = re.sub(r"\n*သဘောကျတယ်ဆို ဒီ page ကို Like and Follow[^\n]*", "", clean_res).strip()
@@ -1011,6 +1011,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
