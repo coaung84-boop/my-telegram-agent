@@ -918,13 +918,14 @@ def _poll_prematch_odds_cache():
     if _LAST_PREMATCH_ODDS_CACHE_KEY == slot_key:
         return
     _LAST_PREMATCH_ODDS_CACHE_KEY = slot_key
+    yest_d = (now_mm - timedelta(days=1)).strftime("%Y-%m-%d")
     cur_d = now_mm.strftime("%Y-%m-%d")
     tom_d = (now_mm + timedelta(days=1)).strftime("%Y-%m-%d")
-    # Only snapshot today & tomorrow pre-match odds; skip yesterday so finished results don't overwrite pre-match odds
-    for d_str in (cur_d, tom_d):
+    dates_to_cache = (yest_d, cur_d, tom_d) if now_mm.hour < 8 else (cur_d, tom_d)
+    for d_str in dates_to_cache:
         blob = _fetch_tipsomatic_day_odds(d_str, league_hint="European Football")
         if blob:
-            saved = _cache_prematch_odds(d_str, blob, competition="European Football", source="prematch_snapshot")
+            saved = _cache_prematch_odds(d_str, blob, competition="European Football", source="tipsomatic_snapshot")
             if saved:
                 print(f"[sports_worker] Pre-cached {saved} match/odds rows for {d_str}", flush=True)
 
@@ -1004,6 +1005,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
