@@ -873,26 +873,7 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
             _cache_prematch_odds(yest_date, ts_yest_odds, competition=topic, source="tipsomatic")
         if ts_search:
             _cache_prematch_odds(yest_date, ts_search, competition=topic, source="tipsomatic_search")
-        cached_odds = _load_cached_prematch_odds([yest_date])
-        if cached_odds:
-            odds_map: dict[str, str] = {}
-            for c_ln in cached_odds.splitlines():
-                m_c = re.search(r"([A-Za-z0-9 .'\-]{2,35}?)\s+vs\s+([A-Za-z0-9 .'\-]{2,35}?):\s*([0-9. /]+)", c_ln)
-                if m_c:
-                    k_c = _normalize_odds_match_key(m_c.group(1), m_c.group(2))
-                    if k_c:
-                        odds_map[k_c] = m_c.group(3).strip()
-            if odds_map and ts_yest_odds:
-                enriched_lines = []
-                for r_ln in ts_yest_odds.splitlines():
-                    m_r = re.match(r"^[•\-]\s*(.+?)\s+(\d{1,2})\s*[-–:]\s*(\d{1,2})\s+(.+?)(?:\s*\|\s*Odds:.*)?$", r_ln.strip())
-                    if m_r:
-                        k_r = _normalize_odds_match_key(m_r.group(1), m_r.group(4))
-                        cached_o = odds_map.get(k_r)
-                        if cached_o:
-                            r_ln = f"• {m_r.group(1).strip()} {m_r.group(2)} - {m_r.group(3)} {m_r.group(4).strip()} | Odds: {cached_o}"
-                    enriched_lines.append(r_ln)
-                ts_yest_odds = "\n".join(enriched_lines)
+        cached_odds = ""
         ctx = _get_mm_date_context()
         date_guard_header = (
             f"[CURRENT_MMT_NOW]: {ctx['now_mm_str']}\n"
@@ -1435,6 +1416,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
