@@ -914,15 +914,15 @@ def _poll_prematch_odds_cache():
     if not supabase:
         return
     now_mm = _now_mm_dt()
+    if now_mm.hour >= 18:
+        return
     slot_key = f"{now_mm.strftime('%Y-%m-%d')}-{now_mm.hour // 2}"
     if _LAST_PREMATCH_ODDS_CACHE_KEY == slot_key:
         return
     _LAST_PREMATCH_ODDS_CACHE_KEY = slot_key
-    yest_d = (now_mm - timedelta(days=1)).strftime("%Y-%m-%d")
     cur_d = now_mm.strftime("%Y-%m-%d")
     tom_d = (now_mm + timedelta(days=1)).strftime("%Y-%m-%d")
-    dates_to_cache = (yest_d, cur_d, tom_d) if now_mm.hour < 8 else (cur_d, tom_d)
-    for d_str in dates_to_cache:
+    for d_str in (cur_d, tom_d):
         blob = _fetch_tipsomatic_day_odds(d_str, league_hint="European Football")
         if blob:
             saved = _cache_prematch_odds(d_str, blob, competition="European Football", source="tipsomatic_snapshot")
@@ -1005,6 +1005,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
