@@ -875,8 +875,13 @@ def _poll_tracked_live_matches():
                 }).eq("match_key", m_key).execute()
                 continue
 
-            tavily_snap = _collect_live_match_snapshot(topic_lbl) if tavily_client else ""
-            combined_snap = "\n\n".join([x for x in (fd_summary, tavily_snap) if x]).strip()
+            fallback_snap = ""
+            if not fd_summary:
+                ts_live_d = now_mm.strftime("%Y-%m-%d")
+                fallback_snap = _fetch_tipsomatic_day_results_and_odds(ts_live_d, league_hint=topic_lbl)
+                if not fallback_snap and tavily_client:
+                    fallback_snap = _collect_live_match_snapshot(topic_lbl)
+            combined_snap = "\n\n".join([x for x in (fd_summary, fallback_snap) if x]).strip()
             if not combined_snap:
                 continue
 
@@ -1032,6 +1037,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
