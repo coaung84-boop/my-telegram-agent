@@ -855,9 +855,7 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
             ts_result_lines.append(entry_ts)
 
         if not ts_yest_odds and supabase:
-            cached_yest = _load_cached_prematch_odds([yest_date])
-            if cached_yest:
-                ts_yest_odds = ""
+            ts_yest_odds = ""
         ts_window_blob = "\n\n".join([x for x in (ts_yest_odds, ts_cur_odds) if x]).strip()
         ts_verified_block = "\n\n".join(ts_result_lines) if ts_result_lines else ts_window_blob
         if ts_verified_block:
@@ -1437,6 +1435,10 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
         }, on_conflict="dedup_key").execute()
     except Exception as e:
         print(f"[sports_worker] Breaking seen save warning: {e}", flush=True)
+
+
+
+
 
 
 
