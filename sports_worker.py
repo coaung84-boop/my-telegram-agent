@@ -737,17 +737,18 @@ def _poll_breaking_news():
         summary_txt = top_item.get("summary", "")
         url_txt = top_item.get("link", "")
 
-        today_mm_str = _now_mm_dt().strftime("%Y-%m-%d")
         tavily_extra = ""
-        if tavily_client:
+        use_breaking_tavily = os.getenv("BREAKING_USE_TAVILY_VERIFY", "").strip().lower() in ("1", "true", "yes")
+        if use_breaking_tavily and tavily_client:
             try:
+                today_mm_str = _now_mm_dt().strftime("%Y-%m-%d")
                 tavily_extra = _search_bucket_rich(
                     f"{title} football breaking transfer injury news {today_mm_str}",
                     EXTRA_SPORTS_DOMAINS,
                     time_range="day",
-                    max_results=3,
+                    max_results=2,
                     label="Breaking-Verify",
-                    snippet_len=500,
+                    snippet_len=400,
                     search_depth="basic",
                     topic_type="news",
                 )
@@ -1031,6 +1032,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
