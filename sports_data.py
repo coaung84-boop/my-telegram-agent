@@ -430,43 +430,6 @@ def _fetch_tipsomatic_day_odds(date_str: str, league_hint: str = "") -> str:
     except Exception:
         return ""
 
-def _lock_finished_prematch_odds(match_date: str, finished_results: list[dict]) -> int:
-    """
-    finished_results item format:
-      {"match_key": "...", "ft_score": "2-1"}
-    """
-    if not supabase or not match_date or not finished_results:
-        return 0
-    locked = 0
-    now_iso = _now_mm_dt().isoformat()
-    for item in finished_results:
-        m_key = (item.get("match_key") or "").strip()
-        ft_score = (item.get("ft_score") or "").strip()
-        if not m_key or not ft_score:
-            continue
-        try:
-            existing = (
-                supabase.table("sports_prematch_odds")
-                .select("match_key, is_finished, ft_score")
-                .eq("match_date", match_date)
-                .eq("match_key", m_key)
-                .limit(1)
-                .execute()
-            )
-            if existing.data and existing.data[0].get("is_finished"):
-                continue
-            supabase.table("sports_prematch_odds").update({
-                "ft_score": ft_score,
-                "is_finished": True,
-                "locked_at": now_iso,
-                "updated_at": now_iso,
-            }).eq("match_date", match_date).eq("match_key", m_key).execute()
-            locked += 1
-        except Exception as e:
-            print(f"[sports_worker] Lock warning ({match_date} {m_key}): {e}", flush=True)
-    return locked
-
-
 def _fetch_page_odds_hint(url: str) -> str:
     if not url or not url.startswith("http"):
         return ""
@@ -545,10 +508,44 @@ def _search_bucket_rich(
 
 
 def _normalize_odds_match_key(home_team: str, away_team: str) -> str:
-    h = re.sub(r"[^a-z0-9]+", "_", (home_team or "").lower()).strip("_")
-    a = re.sub(r"[^a-z0-9]+", "_", (away_team or "").lower()).strip("_")
+    h_words = sorted(_token_words(home_team))
+    a_words = sorted(_token_words(away_team))
+    h = "_".join(h_words) if h_words else re.sub(r"[^a-z0-9]+", "_", (home_team or "").lower()).strip("_")
+    a = "_".join(a_words) if a_words else re.sub(r"[^a-z0-9]+", "_", (away_team or "").lower()).strip("_")
     return f"{h}_vs_{a}".strip("_")
 
+
+def _lock_finished_prematch_odds(match_date: str, finished_results: list[dict]) -> int:
+    if not supabase or not match_date or not finished_results:
+        return 0
+    locked = 0
+    now_iso = _now_mm_dt().isoformat()
+    for item in finished_results:
+        m_key = (item.get("match_key") or "").strip()
+        ft_score = (item.get("ft_score") or "").strip()
+        if not m_key or not ft_score:
+            continue
+        try:
+            existing = (
+                supabase.table("sports_prematch_odds")
+                .select("match_key, is_finished, ft_score")
+                .eq("match_date", match_date)
+                .eq("match_key", m_key)
+                .limit(1)
+                .execute()
+            )
+            if existing.data and existing.data[0].get("is_finished"):
+                continue
+            supabase.table("sports_prematch_odds").update({
+                "ft_score": ft_score,
+                "is_finished": True,
+                "locked_at": now_iso,
+                "updated_at": now_iso,
+            }).eq("match_date", match_date).eq("match_key", m_key).execute()
+            locked += 1
+        except Exception as e:
+            print(f"[sports_worker] Lock warning ({match_date} {m_key}): {e}", flush=True)
+    return locked
 
 def _cache_prematch_odds(
     match_date: str,
@@ -871,6 +868,7 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
 
         ts_result_lines: list[str] = []
         ts_seen: set[str] = set()
+        finished_to_lock: list[dict] = []
         for raw_ts_ln in (ts_yest_odds or "").splitlines():
             s_ts = raw_ts_ln.strip()
             m_ts = re.match(
@@ -894,7 +892,17 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
             if odds_t:
                 entry_ts += f"\n- ပေါက်ဈေး: {odds_t}"
             ts_result_lines.append(entry_ts)
+            norm_key = _normalize_odds_match_key(h_t, a_t)
+            if norm_key:
+                finished_to_lock.append({
+                    "match_key": norm_key,
+                    "ft_score": f"{gh_t}-{ga_t}",
+                })
 
+        if finished_to_lock and supabase:
+            locked_cnt = _lock_finished_prematch_odds(yest_date, finished_to_lock)
+            if locked_cnt:
+                print(f"[sports_worker] Locked {locked_cnt} finished odds rows for {yest_date}", flush=True)
         cached_pre_blob = ""
         if supabase:
             cached_pre_blob = _load_cached_prematch_odds([yest_date, cur_date], limit=60)
@@ -911,10 +919,8 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
                 f"[Supplementary-Goalscorer-Search-Reports-In-Window]:\n"
                 f"{filtered_supp or 'None'}"
             ).strip()
-        if ts_yest_odds:
+        if ts_yest_odds and not finished_to_lock:
             _cache_prematch_odds(yest_date, ts_yest_odds, competition=topic, source="tipsomatic")
-        if ts_search:
-            _cache_prematch_odds(yest_date, ts_search, competition=topic, source="tipsomatic_search")
         cached_odds = cached_pre_blob
         ctx = _get_mm_date_context()
         date_guard_header = (
@@ -953,7 +959,7 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
                     nd_fallback_lines.append(f"{idx_n}. [NewsData-{art.get('source_id') or 'io'}] {t_n}: {d_n[:500]} ({u_n})")
         nd_block = "\n".join(nd_fallback_lines)
         extra_txt = "\n".join([x for x in (ex_1, ex_2, nd_block) if x])
-        if mode_norm in ("preview", "predictions", "post"):
+        if mode_norm in ("preview", "predictions"):
             _cache_prematch_odds(cur_date, f"{livescore_txt}\n{extra_txt}", competition=topic, source=f"bundle_{mode_norm}")
     return {
         "date": cur_date,
