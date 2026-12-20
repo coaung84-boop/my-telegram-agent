@@ -540,7 +540,7 @@ def _build_results_card_bytes(topic: str, results_text: str, date_label: str = "
     buf = io.BytesIO()
     final_img.save(buf, format="JPEG", quality=92, optimize=True)
     return buf.getvalue()
-    
+
 def _truncate_to_width(draw: ImageDraw.ImageDraw, text: str, font, max_w: int) -> str:
     txt = re.sub(r"\s+", " ", (text or "").strip())
     if not txt:
@@ -891,14 +891,11 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             "အောက်ပါ format အတိုင်းသာ တိတိကျကျ ဖော်ပြပါ:\n"
             "📊 ယမန်နေ့ <League/Cup Name> ပွဲပြီးရလဒ်များ\n\n"
             "• Home Team X - Y Away Team\n"
-            "- ⚽ Scorer Minute' (Assist Name)\n"
-            "- 🟥 Red Card Player Minute'\n"
             "- ပေါက်ဈေး: 1.62 / 4.42 / 4.90\n\n"
             "စည်းမျဉ်းများ:\n"
-            "- Verified-Finished-Matches-In-MMT-Window ထဲတွင် '- ⚽ ...' နှင့် '- 🟥 ...' ပါရှိလျှင် သက်ဆိုင်ရာပွဲအောက်တွင် တစ်ခုချင်းစီ ထည့်ဖော်ပြပါ؛ Supplementary-Goalscorer-Search-Reports ထဲတွင်လည်း ထိုပွဲအတွက် ဂိုးသွင်းသူ/မိနစ်/assist သေချာပါရှိလျှင် ထပ်ပေါင်းထည့်ပါ။\n"
-            "- ဂိုးသွင်းသူ/မိနစ် အချက်အလက် မရှိလျှင် '- ⚽' လိုင်းကို လုံးဝ မထည့်ပါနှင့် (မလုပ်ကြံပါနှင့်)။\n"
-            "- ပေါက်ဈေး ကို 1 / X / 2 ဈေးကိန်းဂဏန်း ၃ ခု တွေ့ရှိလျှင် '- ပေါက်ဈေး: X.XX / Y.YY / Z.ZZ' ဟု ရေးပါ (မတွေ့လျှင် '- ပေါက်ဈေး: မတွေ့ရှိပါ')။ '- ⚽' ဘေးတွင် ပေါက်ဈေးဂဏန်းများ လုံးဝ မရေးပါနှင့်။\n"
-            "- အသင်း/ကစားသမား နာမည်များကို English အတိုင်းသာ ရေးပါ။"
+            "- ဂိုးသွင်းသူ (⚽)၊ Assist၊ အနီကတ် (🟥) နှင့် သုံးသပ်ချက် section များကို လုံးဝ မထည့်ပါနှင့်။\n"
+            "- ပေါက်ဈေး ကို 1 / X / 2 ဈေးကိန်းဂဏန်း ၃ ခု တွေ့ရှိလျှင် '- ပေါက်ဈေး: X.XX / Y.YY / Z.ZZ' ဟု ရေးပါ (မတွေ့လျှင် '- ပေါက်ဈေး: မတွေ့ရှိပါ')။\n"
+            "- အသင်းနာမည်များကို English အတိုင်းသာ ရေးပါ။"
         ),
         "predictions": (
             f"ဘောလုံးပွဲ ခန့်မှန်းချက်များ ကဏ္ဍအတွက် မြန်မာစံတော်ချိန် လက်ရှိအချိန် ({now_str}) နှင့် prediction window ({bundle.get('prediction_window') or f'{today_mm} 18:00 MMT -> {tomorrow_mm} 07:00 MMT'}) တို့ကို တိတိကျကျ အသုံးပြုပါ။ "
@@ -1005,6 +1002,10 @@ Platform ညွှန်ကြားချက်:
         "youtube": content_text if target_platform == "youtube" else "",
         "media_prompts": media_prompts,
     }
+
+
+
+
 
 
 
