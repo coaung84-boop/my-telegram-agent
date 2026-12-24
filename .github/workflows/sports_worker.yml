@@ -24,7 +24,7 @@ env:
 jobs:
   run-worker:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -57,4 +57,4 @@ jobs:
           SPORTS_TAVILY_API_KEY: ${{ secrets.SPORTS_TAVILY_API_KEY }}
           SPORTS_TAVILY_API_KEY_2: ${{ secrets.SPORTS_TAVILY_API_KEY_2 }}
         run: |
-          python sports_worker.py
+          python sports_worker.py --once` (with `SPORTS_WORKER_ONCE: "1"`)
