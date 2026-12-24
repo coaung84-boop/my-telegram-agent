@@ -1,0 +1,60 @@
+name: Sports Worker
+
+on:
+  schedule:
+    # 07:00 MMT (00:30 UTC) — Daily results_odds + cleanup
+    - cron: "30 0 * * *"
+    # 18:00 MMT (11:30 UTC) — Daily pre-match odds cache
+    - cron: "30 11 * * *"
+    # Every 15 minutes — RSS breaking / queued jobs / live poll
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+env:
+  BREAKING_USE_TAVILY_VERIFY: "0"
+  BREAKING_QUIET_SKIP: "1"
+  QUIET_HOURS_START_MMT: "22"
+  QUIET_HOURS_END_MMT: "6"
+  BREAKING_POLL_INTERVAL_SEC: "600"
+  LIVE_POLL_INTERVAL_SEC: "90"
+  LIVE_QUIET_POLL_INTERVAL_SEC: "900"
+  LIVE_POLL_USE_TIPSOMATIC_FALLBACK: "1"
+  SPORTS_BUNDLE_FULL_TAVILY: "0"
+
+jobs:
+  run-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+      - name: Run Sports Worker
+        env:
+          ADMIN_USER_ID: ${{ secrets.ADMIN_USER_ID }}
+          FOOTBALL_DATA_API_TOKEN: ${{ secrets.FOOTBALL_DATA_API_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+          MAIN_BOT_TOKEN: ${{ secrets.MAIN_BOT_TOKEN }}
+          SPORTS_BOT_TOKEN: ${{ secrets.SPORTS_BOT_TOKEN }}
+          SPORTS_TG_CHANNEL_ID: ${{ secrets.SPORTS_TG_CHANNEL_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SPORTS_GEMINI_API_KEY: ${{ secrets.SPORTS_GEMINI_API_KEY }}
+          SPORTS_GEMINI_API_KEY_2: ${{ secrets.SPORTS_GEMINI_API_KEY_2 }}
+          THENEWSAPI_TOKEN: ${{ secrets.THENEWSAPI_TOKEN }}
+          NEWSDATA_API_KEY: ${{ secrets.NEWSDATA_API_KEY }}
+          SPORTS_TAVILY_API_KEY: ${{ secrets.SPORTS_TAVILY_API_KEY }}
+          SPORTS_TAVILY_API_KEY_2: ${{ secrets.SPORTS_TAVILY_API_KEY_2 }}
+        run: |
+          python sports_worker.py
