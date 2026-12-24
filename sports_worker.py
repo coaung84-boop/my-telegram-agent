@@ -1023,37 +1023,49 @@ def _poll_daily_results_odds():
         print(f"[sports_worker] Daily results_odds enqueue error: {e}", flush=True)
 
 
-async def _worker_loop():
-    print("[sports_worker] Loop started.", flush=True)
+async def _run_once_cycle():
+    if not supabase:
+        return
+    await asyncio.to_thread(_process_due_scheduled_jobs)
+    await asyncio.to_thread(_poll_prematch_odds_cache)
+    await asyncio.to_thread(_poll_daily_results_odds)
+    await asyncio.to_thread(_poll_tracked_live_matches)
+    await asyncio.to_thread(_poll_breaking_news)
+    res = await asyncio.to_thread(
+        lambda: supabase.table("sports_media_jobs")
+        .select("*")
+        .eq("status", "queued")
+        .order("created_at", desc=False)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    if rows:
+        await asyncio.to_thread(_process_one_job, rows[0])
+
+
+async def _worker_loop(run_once: bool = False):
+    print(f"[sports_worker] Loop started (run_once={run_once}).", flush=True)
     while True:
         try:
-            if supabase:
-                await asyncio.to_thread(_process_due_scheduled_jobs)
-                await asyncio.to_thread(_poll_prematch_odds_cache)
-                await asyncio.to_thread(_poll_daily_results_odds)
-                await asyncio.to_thread(_poll_tracked_live_matches)
-                await asyncio.to_thread(_poll_breaking_news)
-                res = await asyncio.to_thread(
-                    lambda: supabase.table("sports_media_jobs")
-                    .select("*")
-                    .eq("status", "queued")
-                    .order("created_at", desc=False)
-                    .limit(1)
-                    .execute()
-                )
-                rows = res.data or []
-                if rows:
-                    await asyncio.to_thread(_process_one_job, rows[0])
+            await _run_once_cycle()
         except Exception as e:
             print(f"[sports_worker] Loop error: {e}", flush=True)
+        if run_once:
+            break
         await asyncio.sleep(8)
 
 
 def main():
-    _start_health_server()
+    run_once = (
+        "--once" in os.sys.argv[1:]
+        or os.getenv("SPORTS_WORKER_ONCE", "").strip().lower() in ("1", "true", "yes")
+    )
+    if not run_once:
+        _start_health_server()
     print("[sports_worker] Starting Sports Media Worker...", flush=True)
-    asyncio.run(_worker_loop())
-
+    asyncio.run(_worker_loop(run_once=run_once))
+    
 if __name__ == "__main__":
     main()
 
