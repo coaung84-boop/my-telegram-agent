@@ -41,6 +41,7 @@ jobs:
 
       - name: Run Sports Worker
         env:
+          SPORTS_WORKER_ONCE: "1"
           ADMIN_USER_ID: ${{ secrets.ADMIN_USER_ID }}
           FOOTBALL_DATA_API_TOKEN: ${{ secrets.FOOTBALL_DATA_API_TOKEN }}
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
@@ -56,5 +57,4 @@ jobs:
           NEWSDATA_API_KEY: ${{ secrets.NEWSDATA_API_KEY }}
           SPORTS_TAVILY_API_KEY: ${{ secrets.SPORTS_TAVILY_API_KEY }}
           SPORTS_TAVILY_API_KEY_2: ${{ secrets.SPORTS_TAVILY_API_KEY_2 }}
-        run: |
-          python sports_worker.py --once` (with `SPORTS_WORKER_ONCE: "1"`)
+        run: python sports_worker.py --once
