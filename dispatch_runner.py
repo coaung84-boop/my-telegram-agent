@@ -91,12 +91,12 @@ def trigger_sports_workflow() -> str:
     gh_token = env_str("GH_PAT") or env_str("GITHUB_TOKEN")
     gh_repo = env_str("GITHUB_REPOSITORY") or "coaung84-boop/my-telegram-agent"
     if not gh_token:
-        return (
-            "⚽ Sports command လက်ခံရရှိပါတယ်။\n"
-            "Sports Worker workflow (sports_worker.yml) ကို Actions tab မှာ စစ်ပါ။"
-        )
+        return "Sports trigger မရပါ: GH_PAT secret မရှိပါ။"
 
-    url = f"https://api.github.com/repos/{gh_repo}/actions/workflows/sports_worker.yml/dispatches"
+    url = (
+        f"https://api.github.com/repos/{gh_repo}"
+        "/actions/workflows/sports_worker.yml/dispatches"
+    )
     payload = json.dumps({"ref": "main"}).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -111,9 +111,12 @@ def trigger_sports_workflow() -> str:
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
             resp.read()
-        return "⚽ Sports Worker (sports_worker.yml) ကို trigger လုပ်ပြီးပါပြီ။"
+        return "✅ Sports Worker (sports_worker.yml) စတင်ခိုင်းလိုက်ပါပြီ။ Actions မှာ ကြည့်ပါ။"
     except urllib.error.HTTPError as e:
-        return f"⚽ Sports trigger မရပါ (HTTP {e.code})။ Actions tab မှာ စစ်ပါ။"
+        body = e.read().decode("utf-8", errors="replace")
+        return f"❌ Sports trigger fail (HTTP {e.code}): {body[:180]}"
+    except Exception as e:
+        return f"❌ Sports trigger error: {e}"
 
 
 def run_ai_summary(prompt: str) -> str:
@@ -160,7 +163,7 @@ def menu_text() -> str:
         "- /tasks : Supabase task စာရင်း ကြည့်ရန်\n"
         "- /news <topic> : သတင်း/အကျဉ်းချုပ် မေးရန်\n"
         "- /ask <prompt> : AI ကို တိုက်ရိုက်မေးရန်\n"
-        "- /sports : Sports Worker workflow ခေါ်ရန် / အခြေအနေ ကြည့်ရန်"
+        "- /sports : Sports Worker workflow ခေါ်ရန်"
     )
 
 
