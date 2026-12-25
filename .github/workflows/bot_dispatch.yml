@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       text:
-        description: "Test command (e.g. /menu, /ping, /tasks)"
+        description: "Test command (e.g. /menu, /ping, /tasks, /sports)"
         required: true
         default: "/menu"
 
@@ -36,6 +36,7 @@ jobs:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
           SPORTS_BOT_TOKEN: ${{ secrets.SPORTS_BOT_TOKEN }}
+          GH_PAT: ${{ secrets.GH_PAT }}
           PAYLOAD_JSON: ${{ toJson(github.event.client_payload) }}
           MANUAL_TEXT: ${{ github.event.inputs.text }}
         run: python dispatch_runner.py
