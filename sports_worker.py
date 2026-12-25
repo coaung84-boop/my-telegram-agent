@@ -214,6 +214,7 @@ def _send_telegram_photo_with_markup(
 
 def _send_telegram_with_markup(bot_token: str, chat_id: str | int, text: str, reply_markup: dict | None = None):
     if not bot_token or not chat_id or not text:
+        print(f"[sports_worker] Telegram skip: token={bool(bot_token)} chat_id={chat_id!r} text_len={len(text or '')}", flush=True)
         return
     clean = text.strip()
     chunks = [clean[i:i + 3800] for i in range(0, len(clean), 3800)]
@@ -222,14 +223,15 @@ def _send_telegram_with_markup(bot_token: str, chat_id: str | int, text: str, re
         if reply_markup and idx == len(chunks) - 1:
             payload["reply_markup"] = reply_markup
         try:
-            requests.post(
+            r = requests.post(
                 f"https://api.telegram.org/bot{bot_token}/sendMessage",
                 json=payload,
                 timeout=15,
             )
+            if r.status_code != 200:
+                print(f"[sports_worker] Telegram sendMessage HTTP {r.status_code}: {r.text[:200]}", flush=True)
         except Exception as e:
             print(f"[sports_worker] Telegram send error: {e}", flush=True)
-
 
 def _publish_or_update_facebook_live(match_key: str, message: str) -> tuple[bool, str]:
     if not FB_PAGE_ID or not FB_PAGE_ACCESS_TOKEN:
