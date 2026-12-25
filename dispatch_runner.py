@@ -35,31 +35,85 @@ def send_telegram(token: str, chat_id: int | str, text: str) -> None:
             print(f"Telegram send error {e.code}: {body}")
 
 
+def _http_get_json(url: str, headers: dict[str, str]) -> list[dict]:
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
 def fetch_tasks_summary() -> str:
     supabase_url = env_str("SUPABASE_URL")
     supabase_key = env_str("SUPABASE_KEY")
     if not supabase_url or not supabase_key:
         return "Supabase env မစုံသေးပါ။ (SUPABASE_URL / SUPABASE_KEY စစ်ပါ)"
 
-    endpoint = f"{supabase_url.rstrip('/')}/rest/v1/tasks?select=id,title,status&limit=10"
+    base = supabase_url.rstrip("/")
+    headers = {
+        "apikey": supabase_key,
+        "Authorization": f"Bearer {supabase_key}",
+        "Accept": "application/json",
+    }
+
+    endpoints = [
+        f"{base}/rest/v1/tasks?select=id,title,status&order=id.desc&limit=10",
+        f"{base}/rest/v1/tasks?select=*&limit=10",
+    ]
+
+    last_err = None
+    rows = None
+    for ep in endpoints:
+        try:
+            rows = _http_get_json(ep, headers)
+            break
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")
+            last_err = f"HTTP {e.code}: {body[:180]}"
+            if e.code != 400:
+                break
+        except Exception as e:
+            last_err = str(e)
+            break
+
+    if rows is None:
+        return f"Tasks ဖတ်မရပါ: {last_err}"
+    if not rows:
+        return "Tasks ထဲမှာ လက်ရှိ မှတ်တမ်း မရှိပါ။"
+
+    lines = ["📋 Tasks (Latest 10):"]
+    for r in rows:
+        title = r.get("title") or r.get("text") or r.get("name") or r.get("id")
+        status = r.get("status", "open")
+        lines.append(f"- [{status}] {title}")
+    return "\n".join(lines)
+
+
+def trigger_sports_workflow() -> str:
+    gh_token = env_str("GH_PAT") or env_str("GITHUB_TOKEN")
+    gh_repo = env_str("GITHUB_REPOSITORY") or "coaung84-boop/my-telegram-agent"
+    if not gh_token:
+        return (
+            "⚽ Sports command လက်ခံရရှိပါတယ်။\n"
+            "Sports Worker workflow (sports_worker.yml) ကို Actions tab မှာ စစ်ပါ။"
+        )
+
+    url = f"https://api.github.com/repos/{gh_repo}/actions/workflows/sports_worker.yml/dispatches"
+    payload = json.dumps({"ref": "main"}).encode("utf-8")
     req = urllib.request.Request(
-        endpoint,
+        url,
+        data=payload,
         headers={
-            "apikey": supabase_key,
-            "Authorization": f"Bearer {supabase_key}",
+            "Authorization": f"Bearer {gh_token}",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
         },
+        method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            rows = json.loads(resp.read().decode("utf-8"))
-        if not rows:
-            return "Tasks ထဲမှာ လက်ရှိ မှတ်တမ်း မရှိပါ။"
-        lines = ["📋 Tasks (Latest 10):"]
-        for r in rows:
-            lines.append(f"- [{r.get('status', 'open')}] {r.get('title', r.get('id'))}")
-        return "\n".join(lines)
-    except Exception as e:
-        return f"Tasks ဖတ်မရပါ: {e}"
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            resp.read()
+        return "⚽ Sports Worker (sports_worker.yml) ကို trigger လုပ်ပြီးပါပြီ။"
+    except urllib.error.HTTPError as e:
+        return f"⚽ Sports trigger မရပါ (HTTP {e.code})။ Actions tab မှာ စစ်ပါ။"
 
 
 def run_ai_summary(prompt: str) -> str:
@@ -71,10 +125,7 @@ def run_ai_summary(prompt: str) -> str:
         {
             "model": "openrouter/free",
             "messages": [
-                {
-                    "role": "system",
-                    "content": "Reply concisely in Burmese.",
-                },
+                {"role": "system", "content": "Reply concisely in Burmese."},
                 {"role": "user", "content": prompt},
             ],
         }
@@ -109,7 +160,7 @@ def menu_text() -> str:
         "- /tasks : Supabase task စာရင်း ကြည့်ရန်\n"
         "- /news <topic> : သတင်း/အကျဉ်းချုပ် မေးရန်\n"
         "- /ask <prompt> : AI ကို တိုက်ရိုက်မေးရန်\n"
-        "- /sports : Sports Worker workflow အခြေအနေ ကြည့်ရန်"
+        "- /sports : Sports Worker workflow ခေါ်ရန် / အခြေအနေ ကြည့်ရန်"
     )
 
 
@@ -141,10 +192,7 @@ def main() -> None:
     elif cmd_lower.startswith("/tasks"):
         reply = fetch_tasks_summary()
     elif cmd_lower.startswith("/sports"):
-        reply = (
-            "⚽ Sports command လက်ခံရရှိပါတယ်။\n"
-            "Sports Worker workflow (sports_worker.yml) ကို Actions tab မှာ စစ်ပါ။"
-        )
+        reply = trigger_sports_workflow()
     elif cmd_lower.startswith("/news"):
         topic = text[5:].strip() or "Myanmar and international headlines"
         reply = run_ai_summary(f"Summarize key news about: {topic}")
