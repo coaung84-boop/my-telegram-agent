@@ -175,19 +175,16 @@ def _publish_facebook_feed(message: str) -> tuple[bool, str, str | None]:
     if not FB_PAGE_ID or not FB_PAGE_ACCESS_TOKEN:
         return False, "FB_PAGE_ID or FB_PAGE_ACCESS_TOKEN not configured", None
     try:
-        r = requests.post(
-            f"https://graph.facebook.com/v21.0/{FB_PAGE_ID}/feed",
-            data={"message": message, "access_token": FB_PAGE_ACCESS_TOKEN},
-            timeout=20,
-        )
-        data = r.json() if r.text else {}
-        post_id = data.get("id") or data.get("post_id")
-        if r.status_code == 200 and post_id:
-            return True, f"Published FB post: {post_id}", str(post_id)
-        return False, f"FB Graph error HTTP {r.status_code}: {r.text[:200]}", None
-    except Exception as e:
-        return False, f"FB request exception: {e}", None
-
+            r = requests.post(
+                f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                json=payload,
+                timeout=15,
+            )
+            if r.status_code != 200:
+                print(f"[sports_worker] Telegram sendMessage HTTP {r.status_code}: {r.text[:200]}", flush=True)
+        except Exception as e:
+            print(f"[sports_worker] Telegram send error: {e}", flush=True)
+            
 def _send_telegram_photo_with_markup(
     bot_token: str,
     chat_id: str | int,
