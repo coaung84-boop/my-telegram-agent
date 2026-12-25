@@ -51,6 +51,9 @@ jobs:
           SPORTS_TG_CHANNEL_ID: ${{ secrets.SPORTS_TG_CHANNEL_ID }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SPORTS_SUPABASE_URL: ${{ secrets.SPORTS_SUPABASE_URL }}
+          SPORTS_SUPABASE_KEY: ${{ secrets.SPORTS_SUPABASE_KEY }}
+          SPORTS_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SPORTS_SUPABASE_SERVICE_ROLE_KEY }}
           SPORTS_GEMINI_API_KEY: ${{ secrets.SPORTS_GEMINI_API_KEY }}
           SPORTS_GEMINI_API_KEY_2: ${{ secrets.SPORTS_GEMINI_API_KEY_2 }}
           THENEWSAPI_TOKEN: ${{ secrets.THENEWSAPI_TOKEN }}
