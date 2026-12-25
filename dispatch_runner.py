@@ -63,23 +63,22 @@ def sports_menu_markup() -> dict:
     return {
         "inline_keyboard": [
             [
-                {"text": "📋 Preview (EPL)", "callback_data": "spjob:preview:Premier League today"},
-                {"text": "🎯 Predictions", "callback_data": "spjob:predictions:Premier League today"},
+                {"text": "📋 Preview (EPL)", "callback_data": "spjob:preview:epl"},
+                {"text": "🎯 Predictions", "callback_data": "spjob:predictions:epl"},
             ],
             [
-                {"text": "📊 Results & Odds", "callback_data": "spjob:results_odds:Premier League La Liga Serie A Bundesliga Ligue 1"},
-                {"text": "📰 News", "callback_data": "spjob:news:Premier League"},
+                {"text": "📊 Results & Odds", "callback_data": "spjob:results_odds:all"},
+                {"text": "📰 News", "callback_data": "spjob:news:epl"},
             ],
             [
-                {"text": "🔄 Transfers", "callback_data": "spjob:transfers:football transfer news"},
-                {"text": "🚨 Breaking", "callback_data": "spjob:breaking:football transfer injury manager"},
+                {"text": "🔄 Transfers", "callback_data": "spjob:transfers:fb"},
+                {"text": "🚨 Breaking", "callback_data": "spjob:breaking:fb"},
             ],
             [
                 {"text": "▶️ Run Worker Now", "callback_data": "spjob:run_only:run"},
             ],
         ]
     }
-
 
 def _http_get_json(url: str, headers: dict[str, str]) -> list[dict]:
     req = urllib.request.Request(url, headers=headers, method="GET")
@@ -142,6 +141,12 @@ def insert_sports_job(job_type: str, topic: str, user_id: str) -> tuple[bool, st
     )
     if not sp_url or not sp_key:
         return False, "SPORTS_SUPABASE_URL/KEY missing"
+    topic_map = {
+        "epl": "Premier League today",
+        "all": "Premier League La Liga Serie A Bundesliga Ligue 1",
+        "fb": "football transfer injury manager",
+    }
+    topic = topic_map.get(topic, topic)
 
     row: dict = {
         "topic": topic,
