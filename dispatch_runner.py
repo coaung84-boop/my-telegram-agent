@@ -13,17 +13,20 @@ def send_telegram(
     chat_id: int | str,
     text: str,
     reply_markup: dict | None = None,
+    parse_mode: str | None = None,
 ) -> None:
     if not token or not chat_id:
         return
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     chunks = [text[i : i + 4000] for i in range(0, len(text), 4000)] or ["OK"]
     for idx, chunk in enumerate(chunks):
-        body = {
+        body: dict = {
             "chat_id": chat_id,
             "text": chunk,
             "disable_web_page_preview": True,
         }
+        if parse_mode:
+            body["parse_mode"] = parse_mode
         if reply_markup and idx == len(chunks) - 1:
             body["reply_markup"] = reply_markup
         payload = json.dumps(body).encode("utf-8")
@@ -59,26 +62,51 @@ def answer_callback(token: str, callback_query_id: str, text: str = "OK") -> Non
         print(f"answerCallbackQuery error: {e}")
 
 
+def sports_guide_html() -> str:
+    return (
+        "⚽ <b>Sports Media Command Formats</b>\n"
+        "(စာသားကို တစ်ချက်နှိပ်ပြီး Copy ကူးနိုင်ပါသည်)\n\n"
+        "1️⃣ <b>ပွဲစဉ်စုံ ခန့်မှန်းချက် (Predictions):</b>\n"
+        "<code>/sports Premier League today | predictions | fb</code>\n"
+        "<code>/sports Premier League tomorrow | predictions | fb</code>\n\n"
+        "2️⃣ <b>ပွဲကြိုသုံးသပ်ချက် အကျယ် (Preview):</b>\n"
+        "<code>/sports Chelsea vs Arsenal | preview | fb</code>\n\n"
+        "3️⃣ <b>တိုက်ရိုက် Live Update (In-Place Auto-Edit):</b>\n"
+        "<code>/sports Chelsea vs Arsenal | live | fb</code>\n\n"
+        "4️⃣ <b>ပွဲပြီးသုံးသပ်ချက် (Post-Match):</b>\n"
+        "<code>/sports Chelsea vs Arsenal | post | fb</code>\n\n"
+        "5️⃣ <b>ပွဲဆူ Banter / Troll Style:</b>\n"
+        "<code>/sports Manchester United | banter | fb</code>\n\n"
+        "6️⃣ <b>သတင်း / အပြောင်းအရွှေ့ / Debate:</b>\n"
+        "<code>/sports Chelsea | news | fb</code>\n"
+        "<code>/sports Chelsea | transfers | fb</code>\n"
+        "<code>/sports Chelsea vs Arsenal | debate | fb</code>\n"
+        "<code>/sports Premier League | breaking | fb</code>"
+    )
+
+
 def sports_menu_markup() -> dict:
     return {
         "inline_keyboard": [
             [
-                {"text": "📋 Preview (EPL)", "callback_data": "spjob:preview:epl"},
-                {"text": "🎯 Predictions", "callback_data": "spjob:predictions:epl"},
+                {"text": "⚽ EPL Today (Predictions)", "callback_data": "spjob:predictions:epl_today"},
+                {"text": "⚽ Bundesliga Today", "callback_data": "spjob:predictions:bundesliga"},
             ],
             [
-                {"text": "📊 Results & Odds", "callback_data": "spjob:results_odds:all"},
-                {"text": "📰 News", "callback_data": "spjob:news:epl"},
+                {"text": "⚽ La Liga Today", "callback_data": "spjob:predictions:laliga"},
+                {"text": "⚽ Serie A Today", "callback_data": "spjob:predictions:seriea"},
             ],
             [
-                {"text": "🔄 Transfers", "callback_data": "spjob:transfers:fb"},
-                {"text": "🚨 Breaking", "callback_data": "spjob:breaking:fb"},
+                {"text": "📋 Preview (EPL)", "callback_data": "spjob:preview:epl_today"},
+                {"text": "📊 Results & Odds", "callback_data": "spjob:results_odds:all_leagues"},
             ],
             [
+                {"text": "🚨 Football Breaking News", "callback_data": "spjob:breaking:breaking_fb"},
                 {"text": "▶️ Run Worker Now", "callback_data": "spjob:run_only:run"},
             ],
         ]
     }
+
 
 def _http_get_json(url: str, headers: dict[str, str]) -> list[dict]:
     req = urllib.request.Request(url, headers=headers, method="GET")
@@ -132,6 +160,18 @@ def fetch_tasks_summary() -> str:
     return "\n".join(lines)
 
 
+def _resolve_topic(topic_code: str) -> str:
+    topic_map = {
+        "epl_today": "Premier League today",
+        "bundesliga": "Bundesliga today",
+        "laliga": "La Liga today",
+        "seriea": "Serie A today",
+        "all_leagues": "Premier League La Liga Serie A Bundesliga Ligue 1",
+        "breaking_fb": "football transfer injury manager",
+    }
+    return topic_map.get(topic_code, topic_code)
+
+
 def insert_sports_job(job_type: str, topic: str, user_id: str) -> tuple[bool, str]:
     sp_url = env_str("SPORTS_SUPABASE_URL") or env_str("SUPABASE_URL")
     sp_key = (
@@ -141,15 +181,10 @@ def insert_sports_job(job_type: str, topic: str, user_id: str) -> tuple[bool, st
     )
     if not sp_url or not sp_key:
         return False, "SPORTS_SUPABASE_URL/KEY missing"
-    topic_map = {
-        "epl": "Premier League today",
-        "all": "Premier League La Liga Serie A Bundesliga Ligue 1",
-        "fb": "football transfer injury manager",
-    }
-    topic = topic_map.get(topic, topic)
 
+    resolved_topic = _resolve_topic(topic)
     row: dict = {
-        "topic": topic,
+        "topic": resolved_topic,
         "platforms": ["facebook"],
         "job_type": job_type,
         "status": "queued",
@@ -274,7 +309,6 @@ def main() -> None:
     except json.JSONDecodeError:
         payload = {}
 
-    # Callback query support (inline button clicks)
     cq = payload.get("callback_query") if isinstance(payload, dict) else None
     if isinstance(cq, dict):
         cq_id = str(cq.get("id") or "")
@@ -287,7 +321,7 @@ def main() -> None:
         if cq_data.startswith("spjob:"):
             parts = cq_data.split(":", 2)
             job_type = parts[1] if len(parts) > 1 else "preview"
-            topic = parts[2] if len(parts) > 2 else "Premier League today"
+            topic = parts[2] if len(parts) > 2 else "epl_today"
             if job_type == "run_only":
                 trig = trigger_sports_workflow()
                 answer_callback(token, cq_id, "Triggered!")
@@ -317,8 +351,13 @@ def main() -> None:
     elif cmd_lower.startswith("/tasks"):
         send_telegram(token, chat_id, fetch_tasks_summary())
     elif cmd_lower.startswith("/sports"):
-        trig = trigger_sports_workflow()
-        send_telegram(token, chat_id, f"{trig}\n\nခိုင်းမယ့် အလုပ်ကို ရွေးပါ:", reply_markup=sports_menu_markup())
+        send_telegram(
+            token,
+            chat_id,
+            sports_guide_html(),
+            reply_markup=sports_menu_markup(),
+            parse_mode="HTML",
+        )
     elif cmd_lower.startswith("/news"):
         topic = text[5:].strip() or "Myanmar and international headlines"
         send_telegram(token, chat_id, run_ai_summary(f"Summarize key news about: {topic}"))
