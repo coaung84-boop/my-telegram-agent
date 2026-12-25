@@ -8,19 +8,25 @@ def env_str(name: str, default: str = "") -> str:
     return (os.environ.get(name) or default).strip()
 
 
-def send_telegram(token: str, chat_id: int | str, text: str) -> None:
+def send_telegram(
+    token: str,
+    chat_id: int | str,
+    text: str,
+    reply_markup: dict | None = None,
+) -> None:
     if not token or not chat_id:
         return
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     chunks = [text[i : i + 4000] for i in range(0, len(text), 4000)] or ["OK"]
-    for chunk in chunks:
-        payload = json.dumps(
-            {
-                "chat_id": chat_id,
-                "text": chunk,
-                "disable_web_page_preview": True,
-            }
-        ).encode("utf-8")
+    for idx, chunk in enumerate(chunks):
+        body = {
+            "chat_id": chat_id,
+            "text": chunk,
+            "disable_web_page_preview": True,
+        }
+        if reply_markup and idx == len(chunks) - 1:
+            body["reply_markup"] = reply_markup
+        payload = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(
             url,
             data=payload,
@@ -31,8 +37,48 @@ def send_telegram(token: str, chat_id: int | str, text: str) -> None:
             with urllib.request.urlopen(req, timeout=20) as resp:
                 resp.read()
         except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", errors="replace")
-            print(f"Telegram send error {e.code}: {body}")
+            err_body = e.read().decode("utf-8", errors="replace")
+            print(f"Telegram send error {e.code}: {err_body}")
+
+
+def answer_callback(token: str, callback_query_id: str, text: str = "OK") -> None:
+    if not token or not callback_query_id:
+        return
+    url = f"https://api.telegram.org/bot{token}/answerCallbackQuery"
+    payload = json.dumps({"callback_query_id": callback_query_id, "text": text[:180]}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            resp.read()
+    except Exception as e:
+        print(f"answerCallbackQuery error: {e}")
+
+
+def sports_menu_markup() -> dict:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "📋 Preview (EPL)", "callback_data": "spjob:preview:Premier League today"},
+                {"text": "🎯 Predictions", "callback_data": "spjob:predictions:Premier League today"},
+            ],
+            [
+                {"text": "📊 Results & Odds", "callback_data": "spjob:results_odds:Premier League La Liga Serie A Bundesliga Ligue 1"},
+                {"text": "📰 News", "callback_data": "spjob:news:Premier League"},
+            ],
+            [
+                {"text": "🔄 Transfers", "callback_data": "spjob:transfers:football transfer news"},
+                {"text": "🚨 Breaking", "callback_data": "spjob:breaking:football transfer injury manager"},
+            ],
+            [
+                {"text": "▶️ Run Worker Now", "callback_data": "spjob:run_only:run"},
+            ],
+        ]
+    }
 
 
 def _http_get_json(url: str, headers: dict[str, str]) -> list[dict]:
@@ -85,6 +131,51 @@ def fetch_tasks_summary() -> str:
         status = r.get("status", "open")
         lines.append(f"- [{status}] {title}")
     return "\n".join(lines)
+
+
+def insert_sports_job(job_type: str, topic: str, user_id: str) -> tuple[bool, str]:
+    sp_url = env_str("SPORTS_SUPABASE_URL") or env_str("SUPABASE_URL")
+    sp_key = (
+        env_str("SPORTS_SUPABASE_SERVICE_ROLE_KEY")
+        or env_str("SPORTS_SUPABASE_KEY")
+        or env_str("SUPABASE_KEY")
+    )
+    if not sp_url or not sp_key:
+        return False, "SPORTS_SUPABASE_URL/KEY missing"
+
+    row: dict = {
+        "topic": topic,
+        "platforms": ["facebook"],
+        "job_type": job_type,
+        "status": "queued",
+        "delivered": False,
+    }
+    if user_id.isdigit():
+        row["requested_by"] = int(user_id)
+
+    url = f"{sp_url.rstrip('/')}/rest/v1/sports_media_jobs"
+    payload = json.dumps(row).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "apikey": sp_key,
+            "Authorization": f"Bearer {sp_key}",
+            "Content-Type": "application/json",
+            "Prefer": "return=representation",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "[]")
+        job_id = data[0].get("id") if isinstance(data, list) and data else None
+        return True, f"Job #{job_id}" if job_id else "queued"
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace")
+        return False, f"HTTP {e.code}: {body[:160]}"
+    except Exception as e:
+        return False, str(e)
 
 
 def trigger_sports_workflow() -> str:
@@ -178,6 +269,32 @@ def main() -> None:
     except json.JSONDecodeError:
         payload = {}
 
+    # Callback query support (inline button clicks)
+    cq = payload.get("callback_query") if isinstance(payload, dict) else None
+    if isinstance(cq, dict):
+        cq_id = str(cq.get("id") or "")
+        cq_data = str(cq.get("data") or "")
+        cq_from = cq.get("from") or {}
+        cq_user_id = str(cq_from.get("id") or admin_id)
+        cq_chat_id = ((cq.get("message") or {}).get("chat") or {}).get("id") or admin_id
+        if admin_id and cq_user_id != admin_id:
+            return
+        if cq_data.startswith("spjob:"):
+            parts = cq_data.split(":", 2)
+            job_type = parts[1] if len(parts) > 1 else "preview"
+            topic = parts[2] if len(parts) > 2 else "Premier League today"
+            if job_type == "run_only":
+                trig = trigger_sports_workflow()
+                answer_callback(token, cq_id, "Triggered!")
+                send_telegram(token, cq_chat_id, trig)
+                return
+            ok_db, info_db = insert_sports_job(job_type, topic, cq_user_id)
+            trig = trigger_sports_workflow()
+            answer_callback(token, cq_id, "Queued!")
+            db_line = f"🗄 {info_db} ({job_type}) queued" if ok_db else f"⚠️ DB skip: {info_db}"
+            send_telegram(token, cq_chat_id, f"{db_line}\n{trig}")
+            return
+
     chat_id = payload.get("chat_id") or admin_id
     user_id = str(payload.get("user_id") or admin_id)
     text = (payload.get("text") or manual_text or "/menu").strip()
@@ -189,23 +306,22 @@ def main() -> None:
     cmd_lower = text.lower()
 
     if cmd_lower == "/ping":
-        reply = "pong — GitHub Actions dispatch ok."
+        send_telegram(token, chat_id, "pong — GitHub Actions dispatch ok.")
     elif cmd_lower in ("/menu", "/help", "/start"):
-        reply = menu_text()
+        send_telegram(token, chat_id, menu_text())
     elif cmd_lower.startswith("/tasks"):
-        reply = fetch_tasks_summary()
+        send_telegram(token, chat_id, fetch_tasks_summary())
     elif cmd_lower.startswith("/sports"):
-        reply = trigger_sports_workflow()
+        trig = trigger_sports_workflow()
+        send_telegram(token, chat_id, f"{trig}\n\nခိုင်းမယ့် အလုပ်ကို ရွေးပါ:", reply_markup=sports_menu_markup())
     elif cmd_lower.startswith("/news"):
         topic = text[5:].strip() or "Myanmar and international headlines"
-        reply = run_ai_summary(f"Summarize key news about: {topic}")
+        send_telegram(token, chat_id, run_ai_summary(f"Summarize key news about: {topic}"))
     elif cmd_lower.startswith("/ask"):
         question = text[4:].strip()
-        reply = run_ai_summary(question) if question else "မေးခွန်းထည့်ပါ: /ask <text>"
+        send_telegram(token, chat_id, run_ai_summary(question) if question else "မေးခွန်းထည့်ပါ: /ask <text>")
     else:
-        reply = run_ai_summary(text)
-
-    send_telegram(token, chat_id, reply)
+        send_telegram(token, chat_id, run_ai_summary(text))
 
 
 if __name__ == "__main__":
