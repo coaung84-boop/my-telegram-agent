@@ -88,6 +88,9 @@ _SP_KEY = (
 ).strip()
 if _SP_URL and _SP_KEY:
     supabase = create_client(_SP_URL, _SP_KEY)
+    print(f"[sports_worker] Using SPORTS_SUPABASE_URL: {_SP_URL}", flush=True)
+else:
+    print("[sports_worker] WARNING: SPORTS_SUPABASE_URL/KEY missing; falling back to default client", flush=True)
 
 class _HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -1044,14 +1047,14 @@ async def _run_once_cycle():
         lambda: supabase.table("sports_media_jobs")
         .select("*")
         .eq("status", "queued")
-        .order("created_at", desc=False)
+        .order("id", desc=False)
         .limit(1)
         .execute()
     )
     rows = res.data or []
+    print(f"[sports_worker] Queued jobs fetched: {len(rows)}", flush=True)
     if rows:
         await asyncio.to_thread(_process_one_job, rows[0])
-
 
 async def _worker_loop(run_once: bool = False):
     print(f"[sports_worker] Loop started (run_once={run_once}).", flush=True)
