@@ -92,6 +92,7 @@ if _SP_URL and _SP_KEY:
 else:
     print("[sports_worker] WARNING: SPORTS_SUPABASE_URL/KEY missing; falling back to default client", flush=True)
 
+
 class _HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -171,20 +172,25 @@ def _normalize_single_platform(platforms: list | None) -> str:
         return plat_map.get(first, first or "facebook")
     return "facebook"
 
+
 def _publish_facebook_feed(message: str) -> tuple[bool, str, str | None]:
     if not FB_PAGE_ID or not FB_PAGE_ACCESS_TOKEN:
         return False, "FB_PAGE_ID or FB_PAGE_ACCESS_TOKEN not configured", None
     try:
-            r = requests.post(
-                f"https://api.telegram.org/bot{bot_token}/sendMessage",
-                json=payload,
-                timeout=15,
-            )
-            if r.status_code != 200:
-                print(f"[sports_worker] Telegram sendMessage HTTP {r.status_code}: {r.text[:200]}", flush=True)
-        except Exception as e:
-            print(f"[sports_worker] Telegram send error: {e}", flush=True)
-            
+        r = requests.post(
+            f"https://graph.facebook.com/v21.0/{FB_PAGE_ID}/feed",
+            data={"message": message, "access_token": FB_PAGE_ACCESS_TOKEN},
+            timeout=20,
+        )
+        data = r.json() if r.text else {}
+        post_id = data.get("id") or data.get("post_id")
+        if r.status_code == 200 and post_id:
+            return True, f"Published FB post: {post_id}", str(post_id)
+        return False, f"FB Graph error HTTP {r.status_code}: {r.text[:200]}", None
+    except Exception as e:
+        return False, f"FB request exception: {e}", None
+
+
 def _send_telegram_photo_with_markup(
     bot_token: str,
     chat_id: str | int,
@@ -232,6 +238,7 @@ def _send_telegram_with_markup(bot_token: str, chat_id: str | int, text: str, re
                 print(f"[sports_worker] Telegram sendMessage HTTP {r.status_code}: {r.text[:200]}", flush=True)
         except Exception as e:
             print(f"[sports_worker] Telegram send error: {e}", flush=True)
+
 
 def _publish_or_update_facebook_live(match_key: str, message: str) -> tuple[bool, str]:
     if not FB_PAGE_ID or not FB_PAGE_ACCESS_TOKEN:
@@ -301,13 +308,16 @@ def _send_telegram_text(bot_token: str, chat_id: str | int, text: str):
     for i in range(0, len(clean), 3800):
         chunk = clean[i:i + 3800]
         try:
-            requests.post(
+            r = requests.post(
                 f"https://api.telegram.org/bot{bot_token}/sendMessage",
                 json={"chat_id": str(chat_id), "text": chunk},
                 timeout=15,
             )
+            if r.status_code != 200:
+                print(f"[sports_worker] Telegram text HTTP {r.status_code}: {r.text[:200]}", flush=True)
         except Exception as e:
             print(f"[sports_worker] Telegram send error: {e}", flush=True)
+
 
 def _process_one_job(job: dict):
     job_id = job.get("id")
@@ -378,8 +388,9 @@ def _process_one_job(job: dict):
             body_txt = f"{body_txt}\n\n#Thebroadcaster #နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း #အားကစား{br_tag_str}".strip()
 
         notify_token = (os.getenv("MAIN_BOT_TOKEN") or MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN or "").strip()
-target_chat = req_by or (os.getenv("ADMIN_USER_ID") or ADMIN_USER_ID)
-print(f"[sports_worker] notify job #{job_id}: chat={target_chat}, has_token={bool(notify_token)}", flush=True)
+        target_chat = req_by or (os.getenv("ADMIN_USER_ID") or ADMIN_USER_ID)
+        print(f"[sports_worker] notify job #{job_id}: chat={target_chat}, has_token={bool(notify_token)}", flush=True)
+
         detailed_modes = {"preview", "debate", "post"}
         if mode in detailed_modes:
             full_msg = f"မင်္ဂလာပါရှင်\nThe broadcaster မှ သင်ဇာဖြစ်ပါတယ်။\n\n{body_txt}".strip()
@@ -462,8 +473,8 @@ print(f"[sports_worker] notify job #{job_id}: chat={target_chat}, has_token={boo
                 "media_prompts": pkg["media_prompts"],
                 "delivered": True,
             }).eq("id", job_id).execute()
-            if notify_token and req_by:
-                _send_telegram_text(notify_token, req_by, f"{live_msg}{fb_status_note}".strip())
+            if notify_token and target_chat:
+                _send_telegram_text(notify_token, target_chat, f"{live_msg}{fb_status_note}".strip())
         elif mode == "results_odds" and single_platform == "facebook":
             cur_key = (
                 (bundle.get("today_mm") if isinstance(bundle, dict) else "")
@@ -511,15 +522,15 @@ print(f"[sports_worker] notify job #{job_id}: chat={target_chat}, has_token={boo
                     "error_log": "No finished match results in MMT window",
                     "delivered": False,
                 }).eq("id", job_id).execute()
-                if notify_token and req_by:
-                    _send_telegram_text(notify_token, req_by, skip_note)
+                if notify_token and target_chat:
+                    _send_telegram_text(notify_token, target_chat, skip_note)
                 print(f"[sports_worker] {skip_note}", flush=True)
                 return
 
             card_bytes = _build_results_card_bytes(
                 topic=topic,
                 results_text=full_msg,
-                date_label=f"{yest_key} 18:00 - {cur_key} 07:00 MMT" if "cur_key" in locals() else f"{yest_key} MMT Results",
+                date_label=f"{yest_key} 18:00 - {cur_key} 07:00 MMT",
             )
             ok_fb, fb_info, fb_post_id = False, "", None
             if card_bytes and FB_PAGE_ID and FB_PAGE_ACCESS_TOKEN:
@@ -550,8 +561,8 @@ print(f"[sports_worker] notify job #{job_id}: chat={target_chat}, has_token={boo
                     "media_prompts": pkg["media_prompts"],
                     "delivered": True,
                 }).eq("id", job_id).execute()
-                if notify_token and req_by:
-                    _send_telegram_text(notify_token, req_by, f"✅ Auto-Published FB Post (Job #{job_id})\n{fb_info}\n\n{full_msg}")
+                if notify_token and target_chat:
+                    _send_telegram_text(notify_token, target_chat, f"✅ Auto-Published FB Post (Job #{job_id})\n{fb_info}\n\n{full_msg}")
             else:
                 supabase.table("sports_media_jobs").update({
                     "status": "failed",
@@ -563,8 +574,8 @@ print(f"[sports_worker] notify job #{job_id}: chat={target_chat}, has_token={boo
                     "media_prompts": pkg["media_prompts"],
                     "delivered": False,
                 }).eq("id", job_id).execute()
-                if notify_token and req_by:
-                    _send_telegram_text(notify_token, req_by, f"❌ Auto-Publish FB Failed (Job #{job_id}): {fb_info}")
+                if notify_token and target_chat:
+                    _send_telegram_text(notify_token, target_chat, f"❌ Auto-Publish FB Failed (Job #{job_id}): {fb_info}")
         elif single_platform == "facebook":
             first_hook = next(
                 (
@@ -612,11 +623,11 @@ print(f"[sports_worker] notify job #{job_id}: chat={target_chat}, has_token={boo
                     ],
                 ]
             }
-            if notify_token and req_by:
+            if notify_token and target_chat:
                 if mode != "live" and photo_bytes:
                     _send_telegram_photo_with_markup(
                         notify_token,
-                        req_by,
+                        target_chat,
                         photo_bytes,
                         full_msg,
                         reply_markup=approval_markup,
@@ -624,7 +635,7 @@ print(f"[sports_worker] notify job #{job_id}: chat={target_chat}, has_token={boo
                 else:
                     _send_telegram_with_markup(
                         notify_token,
-                        req_by,
+                        target_chat,
                         full_msg,
                         reply_markup=approval_markup,
                     )
@@ -641,8 +652,8 @@ print(f"[sports_worker] notify job #{job_id}: chat={target_chat}, has_token={boo
                 "media_prompts": pkg["media_prompts"],
                 "delivered": True,
             }).eq("id", job_id).execute()
-            if notify_token and req_by:
-                _send_telegram_text(notify_token, req_by, full_msg)
+            if notify_token and target_chat:
+                _send_telegram_text(notify_token, target_chat, full_msg)
 
         print(f"[sports_worker] Done job #{job_id}", flush=True)
     except Exception as e:
@@ -654,7 +665,7 @@ print(f"[sports_worker] notify job #{job_id}: chat={target_chat}, has_token={boo
             "error_log": err_txt,
         }).eq("id", job_id).execute()
 
-        notify_token = SPORTS_BOT_TOKEN or MAIN_BOT_TOKEN
+        notify_token = (os.getenv("SPORTS_BOT_TOKEN") or SPORTS_BOT_TOKEN or os.getenv("MAIN_BOT_TOKEN") or MAIN_BOT_TOKEN or "").strip()
         if notify_token and req_by:
             _send_telegram_text(
                 notify_token,
@@ -697,7 +708,7 @@ def _process_due_scheduled_jobs():
                         "delivered": True,
                         "updated_at": now_mm.isoformat(),
                     }).eq("id", job_id).execute()
-                    notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
+                    notify_token = (os.getenv("MAIN_BOT_TOKEN") or MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN or "").strip()
                     if notify_token and req_by:
                         _send_telegram_text(notify_token, req_by, f"✅ Scheduled FB Post Published (Job #{job_id})\n{fb_info}")
                 else:
@@ -706,11 +717,12 @@ def _process_due_scheduled_jobs():
                         "error_log": fb_info[:300],
                         "updated_at": now_mm.isoformat(),
                     }).eq("id", job_id).execute()
-                    notify_token = SPORTS_BOT_TOKEN or MAIN_BOT_TOKEN
+                    notify_token = (os.getenv("SPORTS_BOT_TOKEN") or SPORTS_BOT_TOKEN or MAIN_BOT_TOKEN or "").strip()
                     if notify_token and req_by:
                         _send_telegram_text(notify_token, req_by, f"❌ Scheduled FB Post Failed (Job #{job_id}): {fb_info}")
     except Exception as e:
         print(f"[sports_worker] Scheduled check error: {e}", flush=True)
+
 
 def _is_mmt_quiet_hours(now_mm: datetime) -> bool:
     start_h = int(os.getenv("QUIET_HOURS_START_MMT", "22"))
@@ -784,7 +796,6 @@ def _poll_breaking_news():
                 pass
 
         now_mm_brk = _now_mm_dt()
-        now_mm_brk = _now_mm_dt()
         bundle = {
             "date": now_mm_brk.strftime("%Y-%m-%d"),
             "today_mm": now_mm_brk.strftime("%Y-%m-%d"),
@@ -826,7 +837,7 @@ def _poll_breaking_news():
             job_id = (ins.data or [{}])[0].get("id")
             _mark_seen_breaking(top_item, dk, job_id=job_id)
 
-            notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
+            notify_token = (os.getenv("MAIN_BOT_TOKEN") or MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN or "").strip()
             if notify_token:
                 approval_markup = {
                     "inline_keyboard": [
@@ -910,7 +921,7 @@ def _poll_tracked_live_matches():
             fallback_snap = ""
             if not fd_summary:
                 ts_live_d = now_mm.strftime("%Y-%m-%d")
-                fallback_snap = _fetch_tipsomatic_day_results_and_odds(ts_live_d, league_hint=topic_lbl)
+                fallback_snap = _fetch_tipsomatic_day_odds(ts_live_d, league_hint=topic_lbl)
                 if not fallback_snap and tavily_client:
                     fallback_snap = _collect_live_match_snapshot(topic_lbl)
             combined_snap = "\n\n".join([x for x in (fd_summary, fallback_snap) if x]).strip()
@@ -940,7 +951,7 @@ def _poll_tracked_live_matches():
                         "updated_at": now_mm.isoformat(),
                     }).eq("match_key", m_key).execute()
 
-                    notify_token = MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN
+                    notify_token = (os.getenv("MAIN_BOT_TOKEN") or MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN or "").strip()
                     if notify_token and ADMIN_USER_ID:
                         status_txt = " (FT - Auto-tracking completed)" if is_fin else " (Auto-updated on FB)"
                         _send_telegram_text(notify_token, ADMIN_USER_ID, f"🔄 Live Update{status_txt}: {topic_lbl}\n\n{new_msg}")
@@ -1057,6 +1068,7 @@ async def _run_once_cycle():
     if rows:
         await asyncio.to_thread(_process_one_job, rows[0])
 
+
 async def _worker_loop(run_once: bool = False):
     print(f"[sports_worker] Loop started (run_once={run_once}).", flush=True)
     while True:
@@ -1078,70 +1090,7 @@ def main():
         _start_health_server()
     print("[sports_worker] Starting Sports Media Worker...", flush=True)
     asyncio.run(_worker_loop(run_once=run_once))
-    
+
+
 if __name__ == "__main__":
     main()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
