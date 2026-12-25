@@ -172,7 +172,43 @@ def _resolve_topic(topic_code: str) -> str:
     return topic_map.get(topic_code, topic_code)
 
 
-def insert_sports_job(job_type: str, topic: str, user_id: str) -> tuple[bool, str]:
+def _normalize_mode_and_platform(raw_mode: str, raw_plat: str) -> tuple[str, list[str]]:
+    mode_map = {
+        "preview": "preview",
+        "pre": "preview",
+        "post": "post",
+        "news": "news",
+        "transfer": "transfers",
+        "transfers": "transfers",
+        "debate": "debate",
+        "predictions": "predictions",
+        "prediction": "predictions",
+        "live": "live",
+        "breaking": "breaking",
+        "banter": "banter",
+        "results_odds": "results_odds",
+        "results": "results_odds",
+    }
+    plat_map = {
+        "fb": "facebook",
+        "facebook": "facebook",
+        "tt": "tiktok",
+        "tiktok": "tiktok",
+        "yt": "youtube",
+        "youtube": "youtube",
+    }
+    mode = mode_map.get((raw_mode or "").strip().lower(), "preview")
+    first_plat = (raw_plat or "facebook").split(",")[0].strip().lower()
+    plat = plat_map.get(first_plat, "facebook")
+    return mode, [plat]
+
+
+def insert_sports_job(
+    job_type: str,
+    topic: str,
+    user_id: str,
+    platforms: list[str] | None = None,
+) -> tuple[bool, str]:
     sp_url = env_str("SPORTS_SUPABASE_URL") or env_str("SUPABASE_URL")
     sp_key = (
         env_str("SPORTS_SUPABASE_SERVICE_ROLE_KEY")
@@ -185,7 +221,7 @@ def insert_sports_job(job_type: str, topic: str, user_id: str) -> tuple[bool, st
     resolved_topic = _resolve_topic(topic)
     row: dict = {
         "topic": resolved_topic,
-        "platforms": ["facebook"],
+        "platforms": platforms or ["facebook"],
         "job_type": job_type,
         "status": "queued",
         "delivered": False,
@@ -351,13 +387,25 @@ def main() -> None:
     elif cmd_lower.startswith("/tasks"):
         send_telegram(token, chat_id, fetch_tasks_summary())
     elif cmd_lower.startswith("/sports"):
-        send_telegram(
-            token,
-            chat_id,
-            sports_guide_html(),
-            reply_markup=sports_menu_markup(),
-            parse_mode="HTML",
-        )
+        body = text[7:].strip()
+        if "|" in body:
+            parts = [p.strip() for p in body.split("|")]
+            topic = parts[0] or "Premier League today"
+            raw_mode = parts[1] if len(parts) > 1 else "preview"
+            raw_plat = parts[2] if len(parts) > 2 else "facebook"
+            job_type, platforms = _normalize_mode_and_platform(raw_mode, raw_plat)
+            ok_db, info_db = insert_sports_job(job_type, topic, user_id, platforms=platforms)
+            trig = trigger_sports_workflow()
+            db_line = f"🗄 {info_db} ({job_type}) queued" if ok_db else f"⚠️ DB skip: {info_db}"
+            send_telegram(token, chat_id, f"{db_line}\n{trig}")
+        else:
+            send_telegram(
+                token,
+                chat_id,
+                sports_guide_html(),
+                reply_markup=sports_menu_markup(),
+                parse_mode="HTML",
+            )
     elif cmd_lower.startswith("/news"):
         topic = text[5:].strip() or "Myanmar and international headlines"
         send_telegram(token, chat_id, run_ai_summary(f"Summarize key news about: {topic}"))
