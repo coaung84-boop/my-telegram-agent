@@ -80,6 +80,15 @@ from sports_media import (
     _build_media_package,
 )
 
+_SP_URL = (os.getenv("SPORTS_SUPABASE_URL") or "").strip()
+_SP_KEY = (
+    os.getenv("SPORTS_SUPABASE_SERVICE_ROLE_KEY")
+    or os.getenv("SPORTS_SUPABASE_KEY")
+    or ""
+).strip()
+if _SP_URL and _SP_KEY:
+    supabase = create_client(_SP_URL, _SP_KEY)
+
 class _HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
