@@ -352,21 +352,51 @@ async def _enqueue_sports_job(user_id: int, body: str) -> tuple[bool, str]:
         return False, f"❌ Job ထည့်ရာမှာ အဆင်မပြေပါရှင်: {e}"
 
 
+def _dispatch_sports_worker_gh() -> tuple[bool, str]:
+    token = (os.getenv("GH_PAT") or os.getenv("GITHUB_TOKEN") or "").strip()
+    repo = (os.getenv("GITHUB_REPOSITORY") or "coaung84-boop/my-telegram-agent").strip()
+    if not token:
+        return False, "GH_PAT missing"
+    try:
+        r = requests.post(
+            f"https://api.github.com/repos/{repo}/actions/workflows/sports_worker.yml/dispatches",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+            },
+            json={"ref": "main"},
+            timeout=15,
+        )
+        if r.status_code in (200, 201, 204):
+            return True, "dispatched"
+        return False, f"HTTP {r.status_code}"
+    except Exception as e:
+        return False, str(e)
+
+
 def _build_sports_format_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("⚽ EPL Today (Predictions)", callback_data="sports_quick:Premier League today | predictions | fb"),
-            InlineKeyboardButton("⚽ Bundesliga Today", callback_data="sports_quick:Bundesliga today | predictions | fb"),
+            InlineKeyboardButton("📋 Preview (EPL)", callback_data="sports_quick:Premier League today | preview | fb"),
+            InlineKeyboardButton("🎯 Predictions (EPL)", callback_data="sports_quick:Premier League today | predictions | fb"),
         ],
         [
-            InlineKeyboardButton("⚽ La Liga Today", callback_data="sports_quick:La Liga today | predictions | fb"),
-            InlineKeyboardButton("⚽ Serie A Today", callback_data="sports_quick:Serie A today | predictions | fb"),
+            InlineKeyboardButton("📊 Results & Odds", callback_data="sports_quick:Premier League La Liga Serie A Bundesliga Ligue 1 | results_odds | fb"),
+            InlineKeyboardButton("📰 News", callback_data="sports_quick:Premier League | news | fb"),
         ],
         [
-            InlineKeyboardButton("🚨 Football Breaking News", callback_data="sports_quick:football transfer injury manager | breaking | fb"),
+            InlineKeyboardButton("🔄 Transfers", callback_data="sports_quick:football transfer news | transfers | fb"),
+            InlineKeyboardButton("🚨 Breaking", callback_data="sports_quick:football transfer injury manager | breaking | fb"),
+        ],
+        [
+            InlineKeyboardButton("⚽ Bundesliga", callback_data="sports_quick:Bundesliga today | predictions | fb"),
+            InlineKeyboardButton("⚽ La Liga", callback_data="sports_quick:La Liga today | predictions | fb"),
+            InlineKeyboardButton("⚽ Serie A", callback_data="sports_quick:Serie A today | predictions | fb"),
+        ],
+        [
+            InlineKeyboardButton("▶️ Run Worker Now", callback_data="sports_quick:__RUN_ONLY__"),
         ],
     ])
-
 
 async def ffmpegcheck_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
@@ -752,9 +782,19 @@ async def handle_sports_quick_callback(update: Update, context: ContextTypes.DEF
         await query.answer()
     except Exception:
         pass
+
     body = data.split(":", 1)[1].strip()
+    if body == "__RUN_ONLY__":
+        ok_d, info_d = await asyncio.to_thread(_dispatch_sports_worker_gh)
+        txt = "✅ Sports Worker စတင်ခိုင်းပြီးပါပြီ။" if ok_d else f"❌ Dispatch fail: {info_d}"
+        await query.message.reply_text(txt)
+        return
+
     ok, msg = await _enqueue_sports_job(query.from_user.id, body)
-    await query.message.reply_text(msg)
+    ok_d, info_d = await asyncio.to_thread(_dispatch_sports_worker_gh)
+    dispatch_line = "✅ Worker နှိုးပြီးပါပြီ။" if ok_d else f"⚠️ Queue ဝင်ပေမဲ့ Worker မနှိုးရသေးပါ ({info_d})"
+    await query.message.reply_text(f"{msg}\n{dispatch_line}" if ok else msg)
+    
 async def skills_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user or update.effective_user.id != ADMIN_USER_ID:
         return
