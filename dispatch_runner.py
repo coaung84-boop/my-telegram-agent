@@ -1,9 +1,14 @@
 import base64
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
+
+
+MM_TZ = timezone(timedelta(hours=6, minutes=30))
 
 
 def env_str(name: str, default: str = "") -> str:
@@ -62,6 +67,21 @@ def answer_callback(token: str, callback_query_id: str, text: str = "OK") -> Non
             resp.read()
     except Exception as e:
         print(f"answerCallbackQuery error: {e}")
+
+
+def fb_draft_markup(job_id: str) -> dict:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "✅ Publish Now", "callback_data": f"fbpub:now:{job_id}"},
+                {"text": "✏️ Edit Text", "callback_data": f"fbpub:edit:{job_id}"},
+            ],
+            [
+                {"text": "🕒 Schedule", "callback_data": f"fbpub:sched:{job_id}"},
+                {"text": "❌ Cancel", "callback_data": f"fbpub:cancel:{job_id}"},
+            ],
+        ]
+    }
 
 
 def sports_guide_html() -> str:
@@ -140,6 +160,28 @@ def _get_sports_job(job_id: str) -> dict | None:
     return rows[0] if rows else None
 
 
+def _find_pending_draft_job_by_status(statuses: list[str]) -> dict | None:
+    sp_url, sp_key = _sports_db_config()
+    if not sp_url or not sp_key or not statuses:
+        return None
+    in_list = ",".join(statuses)
+    url = (
+        f"{sp_url}/rest/v1/sports_media_jobs"
+        f"?status=in.({urllib.parse.quote(in_list)})&order=updated_at.desc.nullslast,id.desc&limit=1"
+    )
+    headers = {
+        "apikey": sp_key,
+        "Authorization": f"Bearer {sp_key}",
+        "Accept": "application/json",
+    }
+    try:
+        rows = _http_get_json(url, headers)
+        return rows[0] if rows else None
+    except Exception as e:
+        print(f"Pending draft lookup error: {e}")
+        return None
+
+
 def _patch_sports_job(job_id: str, values: dict) -> tuple[bool, str]:
     sp_url, sp_key = _sports_db_config()
     if not sp_url or not sp_key or not job_id.isdigit():
@@ -166,6 +208,85 @@ def _patch_sports_job(job_id: str, values: dict) -> tuple[bool, str]:
         return False, f"HTTP {e.code}: {body[:160]}"
     except Exception as e:
         return False, str(e)
+
+
+def _parse_schedule_time_mm(raw_txt: str) -> datetime | None:
+    s = (raw_txt or "").strip().lower()
+    now_mm = datetime.now(MM_TZ)
+    m_min = re.fullmatch(r"\+?(\d+)\s*m(?:in)?", s)
+    if m_min:
+        return now_mm + timedelta(minutes=int(m_min.group(1)))
+    m_hr = re.fullmatch(r"\+?(\d+)\s*h(?:r|our)?", s)
+    if m_hr:
+        return now_mm + timedelta(hours=int(m_hr.group(1)))
+    for fmt in ("%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M"):
+        try:
+            dt = datetime.strptime(s, fmt)
+            return dt.replace(tzinfo=MM_TZ)
+        except ValueError:
+            continue
+    return None
+
+
+def _consume_pending_draft_input(token: str, chat_id: str | int, text: str) -> bool:
+    if text.startswith("/"):
+        return False
+
+    editing_job = _find_pending_draft_job_by_status(["editing"])
+    if editing_job:
+        job_id = str(editing_job.get("id"))
+        ok_db, info_db = _patch_sports_job(
+            job_id,
+            {
+                "draft_message": text,
+                "output_facebook": text,
+                "status": "pending_approval",
+                "error_log": None,
+                "updated_at": datetime.now(MM_TZ).isoformat(),
+            },
+        )
+        if ok_db:
+            send_telegram(
+                token,
+                chat_id,
+                f"✅ Draft #{job_id} ကို ပြင်ဆင်ပြီးပါပြီ။ Confirm / Schedule လုပ်ပါ —",
+                reply_markup=fb_draft_markup(job_id),
+            )
+        else:
+            send_telegram(token, chat_id, f"⚠️ Draft #{job_id} update မရပါ: {info_db}")
+        return True
+
+    sched_job = _find_pending_draft_job_by_status(["sched_wait"])
+    if sched_job:
+        job_id = str(sched_job.get("id"))
+        dt_mm = _parse_schedule_time_mm(text)
+        if not dt_mm:
+            send_telegram(
+                token,
+                chat_id,
+                "⚠️ Format မှားနေပါတယ်။ `2026-12-26 21:30` သို့မဟုတ် `+30m` / `+2h` ပုံစံနဲ့ ပြန်ပို့ပါ။",
+            )
+            return True
+        ok_db, info_db = _patch_sports_job(
+            job_id,
+            {
+                "status": "scheduled",
+                "scheduled_at": dt_mm.isoformat(),
+                "error_log": None,
+                "updated_at": datetime.now(MM_TZ).isoformat(),
+            },
+        )
+        if ok_db:
+            send_telegram(
+                token,
+                chat_id,
+                f"🕒 Job #{job_id} ကို `{dt_mm.strftime('%Y-%m-%d %H:%M MMT')}` မှာ တင်ဖို့ Schedule လုပ်ပြီးပါပြီ။",
+            )
+        else:
+            send_telegram(token, chat_id, f"⚠️ Schedule update မရပါ: {info_db}")
+        return True
+
+    return False
 
 
 def _publish_facebook_post(message: str, photo_b64: str | None = None) -> tuple[bool, str, str | None]:
@@ -252,6 +373,7 @@ def handle_fbpub_callback(token: str, cq_id: str, chat_id: str | int, cq_data: s
                     "fb_post_id": post_id,
                     "delivered": True,
                     "error_log": None,
+                    "updated_at": datetime.now(MM_TZ).isoformat(),
                 },
             )
             answer_callback(token, cq_id, "Published!")
@@ -263,28 +385,70 @@ def handle_fbpub_callback(token: str, cq_id: str, chat_id: str | int, cq_data: s
         return
 
     if action == "cancel":
-        ok_db, info_db = _patch_sports_job(job_id, {"status": "cancelled"})
+        ok_db, info_db = _patch_sports_job(
+            job_id,
+            {"status": "cancelled", "updated_at": datetime.now(MM_TZ).isoformat()},
+        )
         answer_callback(token, cq_id, "Cancelled")
         status_txt = f"🗑 Job #{job_id} ကို Cancel လုပ်လိုက်ပါပြီ။" if ok_db else f"⚠️ Cancel error: {info_db}"
         send_telegram(token, chat_id, status_txt)
         return
 
     if action == "edit":
-        answer_callback(token, cq_id, "Edit mode")
-        send_telegram(
-            token,
-            chat_id,
-            f"✏️ Job #{job_id} အတွက် draft ကို Supabase `sports_media_jobs` (`draft_message`) မှာ ပြင်ပြီး ပြန်နှိပ်ပါ။",
+        ok_db, info_db = _patch_sports_job(
+            job_id,
+            {"status": "editing", "error_log": "EDIT_WAIT", "updated_at": datetime.now(MM_TZ).isoformat()},
         )
+        answer_callback(token, cq_id, "Send edited text")
+        if ok_db:
+            send_telegram(token, chat_id, f"✏️ Job #{job_id} အတွက် ပြင်ဆင်ထားတဲ့ စာသားကို ပြန်ပို့ပေးပါ။")
+        else:
+            send_telegram(token, chat_id, f"⚠️ Edit state error: {info_db}")
         return
 
     if action == "sched":
-        answer_callback(token, cq_id, "Schedule")
+        _patch_sports_job(
+            job_id,
+            {"status": "sched_wait", "error_log": "SCHED_WAIT", "updated_at": datetime.now(MM_TZ).isoformat()},
+        )
+        answer_callback(token, cq_id, "Choose schedule")
+        kb = {
+            "inline_keyboard": [
+                [
+                    {"text": "+30 Min", "callback_data": f"fbpub:smin:{job_id}:30"},
+                    {"text": "+1 Hour", "callback_data": f"fbpub:smin:{job_id}:60"},
+                    {"text": "+2 Hours", "callback_data": f"fbpub:smin:{job_id}:120"},
+                ],
+            ]
+        }
         send_telegram(
             token,
             chat_id,
-            f"🕒 Job #{job_id} အတွက် `scheduled_at` ကို Supabase မှာ ထည့်ပြီး `status` ကို `scheduled` ပြောင်းပေးပါ။",
+            f"🕒 Job #{job_id} ကို ခလုတ်နှိပ်ပြီး ရွေးပါ သို့မဟုတ် `2026-12-26 21:00` / `+30m` ရိုက်ပို့ပါ —",
+            reply_markup=kb,
         )
+        return
+
+    if action == "smin" and len(parts) > 3 and parts[3].isdigit():
+        target_dt = datetime.now(MM_TZ) + timedelta(minutes=int(parts[3]))
+        ok_db, info_db = _patch_sports_job(
+            job_id,
+            {
+                "status": "scheduled",
+                "scheduled_at": target_dt.isoformat(),
+                "error_log": None,
+                "updated_at": datetime.now(MM_TZ).isoformat(),
+            },
+        )
+        answer_callback(token, cq_id, "Scheduled!")
+        if ok_db:
+            send_telegram(
+                token,
+                chat_id,
+                f"🕒 Job #{job_id} ကို `{target_dt.strftime('%Y-%m-%d %H:%M MMT')}` မှာ တင်ဖို့ Schedule လုပ်ပြီးပါပြီ။",
+            )
+        else:
+            send_telegram(token, chat_id, f"⚠️ Schedule error: {info_db}")
         return
 
     answer_callback(token, cq_id, "Unknown action")
@@ -517,7 +681,7 @@ def main() -> None:
         parsed = {}
     payload = parsed if isinstance(parsed, dict) else {}
 
-    cq = payload.get("callback_query") if isinstance(payload, dict) else None
+    cq = payload.get("callback_query")
     if isinstance(cq, dict):
         cq_id = str(cq.get("id") or "")
         cq_data = str(cq.get("data") or "")
@@ -552,6 +716,9 @@ def main() -> None:
 
     if admin_id and user_id != admin_id:
         print(f"Ignored unauthorized user_id={user_id}")
+        return
+
+    if _consume_pending_draft_input(token, chat_id, text):
         return
 
     cmd_lower = text.lower()
