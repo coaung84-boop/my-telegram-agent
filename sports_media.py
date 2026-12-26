@@ -929,13 +929,13 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
         ),
     }
 fb_engagement_block = ""
-    if target_platform == "facebook" and mode_norm != "results_odds":
-        fb_engagement_block = (
-            "\nFacebook Engagement Rules (results_odds မှလွဲ၍):\n"
-            "- ပထမ ၁–၂ ကြောင်းမှာ စာဖတ်သူ ရပ်ကြည့်ချင်လောက်အောင် Hook (မေးခွန်း / အဓိက အချက် / နှိုင်းယှဉ်ချက်) ဖြင့် စတင်ပါ။\n"
-            "- စာပိုဒ်ရှည်ကြီးများ မဖြစ်အောင် တိုတိုတုတ်တုတ် ခွဲရေးပါ (bullet/line ကြား နေရာလွတ်ထားပါ)။\n"
-            "- အဆုံးသတ်တွင် 'Like and Follow' သက်သက် မဟုတ်ဘဲ A vs B ရွေးချယ်စရာ သို့မဟုတ် comment ဆွေးနွေးမေးခွန်း တစ်ခု ထည့်ပါ။\n"
-        )
+if target_platform == "facebook" and mode_norm != "results_odds":
+    fb_engagement_block = (
+        "\nFacebook Engagement Rules (results_odds မှလွဲ၍):\n"
+        "- ပထမ ၁–၂ ကြောင်းမှာ စာဖတ်သူ ရပ်ကြည့်ချင်လောက်အောင် Hook (မေးခွန်း / အဓိက အချက် / နှိုင်းယှဉ်ချက်) ဖြင့် စတင်ပါ။\n"
+        "- စာပိုဒ်ရှည်ကြီးများ မဖြစ်အောင် တိုတိုတုတ်တုတ် ခွဲရေးပါ (bullet/line ကြား နေရာလွတ်ထားပါ)။\n"
+        "- အဆုံးသတ်တွင် 'Like and Follow' သက်သက် မဟုတ်ဘဲ A vs B ရွေးချယ်စရာ သို့မဟုတ် comment ဆွေးနွေးမေးခွန်း တစ်ခု ထည့်ပါ။\n"
+    )
         
     prompt = f"""
 သင်သည် 'သင်ဇာ (Thinzar)' အမည်ရှိ အားကစား Media Broadcaster & Content Producer ဖြစ်သည်။
