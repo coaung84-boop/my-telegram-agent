@@ -42,7 +42,11 @@ export default {
       const repo = (env.GITHUB_REPO || "").trim();
       const token = (env.GITHUB_TOKEN || "").trim();
       if (!repo || !token) {
-        return new Response("Missing GITHUB_REPO or GITHUB_TOKEN", { status: 500 });
+        console.error("MISSING_GITHUB_ENV", { hasRepo: Boolean(repo), hasToken: Boolean(token) });
+        return new Response(JSON.stringify({ ok: false, error: "missing_github_env" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
       }
 
       // 1) Inline button callback_query forwarding
@@ -141,7 +145,10 @@ export default {
       });
     } catch (err) {
       console.error("WORKER_CRASH", err?.stack || String(err));
-      return new Response(err?.message || String(err), { status: 500 });
+      return new Response(JSON.stringify({ ok: false, error: "worker_error" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
     }
   },
 };
