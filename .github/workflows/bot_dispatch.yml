@@ -25,6 +25,8 @@ jobs:
       - name: Run Command Payload
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          MAIN_BOT_TOKEN: ${{ secrets.MAIN_BOT_TOKEN }}
+          SPORTS_BOT_TOKEN: ${{ secrets.SPORTS_BOT_TOKEN }}
           ADMIN_USER_ID: ${{ secrets.ADMIN_USER_ID }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
@@ -38,7 +40,6 @@ jobs:
           FOOTBALL_DATA_API_TOKEN: ${{ secrets.FOOTBALL_DATA_API_TOKEN }}
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
-          SPORTS_BOT_TOKEN: ${{ secrets.SPORTS_BOT_TOKEN }}
           GH_PAT: ${{ secrets.GH_PAT }}
           PAYLOAD_JSON: ${{ toJson(github.event.client_payload) }}
           MANUAL_TEXT: ${{ github.event.inputs.text }}
