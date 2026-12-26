@@ -278,7 +278,7 @@ def trigger_sports_workflow() -> str:
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
             resp.read()
-        return "✅ Sports Worker (sports_worker.yml) စတင်ခိုင်းလိုက်ပါပြီ။ Actions မှာ ကြည့်ပါ။"
+        return "✅ Sports Worker စတင်ခိုင်းလိုက်ပါပြီ။"
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace")
         return f"❌ Sports trigger fail (HTTP {e.code}): {body[:180]}"
