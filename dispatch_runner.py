@@ -1,10 +1,9 @@
 import base64
-import io
 import json
 import os
 import urllib.error
-import urllib.request
 import urllib.parse
+import urllib.request
 
 
 def env_str(name: str, default: str = "") -> str:
@@ -507,7 +506,7 @@ def menu_text() -> str:
 
 
 def main() -> None:
-    token = env_str("TELEGRAM_BOT_TOKEN")
+    token = env_str("MAIN_BOT_TOKEN") or env_str("TELEGRAM_BOT_TOKEN")
     admin_id = env_str("ADMIN_USER_ID")
     raw_payload = env_str("PAYLOAD_JSON", "{}")
     manual_text = env_str("MANUAL_TEXT")
@@ -525,6 +524,7 @@ def main() -> None:
         cq_user_id = str(cq_from.get("id") or admin_id)
         cq_chat_id = ((cq.get("message") or {}).get("chat") or {}).get("id") or admin_id
         if admin_id and cq_user_id != admin_id:
+            print(f"Ignored unauthorized callback user_id={cq_user_id}")
             return
         if cq_data.startswith("fbpub:"):
             handle_fbpub_callback(token, cq_id, cq_chat_id, cq_data)
