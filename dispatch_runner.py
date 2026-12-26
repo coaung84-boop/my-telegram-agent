@@ -4,6 +4,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+import urllib.parse
 
 
 def env_str(name: str, default: str = "") -> str:
