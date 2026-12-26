@@ -1012,26 +1012,3 @@ Platform ညွှန်ကြားချက်:
         "media_prompts": media_prompts,
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
