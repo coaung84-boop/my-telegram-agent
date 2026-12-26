@@ -317,7 +317,45 @@ def _send_telegram_text(bot_token: str, chat_id: str | int, text: str):
                 print(f"[sports_worker] Telegram text HTTP {r.status_code}: {r.text[:200]}", flush=True)
         except Exception as e:
             print(f"[sports_worker] Telegram send error: {e}", flush=True)
+_FB_HOOKS = {
+    "transfers": "ဒီ Transfer က တကယ်လိုအပ်လို့လား၊ အရန်အင်အားသက်သက်လား?",
+    "news": "ဒီသတင်းက အသင်းအတွက် တကယ်အရေးပါလား?",
+    "preview": "ဒီပွဲမှာ ဘယ်ဘက်က အသာစီးရမယ်ထင်လဲ?",
+    "predictions": "ဒီနေ့ပွဲစဉ်တွေထဲ ဘယ်အသင်းတွေ မှန်မယ်ထင်လဲ?",
+    "banter": "ဒီပို့စ်အောက်မှာ ဘယ်သူ့ကို အရင် Tag မလဲ?",
+    "debate": "ဒီအငြင်းပွားမှုမှာ ဘယ်ဘက်ကို ထောက်ခံမလဲ?",
+    "post": "ပွဲအပြီး ဒီဆုံးဖြတ်ချက်အပေါ် ဘယ်လိုမြင်လဲ?",
+    "breaking": "ဒီ Breaking News က အသင်းကို ဘယ်လောက်ထိ လှုပ်ခတ်စေမလဲ?",
+    "daily": "ဒီနေ့သတင်းတွေထဲ ဘယ်တစ်ခုကို အစိတ်ဝင်စားဆုံးလဲ?",
+}
 
+_FB_CTAS = {
+    "transfers": "A: ခေါ်သင့်တယ်  |  B: မလိုသေးဘူး — Comment မှာ ရွေးသွားပါ။",
+    "news": "A: အပြုသဘောဆောင်တယ်  |  B: စိုးရိမ်စရာရှိတယ် — အမြင်မျှဝေပါ။",
+    "preview": "Score ခန့်မှန်းချက်ကို Comment မှာ ချန်ထားခဲ့ပါ။",
+    "predictions": "သင့်ရဲ့ Lock Pick ကို Comment မှာ ရေးပါ။",
+    "banter": "နောက်ပြောင်စရာ အမြင်လေးတွေ Comment မှာ ထည့်သွားပါ။",
+    "debate": "A သို့မဟုတ် B — ဘာကြောင့်လဲဆိုတာ တစ်ကြောင်းတည်း ရေးပါ။",
+    "post": "Man of the Match ကို ဘယ်သူပေးမလဲ?",
+    "breaking": "နောက်ဆက်တွဲ ဘာဖြစ်လာမယ်ထင်လဲ?",
+    "daily": "အကြိုက်ဆုံး အချက်ကို Comment မှာ ပြောပြပါ။",
+}
+
+
+def _apply_fb_engagement_style(mode: str, body_txt: str) -> str:
+    if mode == "results_odds":
+        return (body_txt or "").strip()
+
+    clean = (body_txt or "").strip()
+    hook = _FB_HOOKS.get(mode)
+    cta = _FB_CTAS.get(mode, "အမြင်လေးကို Comment မှာ ရေးသွားပါ။")
+
+    first_line = clean.splitlines()[0].strip() if clean else ""
+    if hook and hook not in clean and not first_line.endswith(("?", "လဲ။", "လား။")):
+        clean = f"{hook}\n\n{clean}".strip()
+    if cta and cta not in clean and "Comment" not in clean[-120:]:
+        clean = f"{clean}\n\n{cta}".strip()
+    return clean
 
 def _process_one_job(job: dict):
     job_id = job.get("id")
@@ -826,9 +864,7 @@ def _poll_breaking_news():
             body_txt = re.sub(r"သင်ဇာ့?", "", body_txt)
             body_txt = re.sub(r"[ \t]{2,}", " ", body_txt)
             body_txt = re.sub(r"\n{3,}", "\n\n", body_txt).strip()
-            closing_block = "ဒီသတင်းက အသင်းနဲ့ ပြိုင်ပွဲအပေါ် ဘယ်လောက်အထိ သက်ရောက်မှု ရှိနိုင်လဲ။\nသဘောကျတယ်ဆို ဒီ page ကို Like and Follow လုပ်သွားကြဦးနော် — သင်ဇာ"
-            if "Like and Follow" not in body_txt:
-                body_txt = f"{body_txt}\n\n{closing_block}".strip()
+            body_txt = _apply_fb_engagement_style("breaking", body_txt)
             if "#Thebroadcaster" not in body_txt:
                 body_txt = f"{body_txt}\n\n#Thebroadcaster #နောက်ဆုံးရသတင်း #ဘောလုံးသတင်း #အားကစား".strip()
             full_msg = body_txt.strip()
