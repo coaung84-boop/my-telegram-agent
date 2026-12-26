@@ -1,3 +1,5 @@
+import base64
+import io
 import json
 import os
 import urllib.error
@@ -114,6 +116,180 @@ def _http_get_json(url: str, headers: dict[str, str]) -> list[dict]:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _sports_db_config() -> tuple[str, str]:
+    sp_url = env_str("SPORTS_SUPABASE_URL") or env_str("SUPABASE_URL")
+    sp_key = (
+        env_str("SPORTS_SUPABASE_SERVICE_ROLE_KEY")
+        or env_str("SPORTS_SUPABASE_KEY")
+        or env_str("SUPABASE_KEY")
+    )
+    return sp_url.rstrip("/"), sp_key
+
+
+def _get_sports_job(job_id: str) -> dict | None:
+    sp_url, sp_key = _sports_db_config()
+    if not sp_url or not sp_key or not job_id.isdigit():
+        return None
+    url = f"{sp_url}/rest/v1/sports_media_jobs?id=eq.{int(job_id)}&select=*&limit=1"
+    headers = {
+        "apikey": sp_key,
+        "Authorization": f"Bearer {sp_key}",
+        "Accept": "application/json",
+    }
+    rows = _http_get_json(url, headers)
+    return rows[0] if rows else None
+
+
+def _patch_sports_job(job_id: str, values: dict) -> tuple[bool, str]:
+    sp_url, sp_key = _sports_db_config()
+    if not sp_url or not sp_key or not job_id.isdigit():
+        return False, "SPORTS_SUPABASE_URL/KEY missing"
+    url = f"{sp_url}/rest/v1/sports_media_jobs?id=eq.{int(job_id)}"
+    payload = json.dumps(values).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "apikey": sp_key,
+            "Authorization": f"Bearer {sp_key}",
+            "Content-Type": "application/json",
+            "Prefer": "return=minimal",
+        },
+        method="PATCH",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            resp.read()
+        return True, "updated"
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace")
+        return False, f"HTTP {e.code}: {body[:160]}"
+    except Exception as e:
+        return False, str(e)
+
+
+def _publish_facebook_post(message: str, photo_b64: str | None = None) -> tuple[bool, str, str | None]:
+    page_id = env_str("FB_PAGE_ID")
+    access_token = env_str("FB_PAGE_ACCESS_TOKEN")
+    if not page_id or not access_token:
+        return False, "FB_PAGE_ID or FB_PAGE_ACCESS_TOKEN missing", None
+
+    if photo_b64:
+        try:
+            raw_bytes = base64.b64decode(photo_b64, validate=False)
+            boundary = "----DispatchBoundary7MA4YWxkTrZu0gW"
+            body = bytearray()
+            body.extend(f"--{boundary}\r\n".encode())
+            body.extend(b'Content-Disposition: form-data; name="caption"\r\n\r\n')
+            body.extend(message.encode("utf-8") + b"\r\n")
+            body.extend(f"--{boundary}\r\n".encode())
+            body.extend(b'Content-Disposition: form-data; name="access_token"\r\n\r\n')
+            body.extend(access_token.encode("utf-8") + b"\r\n")
+            body.extend(f"--{boundary}\r\n".encode())
+            body.extend(b'Content-Disposition: form-data; name="source"; filename="post.jpg"\r\n')
+            body.extend(b"Content-Type: image/jpeg\r\n\r\n")
+            body.extend(raw_bytes + b"\r\n")
+            body.extend(f"--{boundary}--\r\n".encode())
+            req = urllib.request.Request(
+                f"https://graph.facebook.com/v21.0/{page_id}/photos",
+                data=bytes(body),
+                headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8") or "{}")
+            post_id = data.get("post_id") or data.get("id")
+            if post_id:
+                return True, f"FB photo post: {post_id}", str(post_id)
+        except Exception as e:
+            print(f"FB photo fallback error: {e}")
+
+    form_data = urllib.parse.urlencode({"message": message, "access_token": access_token}).encode("utf-8")
+    req = urllib.request.Request(
+        f"https://graph.facebook.com/v21.0/{page_id}/feed",
+        data=form_data,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "{}")
+        post_id = data.get("id") or data.get("post_id")
+        if post_id:
+            return True, f"FB feed post: {post_id}", str(post_id)
+        return False, f"FB response missing id: {data}", None
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        return False, f"FB HTTP {e.code}: {err_body[:200]}", None
+    except Exception as e:
+        return False, str(e), None
+
+
+def handle_fbpub_callback(token: str, cq_id: str, chat_id: str | int, cq_data: str) -> None:
+    parts = cq_data.split(":")
+    action = parts[1] if len(parts) > 1 else ""
+    job_id = parts[2] if len(parts) > 2 else ""
+    print(f"fbpub callback: action={action} job_id={job_id}")
+
+    job = _get_sports_job(job_id)
+    if not job:
+        answer_callback(token, cq_id, "Job not found")
+        send_telegram(token, chat_id, f"⚠️ Job #{job_id} ကို Supabase ထဲမှာ မတွေ့ပါ။")
+        return
+
+    if action == "now":
+        msg = (job.get("draft_message") or job.get("output_facebook") or "").strip()
+        if not msg:
+            answer_callback(token, cq_id, "Empty draft")
+            send_telegram(token, chat_id, f"⚠️ Job #{job_id} မှာ တင်ရမယ့် စာသား မရှိပါ။")
+            return
+        ok_fb, info_fb, post_id = _publish_facebook_post(msg, job.get("draft_photo_base64"))
+        if ok_fb:
+            _patch_sports_job(
+                job_id,
+                {
+                    "status": "published",
+                    "fb_post_id": post_id,
+                    "delivered": True,
+                    "error_log": None,
+                },
+            )
+            answer_callback(token, cq_id, "Published!")
+            send_telegram(token, chat_id, f"✅ Job #{job_id} Facebook ပေါ် တင်ပြီးပါပြီ။\n{info_fb}")
+        else:
+            _patch_sports_job(job_id, {"status": "failed", "error_log": info_fb[:300]})
+            answer_callback(token, cq_id, "Publish failed")
+            send_telegram(token, chat_id, f"❌ Job #{job_id} FB တင်မရပါ:\n{info_fb}")
+        return
+
+    if action == "cancel":
+        ok_db, info_db = _patch_sports_job(job_id, {"status": "cancelled"})
+        answer_callback(token, cq_id, "Cancelled")
+        status_txt = f"🗑 Job #{job_id} ကို Cancel လုပ်လိုက်ပါပြီ။" if ok_db else f"⚠️ Cancel error: {info_db}"
+        send_telegram(token, chat_id, status_txt)
+        return
+
+    if action == "edit":
+        answer_callback(token, cq_id, "Edit mode")
+        send_telegram(
+            token,
+            chat_id,
+            f"✏️ Job #{job_id} အတွက် draft ကို Supabase `sports_media_jobs` (`draft_message`) မှာ ပြင်ပြီး ပြန်နှိပ်ပါ။",
+        )
+        return
+
+    if action == "sched":
+        answer_callback(token, cq_id, "Schedule")
+        send_telegram(
+            token,
+            chat_id,
+            f"🕒 Job #{job_id} အတွက် `scheduled_at` ကို Supabase မှာ ထည့်ပြီး `status` ကို `scheduled` ပြောင်းပေးပါ။",
+        )
+        return
+
+    answer_callback(token, cq_id, "Unknown action")
+
+
 def fetch_tasks_summary() -> str:
     supabase_url = env_str("SUPABASE_URL")
     supabase_key = env_str("SUPABASE_KEY")
@@ -209,12 +385,7 @@ def insert_sports_job(
     user_id: str,
     platforms: list[str] | None = None,
 ) -> tuple[bool, str]:
-    sp_url = env_str("SPORTS_SUPABASE_URL") or env_str("SUPABASE_URL")
-    sp_key = (
-        env_str("SPORTS_SUPABASE_SERVICE_ROLE_KEY")
-        or env_str("SPORTS_SUPABASE_KEY")
-        or env_str("SUPABASE_KEY")
-    )
+    sp_url, sp_key = _sports_db_config()
     if not sp_url or not sp_key:
         return False, "SPORTS_SUPABASE_URL/KEY missing"
 
@@ -229,7 +400,7 @@ def insert_sports_job(
     if user_id.isdigit():
         row["requested_by"] = int(user_id)
 
-    url = f"{sp_url.rstrip('/')}/rest/v1/sports_media_jobs"
+    url = f"{sp_url}/rest/v1/sports_media_jobs"
     payload = json.dumps(row).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -353,6 +524,9 @@ def main() -> None:
         cq_user_id = str(cq_from.get("id") or admin_id)
         cq_chat_id = ((cq.get("message") or {}).get("chat") or {}).get("id") or admin_id
         if admin_id and cq_user_id != admin_id:
+            return
+        if cq_data.startswith("fbpub:"):
+            handle_fbpub_callback(token, cq_id, cq_chat_id, cq_data)
             return
         if cq_data.startswith("spjob:"):
             parts = cq_data.split(":", 2)
