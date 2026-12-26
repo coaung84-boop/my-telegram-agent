@@ -389,37 +389,7 @@ def _process_one_job(job: dict):
         body_txt = re.sub(r"သင်ဇာ့?", "", body_txt)
         body_txt = re.sub(r"[ \t]{2,}", " ", body_txt)
         body_txt = re.sub(r"\n{3,}", "\n\n", body_txt).strip()
-
-        if mode != "results_odds":
-            hooks = {
-                "transfers": "ဒီ Transfer က တကယ်လိုအပ်လို့လား၊ အရန်အင်အားသက်သက်လား?",
-                "news": "ဒီသတင်းက အသင်းအတွက် တကယ်အရေးပါလား?",
-                "preview": "ဒီပွဲမှာ ဘယ်ဘက်က အသာစီးရမယ်ထင်လဲ?",
-                "predictions": "ဒီနေ့ပွဲစဉ်တွေထဲ ဘယ်အသင်းတွေ မှန်မယ်ထင်လဲ?",
-                "banter": "ဒီပို့စ်အောက်မှာ ဘယ်သူ့ကို အရင် Tag မလဲ?",
-                "debate": "ဒီအငြင်းပွားမှုမှာ ဘယ်ဘက်ကို ထောက်ခံမလဲ?",
-                "post": "ပွဲအပြီး ဒီဆုံးဖြတ်ချက်အပေါ် ဘယ်လိုမြင်လဲ?",
-                "breaking": "ဒီ Breaking News က အသင်းကို ဘယ်လောက်ထိ လှုပ်ခတ်စေမလဲ?",
-                "daily": "ဒီနေ့သတင်းတွေထဲ ဘယ်တစ်ခုကို အစိတ်ဝင်စားဆုံးလဲ?",
-            }
-            ctas = {
-                "transfers": "A: ခေါ်သင့်တယ်  |  B: မလိုသေးဘူး — Comment မှာ ရွေးသွားပါ။",
-                "news": "A: အပြုသဘောဆောင်တယ်  |  B: စိုးရိမ်စရာရှိတယ် — အမြင်မျှဝေပါ။",
-                "preview": "Score ခန့်မှန်းချက်ကို Comment မှာ ချန်ထားခဲ့ပါ။",
-                "predictions": "သင့်ရဲ့ Lock Pick ကို Comment မှာ ရေးပါ။",
-                "banter": "နောက်ပြောင်စရာ အမြင်လေးတွေ Comment မှာ ထည့်သွားပါ။",
-                "debate": "A သို့မဟုတ် B — ဘာကြောင့်လဲဆိုတာ တစ်ကြောင်းတည်း ရေးပါ။",
-                "post": "Man of the Match ကို ဘယ်သူပေးမလဲ?",
-                "breaking": "နောက်ဆက်တွဲ ဘာဖြစ်လာမယ်ထင်လဲ?",
-                "daily": "အကြိုက်ဆုံး အချက်ကို Comment မှာ ပြောပြပါ။",
-            }
-            hook = hooks.get(mode)
-            cta = ctas.get(mode, "အမြင်လေးကို Comment မှာ ရေးသွားပါ။")
-            first_line = body_txt.splitlines()[0].strip() if body_txt else ""
-            if hook and hook not in body_txt and not first_line.endswith(("?", "လဲ။", "လား။")):
-                body_txt = f"{hook}\n\n{body_txt}".strip()
-            if cta and cta not in body_txt and "Comment" not in body_txt[-120:]:
-                body_txt = f"{body_txt}\n\n{cta}".strip()
+        body_txt = _apply_fb_engagement_style(mode, body_txt)
         skip_br = {
             "the", "and", "for", "in", "on", "of", "to", "with", "a", "an",
             "breaking", "news", "official", "live", "update", "football", "soccer",
