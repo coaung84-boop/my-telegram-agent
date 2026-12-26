@@ -352,21 +352,40 @@ def _process_one_job(job: dict):
         body_txt = re.sub(r"[ \t]{2,}", " ", body_txt)
         body_txt = re.sub(r"\n{3,}", "\n\n", body_txt).strip()
 
-        q_bank = {
-            "preview": "ဒီပွဲမှာ ပထမဆုံးဂိုးကို ဘယ်သူသွင်းမယ်ထင်လဲ။",
-            "post": "ဒီဒိုင်ဆုံးဖြတ်ချက်နဲ့ ပွဲရလဒ်အပေါ် ဘယ်လိုမြင်လဲ။",
-            "debate": "ဒီနှစ်သင်း ယှဉ်ပြိုင်ရင် ဘယ်ဘက်က အသာစီးရမယ်ထင်လဲ။",
-            "transfers": "ဒီ transfer သတင်းက အသင်းအတွက် တကယ်လိုအပ်တဲ့ ဖြည့်ဆည်းမှု ဖြစ်နိုင်လား။",
-            "breaking": "ဒီသတင်းက ဘယ်လောက်အထိ သက်ရောက်မှု ရှိနိုင်လဲ။",
-            "banter": "ဒီလိုအခြေအနေမျိုးမှာ ဘယ်သူ့ကို mention ခေါ်ဖို့ အရင်ဆုံးသတိရလဲ",
-            "results_odds": "ယမန်နေ့ ရလဒ်တွေထဲမှာ ဘယ်ပွဲက အံ့အားအသင့်ဆုံး ဖြစ်ခဲ့လဲ။",
-            "news": "ဒီအခြေအနေအပေါ် ပရိသတ်တွေရဲ့ အမြင်ကို comment မှာ ပြောပြသွားပါဦး။",
-            "daily": "ဒီနေ့သတင်းတွေထဲမှာ ဘယ်အကြောင်းအရာကို အစိတ်ဝင်စားဆုံးလဲ။",
-            "predictions": "ဒီနေ့ပွဲစဉ်တွေထဲမှာ ဘယ်အသင်းတွေ အနိုင်ရမယ်လို့ ခန့်မှန်းမိလဲ။",
-        }
-        engage_q = q_bank.get(mode, "ဒီအကြောင်းအရာအပေါ် ဘယ်လိုထင်လဲ။ comment မှာ ရေးသွားခဲ့ကြဦးနော်။")
-        closing_block = f"{engage_q}\nသဘောကျတယ်ဆို ဒီ page ကို Like and Follow လုပ်သွားကြဦးနော် — သင်ဇာ"
+        def _apply_fb_engagement_style(mode: str, body_txt: str, topic: str) -> str:
+    hooks = {
+        "transfers": "ဒီ Transfer က တကယ်လိုအပ်လို့လား၊ အရန်အင်အားသက်သက်လား?",
+        "news": "ဒီသတင်းက အသင်းအတွက် တကယ်အရေးပါလား?",
+        "preview": "ဒီပွဲမှာ ဘယ်ဘက်က အသာစီးရမယ်ထင်လဲ?",
+        "predictions": "ဒီနေ့ပွဲစဉ်တွေထဲ ဘယ်အသင်းတွေ မှန်မယ်ထင်လဲ?",
+        "banter": "ဒီပို့စ်အောက်မှာ ဘယ်သူ့ကို အရင် Tag မလဲ?",
+        "debate": "ဒီအငြင်းပွားမှုမှာ ဘယ်ဘက်ကို ထောက်ခံမလဲ?",
+        "post": "ပွဲအပြီး ဒီဆုံးဖြတ်ချက်အပေါ် ဘယ်လိုမြင်လဲ?",
+        "breaking": "ဒီ Breaking News က အသင်းကို ဘယ်လောက်ထိ လှုပ်ခတ်စေမလဲ?",
+        "daily": "ဒီနေ့သတင်းတွေထဲ ဘယ်တစ်ခုကို အစိတ်ဝင်စားဆုံးလဲ?",
+    }
+    ctas = {
+        "transfers": "A: ခေါ်သင့်တယ်  |  B: မလိုသေးဘူး — Comment မှာ ရွေးသွားပါ။",
+        "news": "A: အပြုသဘောဆောင်တယ်  |  B: စိုးရိမ်စရာရှိတယ် — အမြင်မျှဝေပါ။",
+        "preview": "Score ခန့်မှန်းချက်ကို Comment မှာ ချန်ထားခဲ့ပါ။",
+        "predictions": "သင့်ရဲ့ Lock Pick ကို Comment မှာ ရေးပါ။",
+        "banter": "နောက်ပြောင်စရာ အမြင်လေးတွေ Comment မှာ ထည့်သွားပါ။",
+        "debate": "A သို့မဟုတ် B — ဘာကြောင့်လဲဆိုတာ တစ်ကြောင်းတည်း ရေးပါ။",
+        "post": "Man of the Match ကို ဘယ်သူပေးမလဲ?",
+        "breaking": "နောက်ဆက်တွဲ ဘာဖြစ်လာမယ်ထင်လဲ?",
+        "daily": "အကြိုက်ဆုံး အချက်ကို Comment မှာ ပြောပြပါ။",
+    }
+    clean = (body_txt or "").strip()
+    hook = hooks.get(mode)
+    cta = ctas.get(mode, "အမြင်လေးကို Comment မှာ ရေးသွားပါ။")
 
+    first_line = clean.splitlines()[0].strip() if clean else ""
+    if hook and hook not in clean and not first_line.endswith("?"):
+        clean = f"{hook}\n\n{clean}"
+    if cta not in clean:
+        clean = f"{clean}\n\n{cta}".strip()
+    return clean
+    
         if "Like and Follow" not in body_txt:
             body_txt = f"{body_txt}\n\n{closing_block}".strip()
         skip_br = {
