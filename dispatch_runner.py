@@ -512,9 +512,10 @@ def main() -> None:
     manual_text = env_str("MANUAL_TEXT")
 
     try:
-        payload = json.loads(raw_payload) if raw_payload else {}
+        parsed = json.loads(raw_payload) if raw_payload else {}
     except json.JSONDecodeError:
-        payload = {}
+        parsed = {}
+    payload = parsed if isinstance(parsed, dict) else {}
 
     cq = payload.get("callback_query") if isinstance(payload, dict) else None
     if isinstance(cq, dict):
