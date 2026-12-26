@@ -103,7 +103,9 @@ def sports_guide_html() -> str:
         "<code>/sports Chelsea | news | fb</code>\n"
         "<code>/sports Chelsea | transfers | fb</code>\n"
         "<code>/sports Chelsea vs Arsenal | debate | fb</code>\n"
-        "<code>/sports Premier League | breaking | fb</code>"
+        "<code>/sports Premier League | breaking | fb</code>\n\n"
+        "7️⃣ <b>ရလဒ်နဲ့ ဈေးကွက် (Results & Odds):</b>\n"
+        "<code>/results</code>"
     )
 
 
@@ -264,7 +266,7 @@ def _consume_pending_draft_input(token: str, chat_id: str | int, text: str) -> b
             send_telegram(
                 token,
                 chat_id,
-                "⚠️ Format မှားနေပါတယ်။ `2026-12-26 21:30` သို့မဟုတ် `+30m` / `+2h` ပုံစံနဲ့ ပြန်ပို့ပါ။",
+                "⚠️ Format မှားနေပါတယ်။ 2026-12-26 21:30 သို့မဟုတ် +30m / +2h ပုံစံနဲ့ ပြန်ပို့ပါ။",
             )
             return True
         ok_db, info_db = _patch_sports_job(
@@ -280,7 +282,7 @@ def _consume_pending_draft_input(token: str, chat_id: str | int, text: str) -> b
             send_telegram(
                 token,
                 chat_id,
-                f"🕒 Job #{job_id} ကို `{dt_mm.strftime('%Y-%m-%d %H:%M MMT')}` မှာ တင်ဖို့ Schedule လုပ်ပြီးပါပြီ။",
+                f"🕒 Job #{job_id} ကို {dt_mm.strftime('%Y-%m-%d %H:%M MMT')} မှာ တင်ဖို့ Schedule လုပ်ပြီးပါပြီ။",
             )
         else:
             send_telegram(token, chat_id, f"⚠️ Schedule update မရပါ: {info_db}")
@@ -358,6 +360,16 @@ def handle_fbpub_callback(token: str, cq_id: str, chat_id: str | int, cq_data: s
         send_telegram(token, chat_id, f"⚠️ Job #{job_id} ကို Supabase ထဲမှာ မတွေ့ပါ။")
         return
 
+    cur_status = str(job.get("status") or "").strip().lower()
+    if action in ("edit", "sched", "smin") and cur_status == "published":
+        answer_callback(token, cq_id, "Already published")
+        send_telegram(token, chat_id, f"✅ Job #{job_id} က Facebook ပေါ် တင်ပြီးသားပါ။")
+        return
+    if action in ("edit", "sched", "smin") and cur_status == "cancelled":
+        answer_callback(token, cq_id, "Already cancelled")
+        send_telegram(token, chat_id, f"🗑 Job #{job_id} က Cancel လုပ်ပြီးသားပါ။")
+        return
+
     if action == "now":
         msg = (job.get("draft_message") or job.get("output_facebook") or "").strip()
         if not msg:
@@ -424,7 +436,7 @@ def handle_fbpub_callback(token: str, cq_id: str, chat_id: str | int, cq_data: s
         send_telegram(
             token,
             chat_id,
-            f"🕒 Job #{job_id} ကို ခလုတ်နှိပ်ပြီး ရွေးပါ သို့မဟုတ် `2026-12-26 21:00` / `+30m` ရိုက်ပို့ပါ —",
+            f"🕒 Job #{job_id} ကို ခလုတ်နှိပ်ပြီး ရွေးပါ သို့မဟုတ် 2026-12-26 21:00 / +30m ရိုက်ပို့ပါ —",
             reply_markup=kb,
         )
         return
@@ -445,7 +457,7 @@ def handle_fbpub_callback(token: str, cq_id: str, chat_id: str | int, cq_data: s
             send_telegram(
                 token,
                 chat_id,
-                f"🕒 Job #{job_id} ကို `{target_dt.strftime('%Y-%m-%d %H:%M MMT')}` မှာ တင်ဖို့ Schedule လုပ်ပြီးပါပြီ။",
+                f"🕒 Job #{job_id} ကို {target_dt.strftime('%Y-%m-%d %H:%M MMT')} မှာ တင်ဖို့ Schedule လုပ်ပြီးပါပြီ။",
             )
         else:
             send_telegram(token, chat_id, f"⚠️ Schedule error: {info_db}")
@@ -665,7 +677,8 @@ def menu_text() -> str:
         "- /tasks : Supabase task စာရင်း ကြည့်ရန်\n"
         "- /news <topic> : သတင်း/အကျဉ်းချုပ် မေးရန်\n"
         "- /ask <prompt> : AI ကို တိုက်ရိုက်မေးရန်\n"
-        "- /sports : Sports Worker workflow ခေါ်ရန်"
+        "- /sports : Sports Worker workflow ခေါ်ရန်\n"
+        "- /results : ယမန်နေ့ ရလဒ်နဲ့ ဈေးကွက် ခေါ်ရန်"
     )
 
 
@@ -729,6 +742,13 @@ def main() -> None:
         send_telegram(token, chat_id, menu_text())
     elif cmd_lower.startswith("/tasks"):
         send_telegram(token, chat_id, fetch_tasks_summary())
+    elif cmd_lower.startswith("/results"):
+        arg = text[8:].strip()
+        topic = arg or "Premier League La Liga Serie A Bundesliga Ligue 1 Champions League Europa League Conference League"
+        ok_db, info_db = insert_sports_job("results_odds", topic, user_id, platforms=["facebook"])
+        trig = trigger_sports_workflow()
+        db_line = f"🗄 {info_db} (results_odds) queued" if ok_db else f"⚠️ DB skip: {info_db}"
+        send_telegram(token, chat_id, f"{db_line}\n{trig}")
     elif cmd_lower.startswith("/sports"):
         body = text[7:].strip()
         if "|" in body:
