@@ -725,17 +725,26 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     odraw.rounded_rectangle([32, badge_y0, 56 + bw, badge_y0 + bh + 14], radius=8, fill=(*accent, 235))
     odraw.text((44, badge_y0 + 6), badge_txt, font=f_badge, fill=(10, 15, 28, 255))
 
-    hook_map = {
-        "predictions": "ဒီညပွဲစဉ်တွေထဲ ဘယ်အသင်း မှန်မလဲ?",
-        "preview": "အဓိကအချက်က ဒီနေရာမှာ ရှိနေတယ်",
-        "post": "ပွဲအပြီးမှာ အငြင်းပွားစရာ ဖြစ်လာတဲ့ အချက်",
-        "banter": "တစ်ခွန်းတည်းနဲ့ ပွဲဆူသွားစေမယ့် အချက်",
-        "breaking": "အခုပဲ ထွက်လာတဲ့ အရေးပါတဲ့ အပြောင်းအလဲ",
-        "transfers": "ဒီအပြောင်းအရွှေ့က ဘာကို ပြောင်းလဲစေမလဲ?",
-    }
-    chosen_hook = (hook_line or "").strip()
-    if not chosen_hook or any(k in chosen_hook.lower() for k in ("today", "tomorrow", "league", "cup", "http")):
-        chosen_hook = hook_map.get(mode_norm, "ဒီအကြောင်းအရာမှာ ဘယ်သူ မှန်မလဲ?")
+    t_low = (topic or "").lower()
+    if "manchester utd" in t_low or "man utd" in t_low or "united" in t_low:
+        spotlight_hook = "မန်ယူအသင်းရဲ့ ဖိအားအောက်က ရုန်းအားကို ကြည့်ရမလား"
+    elif "arsenal" in t_low:
+        spotlight_hook = "အဝေးကွင်းမှာ Arsenal ရဲ့ ခြေစွမ်း မှန်ပါ့မလား"
+    elif "chelsea" in t_low:
+        spotlight_hook = "Chelsea အတွက် ဒီပွဲက အမှားခံမယ့်ပွဲလား"
+    elif "liverpool" in t_low:
+        spotlight_hook = "Liverpool ရဲ့ တိုက်စစ်အရှိန် ဆက်ထိန်းနိုင်မလား"
+    else:
+        hook_map = {
+            "predictions": "ဒီညပွဲစဉ်တွေထဲ ဘယ်အသင်း ဇာတ်လမ်းပြောင်းမလဲ?",
+            "preview": "အဓိကအချက်က ဒီနေရာမှာ ရှိနေတယ်",
+            "post": "ပွဲအပြီးမှာ အငြင်းပွားစရာ ဖြစ်လာတဲ့ အချက်",
+            "banter": "တစ်ခွန်းတည်းနဲ့ ပွဲဆူသွားစေမယ့် အချက်",
+            "breaking": "အခုပဲ ထွက်လာတဲ့ အရေးပါတဲ့ အပြောင်းအလဲ",
+            "transfers": "ဒီအပြောင်းအရွှေ့က ဘာကို ပြောင်းလဲစေမလဲ?",
+        }
+        spotlight_hook = hook_map.get(mode_norm, "ဒီအကြောင်းအရာမှာ ဘယ်သူ မှန်မလဲ?")
+    chosen_hook = spotlight_hook if (not hook_line or any(k in (hook_line or "").lower() for k in ("today", "tomorrow", "league", "cup", "http", "ဘယ်အသင်းတွေ မှန်မယ်"))) else hook_line.strip()
     clean_hook = re.sub(r"\s+", " ", chosen_hook)[:52]
     has_my = bool(re.search(r"[\u1000-\u109F]", clean_hook))
     if has_my and not _supports_myanmar_font(f_hook):
@@ -765,7 +774,7 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     out_buf = io.BytesIO()
     Image.alpha_composite(base_rgba, overlay).convert("RGB").save(out_buf, format="JPEG", quality=89, optimize=True)
     return out_buf.getvalue()
-    
+
 def _clean_sports_output_text(text: str) -> str:
     txt = (text or "").strip()
     if not txt:
@@ -990,3 +999,5 @@ Platform ညွှန်ကြားချက်:
         "youtube": content_text if target_platform == "youtube" else "",
         "media_prompts": media_prompts,
     }
+
+
