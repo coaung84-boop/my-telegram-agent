@@ -607,22 +607,9 @@ def _process_one_job(job: dict):
                 if notify_token and target_chat:
                     _send_telegram_text(notify_token, target_chat, f"❌ Auto-Publish FB Failed (Job #{job_id}): {fb_info}")
         elif single_platform == "facebook":
-            ctx_blob = (body_txt or "")[:2000]
+            ctx_blob = ""
             if isinstance(bundle, dict):
-                ls_txt = str(bundle.get("livescore") or "")
-                topic_tokens = [
-                    t.lower()
-                    for t in re.findall(r"[A-Za-z0-9]{3,}", topic or "")
-                    if t.lower() not in ("today", "tomorrow", "predictions", "prediction", "preview", "post", "fb", "facebook")
-                ]
-                matched_lines = [
-                    ln.strip()
-                    for ln in ls_txt.splitlines()
-                    if ln.strip() and any(tok in ln.lower() for tok in topic_tokens)
-                ]
-                if matched_lines:
-                    ctx_blob = f"{ctx_blob}\n" + "\n".join(matched_lines[:25])
-                ctx_blob = ctx_blob[:3000]
+                ctx_blob = f"{bundle.get('livescore') or ''}\n{bundle.get('extra') or ''}"[:3000]
             if mode == "predictions":
                 hook_seed = _generate_engaging_short_hook(topic, mode, context_blob=ctx_blob)
             else:
@@ -638,13 +625,6 @@ def _process_one_job(job: dict):
                 )
             full_msg = re.sub(r"\bMMT\s*-\s*(\d{4}-\d{2}-\d{2})\|\s*", r"MMT - \1 ", full_msg)
             full_msg = re.sub(r"\s*\((?:UTC|GMT|UK)[^)]*\)", "", full_msg, flags=re.I)
-            full_msg = re.sub(r"\s+အတွက်\s+ရဲ့\s+", " အတွက် ", full_msg)
-            full_msg = re.sub(r"(?m)^ရဲ့ခန့်မှန်းရလဒ်:", "ခန့်မှန်းရလဒ်:", full_msg)
-            if mode == "predictions" and hook_seed:
-                clean_hook_top = hook_seed.rstrip(":： ").strip()
-                if not full_msg.startswith(clean_hook_top):
-                    full_msg = re.sub(r"^[^\n]*မှန်မယ်ထင်လဲ\??\s*\n*", "", full_msg)
-                    full_msg = f"{clean_hook_top}\n\n{full_msg}".strip()
             photo_bytes = _prepare_post_photo_bytes(topic, mode, hook_line=hook_seed) if mode != "live" else b""
             photo_b64 = base64.b64encode(photo_bytes).decode("ascii") if photo_bytes else None
             update_payload = {
@@ -1216,14 +1196,6 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
-
-
-
-
-
-
 
 
 
