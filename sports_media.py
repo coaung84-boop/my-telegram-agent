@@ -733,25 +733,25 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     main_url = _find_topic_image_urls(topic, mode_norm)[0] if use_tavily_img else ""
     src_img = _download_pil_rgb(main_url, min_w=240, min_h=150)
 
+    spot = _pick_dynamic_spotlight(topic, hook_line)
+    spot_tokens = [
+        t.lower()
+        for t in re.findall(r"[A-Za-z0-9]{3,}", f"{spot.get('home') or ''} {spot.get('away') or ''} {topic or ''}")
+        if t.lower() not in ("the", "and", "for", "with", "today", "tomorrow", "predictions", "prediction", "football", "league", "cup")
+    ]
+    if src_img is None:
+        for nd in _fetch_newsdata_io_articles(f"{spot.get('home') or topic} football", max_results=6):
+            cand_u = (nd.get("image_url") or "").strip()
+            blob_low = f"{nd.get('title') or ''} {cand_u}".lower()
+            if cand_u and cand_u != main_url and (not spot_tokens or any(tok in blob_low for tok in spot_tokens)):
+                src_img = _download_pil_rgb(cand_u, min_w=240, min_h=150)
+                if src_img is not None:
+                    break
+
     if src_img is None and mode_norm != "predictions":
         cached_img_u = _get_last_news_image_url()
         if cached_img_u and cached_img_u != main_url:
-            src_img = _download_pil_rgb(cached_img_u, min_w=220, min_h=130)
-
-    if src_img is None and mode_norm != "predictions":
-        spot = _pick_dynamic_spotlight(topic)
-        spot_tokens = [
-            t.lower()
-            for t in re.findall(r"[A-Za-z0-9]{3,}", f"{spot.get('home') or ''} {spot.get('away') or ''}")
-            if t.lower() not in ("the", "and", "for", "with", "football", "league", "cup")
-        ]
-        for nd in _fetch_newsdata_io_articles(topic, max_results=5):
-            cand_u = (nd.get("image_url") or "").strip()
-            title_low = str(nd.get("title") or "").lower()
-            if cand_u and cand_u != main_url and (not spot_tokens or any(tok in title_low or tok in cand_u.lower() for tok in spot_tokens)):
-                src_img = _download_pil_rgb(cand_u, min_w=220, min_h=130)
-                if src_img is not None:
-                    break
+            src_img = _download_pil_rgb(cached_img_u, min_w=240, min_h=150)
 
     if src_img is None:
         return _build_branded_graphic_bytes(topic, mode_norm)
@@ -830,6 +830,12 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
         odraw.rounded_rectangle([32, y_h - 6, 56 + lw, y_h + lh + 10], radius=10, fill=(10, 15, 26, 225), outline=(*accent, 190), width=2)
         odraw.text((44, y_h), ln, font=f_hook, fill=(254, 240, 138, 255))
         y_h += lh + 22
+
+    if spot.get("home") and spot.get("away"):
+        sub_pill = f"{spot['home']} vs {spot['away']}"
+        sw, sh = _measure_text_box(odraw, sub_pill, f_badge)
+        odraw.rounded_rectangle([32, 24, 56 + sw, 24 + sh + 12], radius=8, fill=(10, 15, 26, 215), outline=(*accent, 210), width=2)
+        odraw.text((44, 29), sub_pill, font=f_badge, fill=(248, 250, 252, 255))
 
     out_buf = io.BytesIO()
     Image.alpha_composite(base_rgba, overlay).convert("RGB").save(out_buf, format="JPEG", quality=89, optimize=True)
@@ -1059,6 +1065,8 @@ Platform ညွှန်ကြားချက်:
         "youtube": content_text if target_platform == "youtube" else "",
         "media_prompts": media_prompts,
     }
+
+
 
 
 
