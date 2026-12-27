@@ -421,9 +421,13 @@ def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
         draw.text((64, y_cursor), ln, font=f_title, fill=(248, 250, 252, 255))
         y_cursor += 72
 
-    draw.rounded_rectangle([64, h - 116, 176, h - 108], radius=4, fill=(*accent, 240))
-    draw.text((64, h - 90), "#Thebroadcaster", font=f_sub, fill=(226, 232, 240, 240))
-    draw.text((w - 310, h - 90), "MMT Sports Desk", font=f_sub, fill=(148, 163, 184, 220))
+    draw.rounded_rectangle([64, h - 116, 196, h - 108], radius=4, fill=(*accent, 240))
+    desk_txt = "MMT Sports Desk"
+    dw, _ = _measure_text_box(draw, desk_txt, f_sub)
+    draw.rounded_rectangle([56, h - 98, 286, h - 54], radius=8, fill=(15, 23, 42, 220))
+    draw.text((70, h - 90), "#Thebroadcaster", font=f_sub, fill=(248, 250, 252, 250))
+    draw.rounded_rectangle([w - dw - 96, h - 98, w - 56, h - 54], radius=8, fill=(15, 23, 42, 235))
+    draw.text((w - dw - 76, h - 90), desk_txt, font=f_sub, fill=(254, 240, 138, 250))
 
     final_img = Image.alpha_composite(base_rgba, overlay).convert("RGB")
     buf = io.BytesIO()
@@ -1055,6 +1059,8 @@ Platform ညွှန်ကြားချက်:
         "youtube": content_text if target_platform == "youtube" else "",
         "media_prompts": media_prompts,
     }
+
+
 
 
 
