@@ -883,11 +883,14 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
             inspect_odds_pages=True,
         )
         fb_date = pred_win["base_date"]
+        cached_db_odds = _load_cached_prematch_odds(pred_win["source_dates"], limit=60) if supabase else ""
         ts_odds = _tag_lines_with_mmt_kickoff(ts_odds, fb_date, src_offset_hours=0)
         ts_h2h_stats = _tag_lines_with_mmt_kickoff(ts_h2h_stats, fb_date, src_offset_hours=0)
         ws_1 = _tag_lines_with_mmt_kickoff(ws_1, fb_date, src_offset_hours=0)
         ws_2 = _tag_lines_with_mmt_kickoff(ws_2, fb_date, src_offset_hours=0)
-        livescore_txt = "\n".join([x for x in (ts_odds, ts_h2h_stats, ws_news, ws_1, ws_2) if x])
+        cached_tagged = _tag_lines_with_mmt_kickoff(cached_db_odds, fb_date, src_offset_hours=0) if cached_db_odds else ""
+        header_win = f"[Prediction-Window-MMT]: {pred_win['window_str']} (Dates: {', '.join(pred_win['source_dates'])})"
+        livescore_txt = "\n".join([x for x in (header_win, ts_odds, cached_tagged, ts_h2h_stats, ws_news, ws_1, ws_2) if x])
         extra_txt = ""
     elif mode_norm == "results_odds":
         yest_eng_date = yest_mm.strftime("%B %d %Y")
@@ -1614,5 +1617,7 @@ def _load_tracked_prematch_odds_rows(match_dates: list[str], limit: int = 80) ->
         except Exception:
             pass
     return out
+
+
 
 
