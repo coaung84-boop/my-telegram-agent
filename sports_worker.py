@@ -625,13 +625,11 @@ def _process_one_job(job: dict):
                 )
             full_msg = re.sub(r"\bMMT\s*-\s*(\d{4}-\d{2}-\d{2})\|\s*", r"MMT - \1 ", full_msg)
             full_msg = re.sub(r"\s*\((?:UTC|GMT|UK)[^)]*\)", "", full_msg, flags=re.I)
-            if mode == "predictions" and hook_seed and not full_msg.startswith(hook_seed):
-                full_msg = re.sub(
-                    r"^[^\n]*မှန်မယ်ထင်လဲ\??\s*\n*",
-                    "",
-                    full_msg,
-                )
-                full_msg = f"{hook_seed}\n\n{full_msg}".strip()
+            if mode == "predictions" and hook_seed:
+                clean_hook_top = hook_seed.rstrip(":： ").strip()
+                if not full_msg.startswith(clean_hook_top):
+                    full_msg = re.sub(r"^[^\n]*မှန်မယ်ထင်လဲ\??\s*\n*", "", full_msg)
+                    full_msg = f"{clean_hook_top}\n\n{full_msg}".strip()
             photo_bytes = _prepare_post_photo_bytes(topic, mode, hook_line=hook_seed) if mode != "live" else b""
             photo_b64 = base64.b64encode(photo_bytes).decode("ascii") if photo_bytes else None
             update_payload = {
@@ -1203,6 +1201,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
 
 
 
