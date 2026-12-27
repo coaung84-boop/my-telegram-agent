@@ -627,44 +627,64 @@ def _paste_circular_inset(canvas_rgba: Image.Image, inset_rgb: Image.Image | Non
         print(f"[sports_worker] Circular inset warning: {e}", flush=True)
 
 
-def _generate_engaging_short_hook(topic: str, mode: str) -> str:
-    mode_norm = _normalize_mode(mode)
-    fallback_hooks = {
-        "predictions": "ဒီညပွဲမှာ ဘယ်အသင်း မှားစရာရှိလဲ?",
-        "preview": "အဓိကအချက်က ဒီနေရာမှာ ရှိနေတယ်",
-        "post": "ပွဲအပြီးမှာ အငြင်းပွားစရာ ဖြစ်လာတဲ့ အချက်",
-        "banter": "တစ်ခွန်းတည်းနဲ့ ပွဲဆူသွားစေမယ့် အချက်",
-        "breaking": "အခုပဲ ထွက်လာတဲ့ အရေးပါတဲ့ အပြောင်းအလဲ",
-        "transfers": "ဒီအပြောင်းအရွှေ့က ဘာကို ပြောင်းလဲစေမလဲ?",
+def _pick_dynamic_spotlight(topic: str, context_blob: str = "") -> dict:
+    blob = f"{topic or ''}\n{context_blob or ''}"
+    matches = []
+    for m in re.finditer(
+        r"([A-Za-z][A-Za-z0-9 .'\-&/]{1,28}?)\s+(?:vs?\.?|[-–])\s+([A-Za-z][A-Za-z0-9 .'\-&/]{1,28}?)(?:[^\n\d]{0,40}(\d+\.\d{2})\s*[/,\s]+\s*(\d+\.\d{2})\s*[/,\s]+\s*(\d+\.\d{2}))?",
+        blob,
+        flags=re.I,
+    ):
+        h_t = m.group(1).strip()
+        a_t = m.group(2).strip()
+        if h_t.lower() == a_t.lower():
+            continue
+        o1 = float(m.group(3)) if m.group(3) else None
+        ox = float(m.group(4)) if m.group(4) else None
+        o2 = float(m.group(5)) if m.group(5) else None
+        spread = abs(o1 - o2) if (o1 is not None and o2 is not None) else 0.0
+        matches.append((spread, h_t, a_t, o1, ox, o2))
+    if matches:
+        matches.sort(key=lambda x: x[0], reverse=True)
+        _, h_t, a_t, o1, ox, o2 = matches[0]
+        return {"home": h_t, "away": a_t, "o1": o1, "ox": ox, "o2": o2}
+    parts = re.split(r"\bvs?\.?\b", topic or "", maxsplit=1, flags=re.I)
+    return {
+        "home": parts[0].strip() if parts else (topic or "Football"),
+        "away": parts[1].strip() if len(parts) > 1 else "",
+        "o1": None,
+        "ox": None,
+        "o2": None,
     }
-    default_h = fallback_hooks.get(mode_norm, "ဒီအကြောင်းအရာမှာ ဘယ်သူ မှန်မလဲ?")
-    if not GEMINI_KEYS:
-        return default_h
-    try:
-        prompt = (
-            f"Context topic: '{topic or 'football'}' (do NOT repeat topic words or league/date names). "
-            f"Mode: '{mode_norm}'. "
-            "Write ONE very short, natural Myanmar social media caption hook (6 to 9 Myanmar words max). "
-            "No hashtags, no quotes, no English words, no markdown. Make it punchy so readers want to comment."
-        )
-        raw, _ = _call_sports_ai(prompt, max_tokens=200)
-        cleaned = _clean_sports_output_text(raw or "")
-        cleaned = re.sub(r"[\"'`]+", "", cleaned).strip()
-        first_line = next((ln.strip() for ln in cleaned.splitlines() if ln.strip()), "")
-        topic_tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9]{3,}", topic or "")]
-        low_line = first_line.lower()
-        has_topic_leak = any(tok in low_line for tok in topic_tokens)
-        if (
-            first_line
-            and not has_topic_leak
-            and re.search(r"[\u1000-\u109F]", first_line)
-            and 8 <= len(first_line) <= 46
-        ):
-            return first_line
-    except Exception:
-        pass
-    return default_h
 
+
+def _generate_engaging_short_hook(topic: str, mode: str, context_blob: str = "") -> str:
+    mode_norm = _normalize_mode(mode)
+    spot = _pick_dynamic_spotlight(topic, context_blob)
+    h_t, a_t = spot["home"], spot["away"]
+    o1, ox, o2 = spot["o1"], spot["ox"], spot["o2"]
+
+    if mode_norm == "predictions":
+        if o1 is not None and o2 is not None:
+            if o1 + 0.85 < o2:
+                return f"{h_t} ဈေးပြတ်နေပေမဲ့ ထောင်ချောက်ရှိမလား"
+            if o2 + 0.85 < o1:
+                return f"အဝေးကွင်းမှာ {a_t} အမှန်တကယ် ဖြိုနိုင်မလား"
+            if ox is not None and ox <= 3.25:
+                return f"{h_t} နဲ့ {a_t} သရေကျဖို့ တင်းနေပြီလား"
+        if h_t and a_t:
+            return f"{h_t} vs {a_t} ဘယ်ဘက် ဇာတ်လမ်းပြောင်းမလဲ"
+        return f"{h_t or 'ဒီပွဲစဉ်'} ရဲ့ ရုန်းအားကို ကြည့်ရမလား"
+
+    fallback_hooks = {
+        "preview": f"{h_t} ရဲ့ အားနည်းချက်ကို ဘယ်နေရာမှာ ဖမ်းမလဲ",
+        "post": f"ပွဲအပြီးမှာ {h_t} အတွက် အငြင်းပွားစရာ ဖြစ်သွားပြီ",
+        "banter": f"{h_t} ပရိသတ်တွေ ဒီည စကားပြောရခက်မလား",
+        "breaking": f"{h_t} သတင်းက နောက်ဆက်တွဲ ဘာခေါ်လာမလဲ",
+        "transfers": f"{h_t} ရဲ့ အပြောင်းအရွှေ့ မှန်ပါ့မလား",
+    }
+    return fallback_hooks.get(mode_norm, "ဒီပွဲမှာ ဘယ်သူနိုင်မလဲ")
+    
 def _measure_text_box(draw: ImageDraw.ImageDraw, text: str, font_obj) -> tuple[int, int]:
     try:
         bbox = draw.textbbox((0, 0), text, font=font_obj)
