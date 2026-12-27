@@ -675,20 +675,21 @@ def _measure_text_box(draw: ImageDraw.ImageDraw, text: str, font_obj) -> tuple[i
 
 def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> bytes:
     mode_norm = _normalize_mode(mode)
-    main_url, _ = _find_topic_image_urls(topic, mode_norm)
-    src_img = _download_pil_rgb(main_url, min_w=220, min_h=140)
+    accent, accent_dark = _mode_accent_palette(mode_norm)
+    use_tavily_img = os.getenv("SPORTS_PHOTO_USE_TAVILY", "0").strip().lower() in ("1", "true", "yes")
+    main_url = _find_topic_image_urls(topic, mode_norm)[0] if use_tavily_img else ""
+    src_img = _download_pil_rgb(main_url, min_w=240, min_h=150)
 
     if src_img is None:
         cached_img_u = _get_last_news_image_url()
         if cached_img_u and cached_img_u != main_url:
-            src_img = _download_pil_rgb(cached_img_u, min_w=200, min_h=120)
+            src_img = _download_pil_rgb(cached_img_u, min_w=220, min_h=130)
 
     if src_img is None:
-        nd_items = _fetch_newsdata_io_articles(topic, max_results=6)
-        for nd in nd_items:
+        for nd in _fetch_newsdata_io_articles(topic, max_results=5):
             cand_u = (nd.get("image_url") or "").strip()
             if cand_u and cand_u != main_url:
-                src_img = _download_pil_rgb(cand_u, min_w=200, min_h=120)
+                src_img = _download_pil_rgb(cand_u, min_w=220, min_h=130)
                 if src_img is not None:
                     break
 
@@ -699,85 +700,72 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     src_ratio = src_img.width / max(1, src_img.height)
     dst_ratio = target_w / target_h
     if src_ratio > dst_ratio:
-        new_h = target_h
-        new_w = int(target_h * src_ratio)
+        new_h, new_w = target_h, int(target_h * src_ratio)
     else:
-        new_w = target_w
-        new_h = int(target_w / src_ratio)
+        new_w, new_h = target_w, int(target_w / src_ratio)
 
     resized = src_img.resize((new_w, new_h), Image.Resampling.LANCZOS)
-    left = max(0, (new_w - target_w) // 2)
-    top = max(0, (new_h - target_h) // 2)
-    cropped = resized.crop((left, top, left + target_w, top + target_h))
-    cropped = ImageEnhance.Contrast(cropped).enhance(1.10)
-
+    cropped = resized.crop((max(0, (new_w - target_w) // 2), max(0, (new_h - target_h) // 2), max(0, (new_w - target_w) // 2) + target_w, max(0, (new_h - target_h) // 2) + target_h))
+    cropped = ImageEnhance.Contrast(cropped).enhance(1.12)
     base_rgba = cropped.convert("RGBA")
 
     overlay = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
     odraw = ImageDraw.Draw(overlay)
-    band_h = 220
-    max_alpha = 185
+    band_h = 235
     for y in range(target_h - band_h, target_h):
-        alpha = int(((y - (target_h - band_h)) / float(band_h)) * max_alpha)
-        odraw.line([(0, y), (target_w, y)], fill=(8, 10, 14, alpha))
+        alpha = int(((y - (target_h - band_h)) / float(band_h)) * 210)
+        odraw.line([(0, y), (target_w, y)], fill=(7, 11, 18, alpha))
+    odraw.polygon([(0, target_h - 14), (target_w, target_h - 14), (target_w, target_h), (0, target_h)], fill=(*accent, 235))
 
-    f_badge = _load_graphic_font(20, bold=False)
-    f_hook = _load_graphic_font(30, bold=False)
+    f_badge = _load_graphic_font(20, bold=True)
+    f_hook = _load_graphic_font(32, bold=True)
+    badge_txt = f"#Thebroadcaster  •  {mode_norm.replace('_', ' ').upper()}"
+    bw, bh = _measure_text_box(odraw, badge_txt, f_badge)
+    badge_y0 = target_h - band_h + 12
+    odraw.rounded_rectangle([32, badge_y0, 56 + bw, badge_y0 + bh + 14], radius=8, fill=(*accent, 235))
+    odraw.text((44, badge_y0 + 6), badge_txt, font=f_badge, fill=(10, 15, 28, 255))
 
-    badge_txt = "#Thebroadcaster"
-    badge_w = 210
-    badge_y0 = target_h - band_h + 16
-    odraw.rounded_rectangle([32, badge_y0, 32 + badge_w, badge_y0 + 34], radius=7, fill=(15, 23, 42, 185))
-    odraw.text((44, badge_y0 + 5), badge_txt, font=f_badge, fill=(226, 232, 240, 235))
-
+    hook_map = {
+        "predictions": "ဒီညပွဲစဉ်တွေထဲ ဘယ်အသင်း မှန်မလဲ?",
+        "preview": "အဓိကအချက်က ဒီနေရာမှာ ရှိနေတယ်",
+        "post": "ပွဲအပြီးမှာ အငြင်းပွားစရာ ဖြစ်လာတဲ့ အချက်",
+        "banter": "တစ်ခွန်းတည်းနဲ့ ပွဲဆူသွားစေမယ့် အချက်",
+        "breaking": "အခုပဲ ထွက်လာတဲ့ အရေးပါတဲ့ အပြောင်းအလဲ",
+        "transfers": "ဒီအပြောင်းအရွှေ့က ဘာကို ပြောင်းလဲစေမလဲ?",
+    }
     chosen_hook = (hook_line or "").strip()
-    topic_clean_low = (topic or "").strip().lower()
-    if (
-        not chosen_hook
-        or chosen_hook.lower() == topic_clean_low
-        or any(k in chosen_hook.lower() for k in ("efl cup", "premier league", "la liga", "bundesliga", "serie a", "champions league", "today", "tomorrow"))
-    ):
-        chosen_hook = _generate_engaging_short_hook(topic, mode_norm)
-
-    clean_hook = re.sub(r"\s+", " ", chosen_hook)[:48]
+    if not chosen_hook or any(k in chosen_hook.lower() for k in ("today", "tomorrow", "league", "cup", "http")):
+        chosen_hook = hook_map.get(mode_norm, "ဒီအကြောင်းအရာမှာ ဘယ်သူ မှန်မလဲ?")
+    clean_hook = re.sub(r"\s+", " ", chosen_hook)[:52]
     has_my = bool(re.search(r"[\u1000-\u109F]", clean_hook))
     if has_my and not _supports_myanmar_font(f_hook):
-        ascii_only = re.sub(r"[^\x20-\x7E]+", " ", clean_hook)
-        ascii_only = re.sub(r"\s+", " ", ascii_only).strip()
-        clean_hook = ascii_only or "Who edges it tonight?"
+        clean_hook = re.sub(r"\s+", " ", re.sub(r"[^\x20-\x7E]+", " ", clean_hook)).strip() or "Match Spotlight"
         has_my = False
 
-    if clean_hook:
-        words = clean_hook.split()
-        lines_h: list[str] = []
-        cur = ""
-        lim = 26 if has_my else 38
-        for w_item in words:
-            cand = f"{cur} {w_item}".strip()
-            if len(cand) <= lim:
-                cur = cand
-            else:
-                if cur:
-                    lines_h.append(cur)
-                cur = w_item
-        if cur:
-            lines_h.append(cur)
+    words, lines_h, cur = clean_hook.split(), [], ""
+    lim = 26 if has_my else 38
+    for w_item in words:
+        cand = f"{cur} {w_item}".strip()
+        if len(cand) <= lim:
+            cur = cand
+        else:
+            if cur:
+                lines_h.append(cur)
+            cur = w_item
+    if cur:
+        lines_h.append(cur)
 
-        y_h = badge_y0 + 48
-        for ln in lines_h[:2]:
-            x_h = 34
-            # Soft thin outline/shadow so thin Myanmar text reads cleanly without a heavy box
-            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (1, 1), (2, 2)):
-                odraw.text((x_h + dx, y_h + dy), ln, font=f_hook, fill=(8, 12, 20, 190))
-            odraw.text((x_h, y_h), ln, font=f_hook, fill=(254, 240, 138, 250))
-            _, th = _measure_text_box(odraw, ln, f_hook)
-            y_h += max(38, th + 10)
+    y_h = badge_y0 + bh + 30
+    for ln in lines_h[:2]:
+        lw, lh = _measure_text_box(odraw, ln, f_hook)
+        odraw.rounded_rectangle([32, y_h - 6, 56 + lw, y_h + lh + 10], radius=10, fill=(10, 15, 26, 225), outline=(*accent, 190), width=2)
+        odraw.text((44, y_h), ln, font=f_hook, fill=(254, 240, 138, 255))
+        y_h += lh + 22
 
-    final_img = Image.alpha_composite(base_rgba, overlay).convert("RGB")
     out_buf = io.BytesIO()
-    final_img.save(out_buf, format="JPEG", quality=88, optimize=True)
+    Image.alpha_composite(base_rgba, overlay).convert("RGB").save(out_buf, format="JPEG", quality=89, optimize=True)
     return out_buf.getvalue()
-
+    
 def _clean_sports_output_text(text: str) -> str:
     txt = (text or "").strip()
     if not txt:
