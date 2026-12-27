@@ -628,22 +628,36 @@ def _paste_circular_inset(canvas_rgba: Image.Image, inset_rgb: Image.Image | Non
 
 
 def _pick_dynamic_spotlight(topic: str, context_blob: str = "") -> dict:
-    blob = f"{topic or ''}\n{context_blob or ''}"
-    matches = []
-    for m in re.finditer(
-        r"([A-Za-z][A-Za-z0-9 .'\-&/]{1,28}?)\s+(?:vs?\.?|[-–])\s+([A-Za-z][A-Za-z0-9 .'\-&/]{1,28}?)(?:[^\n\d]{0,40}(\d+\.\d{2})\s*[/,\s]+\s*(\d+\.\d{2})\s*[/,\s]+\s*(\d+\.\d{2}))?",
-        blob,
-        flags=re.I,
-    ):
-        h_t = m.group(1).strip()
-        a_t = m.group(2).strip()
-        if h_t.lower() == a_t.lower():
-            continue
-        o1 = float(m.group(3)) if m.group(3) else None
-        ox = float(m.group(4)) if m.group(4) else None
-        o2 = float(m.group(5)) if m.group(5) else None
-        spread = abs(o1 - o2) if (o1 is not None and o2 is not None) else 0.0
-        matches.append((spread, h_t, a_t, o1, ox, o2))
+    topic_blob = topic or ""
+    ctx_blob = context_blob or ""
+    bad_names = {
+        "mls1", "liga1", "serie b", "ligue 2", "premier league",
+        "la liga", "bundesliga", "serie a", "champions league",
+    }
+
+    def _scan_blob(src: str):
+        found = []
+        for m in re.finditer(
+            r"(?:^|[\n•\-📌🔹]\s*)([A-Za-z][A-Za-z0-9 .'\-&]{1,26}?)\s+(?:vs\.?|v\.?|နှင့်)\s+([A-Za-z][A-Za-z0-9 .'\-&]{1,26}?)(?:[^\n\d]{0,50}(\d+\.\d{2})\s*[/=,\s]+\s*(\d+\.\d{2})\s*[/=,\s]+\s*(\d+\.\d{2}))?",
+            src,
+            flags=re.I | re.M,
+        ):
+            h_t = re.sub(r"^(?:MMT[:\-\s]*\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?\s*)", "", m.group(1).strip(), flags=re.I)
+            a_t = re.sub(r"\s*\(.*?\)\s*$", "", m.group(2).strip())
+            if not h_t or not a_t or h_t.lower() == a_t.lower():
+                continue
+            if h_t.lower() in bad_names or a_t.lower() in bad_names:
+                continue
+            if len(h_t) <= 3 or len(a_t) <= 3:
+                continue
+            o1 = float(m.group(3)) if m.group(3) else None
+            ox = float(m.group(4)) if m.group(4) else None
+            o2 = float(m.group(5)) if m.group(5) else None
+            spread = abs(o1 - o2) if (o1 is not None and o2 is not None) else 0.0
+            found.append((spread, h_t, a_t, o1, ox, o2))
+        return found
+
+    matches = _scan_blob(topic_blob) or _scan_blob(ctx_blob)
     if matches:
         matches.sort(key=lambda x: x[0], reverse=True)
         _, h_t, a_t, o1, ox, o2 = matches[0]
@@ -1041,6 +1055,8 @@ Platform ညွှန်ကြားချက်:
         "youtube": content_text if target_platform == "youtube" else "",
         "media_prompts": media_prompts,
     }
+
+
 
 
 
