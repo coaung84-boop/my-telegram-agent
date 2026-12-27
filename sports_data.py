@@ -719,9 +719,10 @@ def _tag_lines_with_mmt_kickoff(text: str, fallback_date: str, src_offset_hours:
     if not text:
         return text
     src_tz = timezone(timedelta(hours=src_offset_hours))
-    out_lines = []
+    now_mm = _now_mm_dt()
+    future_lines, past_lines, plain_lines = [], [], []
     for line in text.splitlines():
-        ln = line.strip()
+        ln = re.sub(r"\bMMT\s*-\s*(\d{4}-\d{2}-\d{2})\|\s*", r"MMT - \1 ", line.strip())
         if not ln:
             continue
         m_iso = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", ln)
@@ -729,18 +730,18 @@ def _tag_lines_with_mmt_kickoff(text: str, fallback_date: str, src_offset_hours:
         if m_hm:
             base_d_str = m_iso.group(1) if m_iso else fallback_date
             try:
-                src_dt = datetime.strptime(
-                    f"{base_d_str} {int(m_hm.group(1)):02d}:{m_hm.group(2)}",
-                    "%Y-%m-%d %H:%M",
-                ).replace(tzinfo=src_tz)
+                src_dt = datetime.strptime(f"{base_d_str} {int(m_hm.group(1)):02d}:{m_hm.group(2)}", "%Y-%m-%d %H:%M").replace(tzinfo=src_tz)
                 mm_dt = src_dt.astimezone(MM_TZ)
-                tag = f"[{mm_dt.strftime('%Y-%m-%d %H:%M MMT')}]"
-                if tag not in ln:
-                    ln = f"{tag} {ln}"
+                tag = f"[MMT - {mm_dt.strftime('%Y-%m-%d %H:%M')}]"
+                ln = ln if tag in ln else f"{tag} {ln}"
+                (future_lines if mm_dt >= now_mm - timedelta(minutes=15) else past_lines).append((mm_dt, ln))
+                continue
             except ValueError:
                 pass
-        out_lines.append(ln)
-    return "\n".join(out_lines)
+        plain_lines.append(ln)
+    future_lines.sort(key=lambda x: x[0])
+    past_lines.sort(key=lambda x: x[0], reverse=True)
+    return "\n".join([x[1] for x in (future_lines + past_lines)] + plain_lines)
 
 
 def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
@@ -1613,3 +1614,5 @@ def _load_tracked_prematch_odds_rows(match_dates: list[str], limit: int = 80) ->
         except Exception:
             pass
     return out
+
+
