@@ -1062,3 +1062,6 @@ Platform ညွှန်ကြားချက်:
     }
 
 
+
+def _generate_engaging_short_hook(topic: str, mode: str = "predictions", context_blob: str = "") -> str:
+    return _build_topic_hook_line(topic, mode, context_blob=context_blob)
