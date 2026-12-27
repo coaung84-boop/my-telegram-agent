@@ -640,12 +640,10 @@ def _process_one_job(job: dict):
             full_msg = re.sub(r"\s*\((?:UTC|GMT|UK)[^)]*\)", "", full_msg, flags=re.I)
             full_msg = re.sub(r"\s+အတွက်\s+ရဲ့\s+", " အတွက် ", full_msg)
             full_msg = re.sub(r"(?m)^(\s*[•\-]?\s*)ရဲ့ခန့်မှန်းရလဒ်:", r"\1ခန့်မှန်းရလဒ်:", full_msg)
-            if mode == "predictions" and hook_seed:
-                top_hook = hook_seed.rstrip(":： ").strip()
-                if not full_msg.startswith(top_hook):
-                    full_msg = re.sub(r"^[^\n]*မှန်မယ်ထင်လဲ\??\s*\n*", "", full_msg)
-                    full_msg = f"{top_hook}\n\n{full_msg}".strip()
-            photo_bytes = _prepare_post_photo_bytes(topic, mode, hook_line=hook_seed) if mode != "live" else b""
+            if mode == "predictions":
+                full_msg = re.sub(r"^[^\n]*(?:Super Cup|မှားစရာရှိလဲ)[^\n]*\n+", "", full_msg, flags=re.I).strip()
+            photo_hook = topic if mode == "predictions" else hook_seed
+            photo_bytes = _prepare_post_photo_bytes(topic, mode, hook_line=photo_hook) if mode != "live" else b""
             photo_b64 = base64.b64encode(photo_bytes).decode("ascii") if photo_bytes else None
             update_payload = {
                 "status": "pending_approval",
@@ -1216,6 +1214,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
 
 
 
