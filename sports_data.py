@@ -721,20 +721,47 @@ def _tag_lines_with_mmt_kickoff(text: str, fallback_date: str, src_offset_hours:
     src_tz = timezone(timedelta(hours=src_offset_hours))
     now_mm = _now_mm_dt()
     future_lines, past_lines, plain_lines = [], [], []
-    for line in text.splitlines():
+    expanded = []
+    for raw_line in text.splitlines():
+        s = raw_line.strip()
+        if not s:
+            continue
+        if " | " in s and " vs " in s:
+            for part in s.split(" | "):
+                p = part.strip()
+                if p:
+                    expanded.append(p)
+        else:
+            expanded.append(s)
+
+    for line in expanded:
         ln = re.sub(r"\bMMT\s*-\s*(\d{4}-\d{2}-\d{2})\|\s*", r"MMT - \1 ", line.strip())
         if not ln:
             continue
+        m_existing = re.search(r"\[MMT\s*-\s*(\d{4}-\d{2}-\d{2})\s+([01]?\d|2[0-3]):([0-5]\d)\]", ln)
+        if m_existing:
+            try:
+                mm_dt = datetime.strptime(
+                    f"{m_existing.group(1)} {int(m_existing.group(2)):02d}:{m_existing.group(3)}",
+                    "%Y-%m-%d %H:%M",
+                ).replace(tzinfo=MM_TZ)
+                (future_lines if mm_dt >= now_mm - timedelta(minutes=30) else past_lines).append((mm_dt, ln))
+                continue
+            except ValueError:
+                pass
         m_iso = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", ln)
-        m_hm = re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", ln)
-        if m_hm:
+        m_hm = re.search(r"\[([01]?\d|2[0-3]):([0-5]\d)\]|\b([01]?\d|2[0-3]):([0-5]\d)\b", ln)
+        if m_hm and (" vs " in ln.lower() or "odds" in ln.lower() or "1=" in ln.lower()):
+            hh = int(m_hm.group(1) or m_hm.group(3))
+            mm = int(m_hm.group(2) or m_hm.group(4))
             base_d_str = m_iso.group(1) if m_iso else fallback_date
             try:
-                src_dt = datetime.strptime(f"{base_d_str} {int(m_hm.group(1)):02d}:{m_hm.group(2)}", "%Y-%m-%d %H:%M").replace(tzinfo=src_tz)
+                src_dt = datetime.strptime(f"{base_d_str} {hh:02d}:{mm:02d}", "%Y-%m-%d %H:%M").replace(tzinfo=src_tz)
                 mm_dt = src_dt.astimezone(MM_TZ)
                 tag = f"[MMT - {mm_dt.strftime('%Y-%m-%d %H:%M')}]"
-                ln = ln if tag in ln else f"{tag} {ln}"
-                (future_lines if mm_dt >= now_mm - timedelta(minutes=15) else past_lines).append((mm_dt, ln))
+                ln_clean = re.sub(r"\s*\[[01]?\d|2[0-3]:[0-5]\d\]", "", ln).strip()
+                ln_tagged = ln_clean if tag in ln_clean else f"{tag} {ln_clean}"
+                (future_lines if mm_dt >= now_mm - timedelta(minutes=30) else past_lines).append((mm_dt, ln_tagged))
                 continue
             except ValueError:
                 pass
@@ -742,7 +769,6 @@ def _tag_lines_with_mmt_kickoff(text: str, fallback_date: str, src_offset_hours:
     future_lines.sort(key=lambda x: x[0])
     past_lines.sort(key=lambda x: x[0], reverse=True)
     return "\n".join([x[1] for x in (future_lines + past_lines)] + plain_lines)
-
 
 def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
     now_mm = _now_mm_dt()
