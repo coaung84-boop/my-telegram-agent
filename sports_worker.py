@@ -987,49 +987,61 @@ def _poll_tracked_live_matches():
                 }).eq("match_key", m_key).execute()
                 continue
 
-            fallback_snap = ""
+            # Quota-safe: only use Football-Data.org for HT/FT checkpoints (no Tavily/Tipsomatic loop)
             if not fd_summary:
-                ts_live_d = now_mm.strftime("%Y-%m-%d")
-                fallback_snap = _fetch_tipsomatic_day_odds(ts_live_d, league_hint=topic_lbl)
-                if not fallback_snap and tavily_client:
-                    fallback_snap = _collect_live_match_snapshot(topic_lbl)
-            combined_snap = "\n\n".join([x for x in (fd_summary, fallback_snap) if x]).strip()
-            if not combined_snap:
+                supabase.table("sports_live_posts").update({
+                    "last_checked_at": now_mm.isoformat(),
+                }).eq("match_key", m_key).execute()
                 continue
 
-            kick_m = re.search(r"MMT\s*-\s*(\d{4}-\d{2}-\d{2})\s+([01]?\d|2[0-3]):([0-5]\d)", combined_snap)
-            if kick_m:
-                k_dt = datetime.strptime(f"{kick_m.group(1)} {kick_m.group(2)}:{kick_m.group(3)}", "%Y-%m-%d %H:%M").replace(tzinfo=MM_TZ)
-                if k_dt > now_mm + timedelta(minutes=15):
-                    continue
-            new_msg, gen_sig, gen_fin = _build_live_update_message(topic_lbl, combined_snap, prev_msg=prev_msg)
-            new_msg = re.sub(r"MMT\s*-\s*(\d{4}-\d{2}-\d{2})\|\s*", r"MMT - \1 ", new_msg or "")
-            if not new_msg:
+            st_up = fd_sig.upper()
+            stage = "FT" if fd_fin else ("HT" if ("|PAUSED|" in st_up or "|HT|" in st_up) else "KO")
+            if stage not in ("HT", "FT"):
+                supabase.table("sports_live_posts").update({
+                    "last_checked_at": now_mm.isoformat(),
+                }).eq("match_key", m_key).execute()
                 continue
 
-            new_sig = fd_sig or gen_sig
-            has_active_fd = bool(fd_sig and not fd_fin)
-            is_fin = bool(fd_fin or (not has_active_fd and gen_fin and not re.search(r"\b\d{1,3}'\b", combined_snap)))
-            changed = bool(new_sig and new_sig != prev_sig) or (new_msg.strip() != prev_msg.strip())
-            if changed:
-                r = requests.post(
-                    f"https://graph.facebook.com/v21.0/{fb_post_id}",
-                    data={"message": new_msg, "access_token": FB_PAGE_ACCESS_TOKEN},
-                    timeout=20,
-                )
-                if r.status_code == 200:
-                    supabase.table("sports_live_posts").update({
-                        "last_message": new_msg,
-                        "last_signature": new_sig,
-                        "is_tracking": (not is_fin),
-                        "last_checked_at": now_mm.isoformat(),
-                        "updated_at": now_mm.isoformat(),
-                    }).eq("match_key", m_key).execute()
+            m_id_g = re.search(r"^fd:(\d+)\|", fd_sig)
+            events_txt = _fetch_football_data_match_events(m_id_g.group(1)) if m_id_g else ""
+            goal_lines = [
+                ln.strip() for ln in (events_txt or "").splitlines()
+                if ln.strip().startswith("- ⚽") or ln.strip().startswith("- 🟥")
+            ]
+            stage_lbl = "ပထမပိုင်းပြီးချိန် (HT)" if stage == "HT" else "ပွဲပြီးချိန် (FT)"
+            stamp_mmt = now_mm.strftime("%H:%M MMT")
+            events_block = ("\n" + "\n".join(goal_lines[:12])) if goal_lines else ""
+            append_entry = (
+                f"\n\n━━━━━━━━━━━━━━━"
+                f"\n⏱️ {stage_lbl} ({stamp_mmt})"
+                f"\n{fd_summary}{events_block}"
+            ).strip()
+            base_prev = (prev_msg or "").strip()
+            if base_prev:
+                new_msg = f"{base_prev}\n\n{append_entry}".strip()
+            else:
+                new_msg = f"⚽ {topic_lbl} — Live Tracker\n\n{append_entry}".strip()
+            new_sig = f"{fd_sig}:{stage}"
+            is_fin = (stage == "FT")
+            if new_sig == prev_sig:
+                supabase.table("sports_live_posts").update({
+                    "last_checked_at": now_mm.isoformat(),
+                }).eq("match_key", m_key).execute()
+                continue
 
-                    notify_token = (os.getenv("MAIN_BOT_TOKEN") or MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN or "").strip()
-                    if notify_token and ADMIN_USER_ID:
-                        status_txt = " (FT - Auto-tracking completed)" if is_fin else " (Auto-updated on FB)"
-                        _send_telegram_text(notify_token, ADMIN_USER_ID, f"🔄 Live Update{status_txt}: {topic_lbl}\n\n{new_msg}")
+            if _update_fb_post_text(fb_post_id, new_msg):
+                supabase.table("sports_live_posts").update({
+                    "last_message": new_msg,
+                    "last_signature": new_sig,
+                    "is_tracking": (not is_fin),
+                    "last_checked_at": now_mm.isoformat(),
+                    "updated_at": now_mm.isoformat(),
+                }).eq("match_key", m_key).execute()
+
+                notify_token = (os.getenv("MAIN_BOT_TOKEN") or MAIN_BOT_TOKEN or SPORTS_BOT_TOKEN or "").strip()
+                if notify_token and ADMIN_USER_ID:
+                    status_txt = " (FT - Tracking stopped)" if is_fin else " (HT - Updated on FB)"
+                    _send_telegram_text(notify_token, ADMIN_USER_ID, f"🔄 Live Update{status_txt}: {topic_lbl}\n\n{new_msg}")
             else:
                 supabase.table("sports_live_posts").update({
                     "last_checked_at": now_mm.isoformat(),
