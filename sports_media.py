@@ -648,10 +648,23 @@ def _pick_dynamic_spotlight(topic: str, context_blob: str = "") -> dict:
         matches.sort(key=lambda x: x[0], reverse=True)
         _, h_t, a_t, o1, ox, o2 = matches[0]
         return {"home": h_t, "away": a_t, "o1": o1, "ox": ox, "o2": o2}
-    parts = re.split(r"\bvs?\.?\b", topic or "", maxsplit=1, flags=re.I)
+    cleaned_topic = re.sub(
+        r"\b(?:today|tomorrow|predictions?|prediction|preview|post|results?|odds|live|breaking|news|fb|facebook|tt|yt|\d{4}-\d{2}-\d{2})\b",
+        " ",
+        topic or "",
+        flags=re.I,
+    )
+    cleaned_topic = re.sub(r"[|]+", " ", cleaned_topic)
+    cleaned_topic = re.sub(r"\s+", " ", cleaned_topic).strip()
+    parts = re.split(r"\bvs?\.?\b", cleaned_topic, maxsplit=1, flags=re.I)
+    home_t = parts[0].strip() if parts else cleaned_topic
+    away_t = parts[1].strip() if len(parts) > 1 else ""
+    # Avoid truncating league names into broken "England vs Pr"
+    if away_t and len(away_t) <= 3:
+        away_t = ""
     return {
-        "home": parts[0].strip() if parts else (topic or "Football"),
-        "away": parts[1].strip() if len(parts) > 1 else "",
+        "home": home_t or "Football",
+        "away": away_t,
         "o1": None,
         "ox": None,
         "o2": None,
@@ -673,8 +686,10 @@ def _generate_engaging_short_hook(topic: str, mode: str, context_blob: str = "")
             if ox is not None and ox <= 3.25:
                 return f"{h_t} နဲ့ {a_t} သရေကျဖို့ တင်းနေပြီလား"
         if h_t and a_t:
-            return f"{h_t} vs {a_t} ဘယ်ဘက် ဇာတ်လမ်းပြောင်းမလဲ"
-        return f"{h_t or 'ဒီပွဲစဉ်'} ရဲ့ ရုန်းအားကို ကြည့်ရမလား"
+            return f"{h_t} နဲ့ {a_t} ဘယ်ဘက် ဇာတ်လမ်းပြောင်းမလဲ"
+        if h_t and h_t.lower() not in ("football", "england", "premier league"):
+            return f"{h_t} ရဲ့ ရုန်းအားကို ကြည့်ရမလား"
+        return "ဒီညပွဲစဉ်တွေထဲ ဘယ်အသင်း မှားစရာရှိလဲ"
 
     fallback_hooks = {
         "preview": f"{h_t} ရဲ့ အားနည်းချက်ကို ဘယ်နေရာမှာ ဖမ်းမလဲ",
@@ -684,7 +699,7 @@ def _generate_engaging_short_hook(topic: str, mode: str, context_blob: str = "")
         "transfers": f"{h_t} ရဲ့ အပြောင်းအရွှေ့ မှန်ပါ့မလား",
     }
     return fallback_hooks.get(mode_norm, "ဒီပွဲမှာ ဘယ်သူနိုင်မလဲ")
-    
+
 def _measure_text_box(draw: ImageDraw.ImageDraw, text: str, font_obj) -> tuple[int, int]:
     try:
         bbox = draw.textbbox((0, 0), text, font=font_obj)
@@ -1019,5 +1034,7 @@ Platform ညွှန်ကြားချက်:
         "youtube": content_text if target_platform == "youtube" else "",
         "media_prompts": media_prompts,
     }
+
+
 
 
