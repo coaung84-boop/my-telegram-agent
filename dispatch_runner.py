@@ -678,8 +678,348 @@ def menu_text() -> str:
         "- /news <topic> : သတင်း/အကျဉ်းချုပ် မေးရန်\n"
         "- /ask <prompt> : AI ကို တိုက်ရိုက်မေးရန်\n"
         "- /sports : Sports Worker workflow ခေါ်ရန်\n"
-        "- /results : ယမန်နေ့ ရလဒ်နဲ့ ဈေးကွက် ခေါ်ရန်"
+        "- /results : ယမန်နေ့ ရလဒ်နဲ့ ဈေးကွက် ခေါ်ရန်\n"
+        "- /getfile : GitHub ဖိုင်စာရင်းရွေးပြီး ဆွဲချရန်\n"
+        "- /patch <file> : GitHub ဖိုင် SEARCH/REPLACE patch တင်ရန်"
     )
+
+
+GITHUB_OPS_FILES = [
+    "main.py",
+    "config.py",
+    "database.py",
+    "ai_engine.py",
+    "memory_manager.py",
+    "task_manager.py",
+    "group_news_search.py",
+    "livescore_tracker.py",
+    "voice_handler.py",
+    "github_ops.py",
+    "dispatch_runner.py",
+    "sports_worker.py",
+    "sports_media.py",
+    "sports_data.py",
+    "sports_highlights.py",
+]
+
+
+def send_telegram_document(
+    token: str,
+    chat_id: int | str,
+    filename: str,
+    content_bytes: bytes,
+    caption: str = "",
+) -> None:
+    if not token or not chat_id:
+        return
+    boundary = "----DispatchDocBoundary987654321"
+    body = bytearray()
+
+    def _add_field(name: str, value: str) -> None:
+        body.extend(f"--{boundary}\r\n".encode("utf-8"))
+        body.extend(f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode("utf-8"))
+        body.extend(value.encode("utf-8") + b"\r\n")
+
+    _add_field("chat_id", str(chat_id))
+    if caption:
+        _add_field("caption", caption[:1000])
+
+    body.extend(f"--{boundary}\r\n".encode("utf-8"))
+    body.extend(f'Content-Disposition: form-data; name="document"; filename="{filename}"\r\n'.encode("utf-8"))
+    body.extend(b"Content-Type: text/x-python; charset=utf-8\r\n\r\n")
+    body.extend(content_bytes + b"\r\n")
+    body.extend(f"--{boundary}--\r\n".encode("utf-8"))
+
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/sendDocument",
+        data=bytes(body),
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            resp.read()
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        print(f"Telegram sendDocument error {e.code}: {err_body}")
+
+
+def _github_repo_and_token() -> tuple[str, str, str]:
+    repo = env_str("GITHUB_REPO") or env_str("GITHUB_REPOSITORY") or "coaung84-boop/my-telegram-agent"
+    token = env_str("GH_PAT") or env_str("GITHUB_TOKEN")
+    branch = env_str("GITHUB_BRANCH") or "main"
+    return repo, token, branch
+
+
+def _fetch_github_file_bytes(filename: str) -> tuple[bool, bytes, str]:
+    clean_name = (filename or "").strip().strip("`").lstrip("/")
+    if clean_name not in GITHUB_OPS_FILES:
+        return False, b"", f"'{clean_name}' ကို ခွင့်ပြုထားသော ဖိုင်စာရင်းထဲ မတွေ့ပါ။"
+
+    repo, token, branch = _github_repo_and_token()
+    if not token:
+        return False, b"", "GH_PAT / GITHUB_TOKEN secret မရှိပါ။"
+
+    url = f"https://api.github.com/repos/{repo}/contents/{urllib.parse.quote(clean_name)}?ref={urllib.parse.quote(branch)}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "{}")
+        raw_b64 = (data.get("content") or "").replace("\n", "")
+        content_bytes = base64.b64decode(raw_b64) if raw_b64 else b""
+        return True, content_bytes, f"{clean_name} ({branch})"
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        return False, b"", f"GitHub read failed ({e.code}): {err_body[:180]}"
+    except Exception as e:
+        return False, b"", f"GitHub read error: {e}"
+
+
+def getfile_menu_markup() -> dict:
+    rows = []
+    for i in range(0, len(GITHUB_OPS_FILES), 2):
+        chunk = GITHUB_OPS_FILES[i : i + 2]
+        row = [{"text": f"📄 {fn}", "callback_data": f"getfile:{fn}"[:64]} for fn in chunk]
+        rows.append(row)
+    return {"inline_keyboard": rows}
+
+
+
+def _normalize_python_whitespace(code_text: str) -> str:
+    cleaned = code_text.replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = re.sub(r"[\u00a0\u200b\u200c\u200d\ufeff]", " ", cleaned)
+    lines = []
+    for ln in cleaned.split("\n"):
+        stripped_leading = ln.lstrip("\t")
+        tab_cnt = len(ln) - len(stripped_leading)
+        fixed_ln = ("    " * tab_cnt) + stripped_leading
+        lines.append(fixed_ln.rstrip())
+    return "\n".join(lines) + ("\n" if cleaned.endswith("\n") else "")
+
+
+def _parse_patch_hunks(raw_body: str) -> list[tuple[str, str]]:
+    if not raw_body:
+        return []
+    hunks: list[tuple[str, str]] = []
+    if "<<<<<<< SEARCH" in raw_body and "=======" in raw_body and ">>>>>>> REPLACE" in raw_body:
+        pattern = re.compile(
+            r"<{3,7}\s*SEARCH\s*\r?\n(.*?)\r?\n={3,}\s*\r?\n(.*?)\r?\n>{3,7}\s*REPLACE",
+            re.DOTALL,
+        )
+        for m in pattern.finditer(raw_body):
+            old_b = m.group(1).strip("\r\n")
+            new_b = m.group(2).strip("\r\n")
+            if old_b:
+                hunks.append((old_b, new_b))
+        if hunks:
+            return hunks
+    if "<<<OLD>>>" in raw_body and "<<<NEW>>>" in raw_body:
+        chunks = raw_body.split("<<<OLD>>>")
+        for part in chunks[1:]:
+            if "<<<NEW>>>" not in part:
+                continue
+            old_raw, new_raw = part.split("<<<NEW>>>", 1)
+            old_clean = old_raw.strip("\r\n")
+            new_clean = new_raw.strip("\r\n")
+            if old_clean:
+                hunks.append((old_clean, new_clean))
+    return hunks
+
+
+def _align_new_block_indent(matched_old_block: str, new_block: str) -> str:
+    old_lines = matched_old_block.splitlines()
+    new_lines = new_block.splitlines()
+    if not old_lines or not new_lines:
+        return new_block
+    first_old = old_lines[0]
+    target_indent = " " * max(0, len(first_old) - len(first_old.lstrip(" ")))
+    non_empty = [ln for ln in new_lines if ln.strip()]
+    if not non_empty:
+        return "\n".join(["" for _ in new_lines])
+    min_new_indent = min((len(ln) - len(ln.lstrip(" ")) for ln in non_empty), default=0)
+    aligned = []
+    for ln in new_lines:
+        if not ln.strip():
+            aligned.append("")
+        else:
+            cur_ind = len(ln) - len(ln.lstrip(" "))
+            rel_extra = max(0, cur_ind - min_new_indent)
+            aligned.append(target_indent + (" " * rel_extra) + ln.lstrip(" "))
+    return "\n".join(aligned)
+
+
+def _find_matching_block_in_text(source_text: str, old_block: str) -> tuple[str | None, str]:
+    src_norm = source_text.replace("\r\n", "\n")
+    old_norm = old_block.replace("\r\n", "\n")
+    if not old_norm.strip():
+        return None, "အစားထိုးမယ့် မူရင်းစာသား (OLD/SEARCH) လိုအပ်ပါတယ်ရှင်"
+    exact_cnt = src_norm.count(old_norm)
+    if exact_cnt == 1:
+        return old_norm, ""
+    if exact_cnt > 1:
+        return None, f"တူညီနေတဲ့ စာသား {exact_cnt} နေရာ တွေ့နေပါတယ်၊ ပိုတိကျအောင် ထည့်ပေးပါရှင်"
+    old_lines = [ln.strip() for ln in old_norm.splitlines()]
+    while old_lines and old_lines[0] == "":
+        old_lines.pop(0)
+    while old_lines and old_lines[-1] == "":
+        old_lines.pop()
+    src_lines = src_norm.splitlines()
+    if not old_lines or len(src_lines) < len(old_lines):
+        return None, "အစားထိုးမယ့် မူရင်းစာသားကို ဖိုင်ထဲမှာ မတွေ့ပါဘူးရှင်"
+    n_old = len(old_lines)
+    candidates = [
+        "\n".join(src_lines[i : i + n_old])
+        for i in range(len(src_lines) - n_old + 1)
+        if [w.strip() for w in src_lines[i : i + n_old]] == old_lines
+    ]
+    if len(candidates) == 1:
+        return candidates[0], ""
+    if len(candidates) > 1:
+        return None, f"Line-level မှာ တူညီနေတဲ့ စာသား {len(candidates)} နေရာ တွေ့နေပါတယ်"
+    return None, "အစားထိုးမယ့် မူရင်းစာသားကို ဖိုင်ထဲမှာ မတွေ့ပါဘူးရှင်"
+
+
+def _apply_hunks_to_source(source_text: str, hunks: list[tuple[str, str]]) -> tuple[bool, str, str]:
+    cur_text = _normalize_python_whitespace(source_text)
+    for idx, (old_b, new_b) in enumerate(hunks, start=1):
+        old_clean = _normalize_python_whitespace(old_b).strip("\n")
+        new_clean = _normalize_python_whitespace(new_b).strip("\n")
+        matched_old, err = _find_matching_block_in_text(cur_text, old_clean)
+        if not matched_old:
+            return False, cur_text, f"Hunk #{idx}: {err}"
+        aligned_new = _align_new_block_indent(matched_old, new_clean)
+        cur_text = cur_text.replace(matched_old, aligned_new, 1)
+    return True, _normalize_python_whitespace(cur_text), ""
+
+
+def _fetch_github_file_with_sha(filename: str) -> tuple[bool, str, str, str]:
+    clean_name = (filename or "").strip().strip("`").lstrip("/")
+    if clean_name not in GITHUB_OPS_FILES:
+        return False, "", "", f"'{clean_name}' ကို ခွင့်ပြုထားသော ဖိုင်စာရင်းထဲ မတွေ့ပါ။"
+    repo, token, branch = _github_repo_and_token()
+    if not token:
+        return False, "", "", "GH_PAT / GITHUB_TOKEN secret မရှိပါ။"
+    url = f"https://api.github.com/repos/{repo}/contents/{urllib.parse.quote(clean_name)}?ref={urllib.parse.quote(branch)}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "{}")
+        raw_b64 = (data.get("content") or "").replace("\n", "")
+        content_str = base64.b64decode(raw_b64).decode("utf-8") if raw_b64 else ""
+        return True, content_str, str(data.get("sha") or ""), ""
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        return False, "", "", f"GitHub read failed ({e.code}): {err_body[:180]}"
+    except Exception as e:
+        return False, "", "", f"GitHub read error: {e}"
+
+
+def _commit_github_file(filename: str, new_content: str, commit_message: str, sha: str | None = None) -> tuple[bool, str]:
+    clean_name = (filename or "").strip().strip("`").lstrip("/")
+    if clean_name not in GITHUB_OPS_FILES:
+        return False, f"'{clean_name}' ကို ခွင့်ပြုထားသော ဖိုင်စာရင်းထဲ မတွေ့ပါ။"
+    repo, token, branch = _github_repo_and_token()
+    if not token:
+        return False, "GH_PAT / GITHUB_TOKEN secret မရှိပါ။"
+    if not sha:
+        ok_r, _, fetched_sha, err_r = _fetch_github_file_with_sha(clean_name)
+        sha = fetched_sha if ok_r else None
+    url = f"https://api.github.com/repos/{repo}/contents/{urllib.parse.quote(clean_name)}"
+    encoded = base64.b64encode(new_content.encode("utf-8")).decode("ascii")
+    payload: dict = {
+        "message": (commit_message or f"Patch {clean_name} via dispatch")[:120],
+        "content": encoded,
+        "branch": branch,
+    }
+    if sha:
+        payload["sha"] = sha
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json",
+        },
+        method="PUT",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "{}")
+        commit_sha = ((data.get("commit") or {}).get("sha") or "")[:7]
+        return True, f"✅ `{clean_name}` ကို `{branch}` ပေါ် commit တင်ပြီးပါပြီ (`{commit_sha}`)"
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        return False, f"GitHub commit failed ({e.code}): {err_body[:180]}"
+    except Exception as e:
+        return False, f"GitHub commit error: {e}"
+
+
+def handle_patch_command_dispatch(token: str, chat_id: int | str, text: str) -> None:
+    body = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ""
+    if not body.strip():
+        send_telegram(
+            token,
+            chat_id,
+            "Patch အသုံးပြုပုံ:\n"
+            "/patch sports_media.py | commit message\n"
+            "<<<<<<< SEARCH\nမူရင်း code\n=======\nအသစ်ပြင်မယ့် code\n>>>>>>> REPLACE",
+        )
+        return
+    first_line = body.splitlines()[0].strip()
+    header_parts = [x.strip() for x in first_line.split("|", 1)]
+    target_file = (header_parts[0] or "").strip().strip("`").lstrip("/")
+    if not target_file.endswith(".py") and f"{target_file}.py" in GITHUB_OPS_FILES:
+        target_file = f"{target_file}.py"
+    commit_msg = header_parts[1] if len(header_parts) > 1 and header_parts[1] else f"Patch {target_file}"
+    patch_body = body.split("\n", 1)[1] if "\n" in body else ""
+    hunks = _parse_patch_hunks(patch_body)
+    if not hunks:
+        send_telegram(token, chat_id, "❌ SEARCH / REPLACE (သို့မဟုတ် OLD / NEW) block ကို မှန်ကန်စွာ ထည့်ပေးပါရှင်")
+        return
+    ok_r, orig_content, sha, err_r = _fetch_github_file_with_sha(target_file)
+    if not ok_r:
+        send_telegram(token, chat_id, f"❌ {err_r}")
+        return
+    ok_apply, updated_content, apply_err = _apply_hunks_to_source(orig_content, hunks)
+    if not ok_apply:
+        send_telegram(token, chat_id, f"❌ {apply_err}")
+        return
+    orig_lines_cnt = max(1, len(orig_content.splitlines()))
+    new_lines_cnt = len(updated_content.splitlines())
+    if orig_lines_cnt >= 20 and new_lines_cnt < int(orig_lines_cnt * 0.5):
+        send_telegram(
+            token,
+            chat_id,
+            f"❌ Safety guard: Line count လျော့နည်းလွန်းနေပါတယ် ({orig_lines_cnt} → {new_lines_cnt} lines)",
+        )
+        return
+    if target_file.endswith(".py"):
+        import ast as _ast
+        try:
+            _ast.parse(updated_content)
+        except SyntaxError as se:
+            send_telegram(token, chat_id, f"❌ SyntaxError line {se.lineno}: {se.msg}\nCommit မတင်ပါဘူးရှင်။")
+            return
+    ok_c, msg_c = _commit_github_file(target_file, updated_content, commit_msg, sha=sha)
+    send_telegram(token, chat_id, msg_c if ok_c else f"❌ {msg_c}")
 
 
 def main() -> None:
@@ -722,6 +1062,16 @@ def main() -> None:
             db_line = f"🗄 {info_db} ({job_type}) queued" if ok_db else f"⚠️ DB skip: {info_db}"
             send_telegram(token, cq_chat_id, f"{db_line}\n{trig}")
             return
+        if cq_data.startswith("getfile:"):
+            target_fn = cq_data.split(":", 1)[1].strip()
+            ok_f, raw_bytes, info_f = _fetch_github_file_bytes(target_fn)
+            if not ok_f:
+                answer_callback(token, cq_id, "Read failed")
+                send_telegram(token, cq_chat_id, f"❌ {info_f}")
+                return
+            answer_callback(token, cq_id, f"Sending {target_fn}")
+            send_telegram_document(token, cq_chat_id, target_fn, raw_bytes, caption=f"📄 {info_f}")
+            return
 
     chat_id = payload.get("chat_id") or admin_id
     user_id = str(payload.get("user_id") or admin_id)
@@ -749,6 +1099,23 @@ def main() -> None:
         trig = trigger_sports_workflow()
         db_line = f"🗄 {info_db} (results_odds) queued" if ok_db else f"⚠️ DB skip: {info_db}"
         send_telegram(token, chat_id, f"{db_line}\n{trig}")
+    elif cmd_lower.startswith("/patch"):
+        handle_patch_command_dispatch(token, chat_id, text)
+    elif cmd_lower.startswith("/getfile"):
+        arg = text[8:].strip()
+        if arg:
+            ok_f, raw_bytes, info_f = _fetch_github_file_bytes(arg)
+            if not ok_f:
+                send_telegram(token, chat_id, f"❌ {info_f}")
+            else:
+                send_telegram_document(token, chat_id, arg.strip(), raw_bytes, caption=f"📄 {info_f}")
+        else:
+            send_telegram(
+                token,
+                chat_id,
+                "ဆွဲချလိုသည့် ဖိုင်ကို ရွေးပါရှင်:",
+                reply_markup=getfile_menu_markup(),
+            )
     elif cmd_lower.startswith("/sports"):
         body = text[7:].strip()
         if "|" in body:
