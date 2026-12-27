@@ -638,6 +638,8 @@ def _process_one_job(job: dict):
                 )
             full_msg = re.sub(r"\bMMT\s*-\s*(\d{4}-\d{2}-\d{2})\|\s*", r"MMT - \1 ", full_msg)
             full_msg = re.sub(r"\s*\((?:UTC|GMT|UK)[^)]*\)", "", full_msg, flags=re.I)
+            full_msg = re.sub(r"\s+အတွက်\s+ရဲ့\s+", " အတွက် ", full_msg)
+            full_msg = re.sub(r"(?m)^ရဲ့ခန့်မှန်းရလဒ်:", "ခန့်မှန်းရလဒ်:", full_msg)
             if mode == "predictions" and hook_seed:
                 clean_hook_top = hook_seed.rstrip(":： ").strip()
                 if not full_msg.startswith(clean_hook_top):
@@ -1214,6 +1216,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
 
 
 
