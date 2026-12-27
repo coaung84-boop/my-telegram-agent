@@ -6,6 +6,8 @@ on:
     - cron: "30 0 * * *"
     # 18:00 MMT (11:30 UTC) — Daily pre-match odds cache
     - cron: "30 11 * * *"
+    # 21:00 MMT (14:30 UTC) — Refresh unstarted pre-match odds
+    - cron: "30 14 * * *"
     # Every 15 minutes — RSS breaking / queued jobs / live poll
     - cron: "*/15 * * * *"
   workflow_dispatch:
