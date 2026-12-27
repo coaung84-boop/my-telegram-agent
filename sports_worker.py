@@ -39,6 +39,8 @@ from sports_data import (
     _normalize_odds_match_key,
     _cache_prematch_odds,
     _load_cached_prematch_odds,
+    _load_tracked_prematch_odds_rows,
+    _is_match_started_mmt,
     _collect_sports_bundle,
     FB_PAGE_ID,
     FB_PAGE_ACCESS_TOKEN,
@@ -534,13 +536,19 @@ def _process_one_job(job: dict):
 
             if not has_real_res and not force_post:
                 skip_note = f"⏭️ Skipped daily results_odds ({yest_key} -> {cur_key}): ယမန်နေ့ ({yest_key}) သတ်မှတ်အချိန်အတွင်း ပြီးဆုံးသည့် ပွဲရလဒ် မရှိသဖြင့် FB ပေါ် မတင်ပါ။"
+                diag_reason = (
+                    f"No finished match results in MMT window "
+                    f"(fd={has_verified_fd_match}, ts={has_tipsomatic_score_line}, "
+                    f"fmt={has_formatted_match_line}, no_phr={no_match_phrasing}, "
+                    f"tracked_odds={len(_load_tracked_prematch_odds_rows([yest_key, cur_key]))})"
+                )
                 supabase.table("sports_media_jobs").update({
                     "status": "skipped",
                     "updated_at": _now_mm_dt().isoformat(),
                     "source_bundle": bundle,
                     "draft_message": full_msg,
                     "output_facebook": full_msg,
-                    "error_log": "No finished match results in MMT window",
+                    "error_log": diag_reason[:300],
                     "delivered": False,
                 }).eq("id", job_id).execute()
                 if notify_token and target_chat:
@@ -983,8 +991,7 @@ def _poll_tracked_live_matches():
 
 
 _LAST_DAILY_RESULTS_DATE = ""
-_LAST_PREMATCH_ODDS_POLL_TS = 0.0
-_PREMATCH_ODDS_INTERVAL_SEC = 9 * 3600
+_LAST_ODDS_SLOT_KEY = ""
 
 
 def _cleanup_old_prematch_odds_3d():
@@ -997,30 +1004,91 @@ def _cleanup_old_prematch_odds_3d():
         print(f"[sports_worker] Cleanup RPC warning: {e}", flush=True)
 
 
+def _refresh_unstarted_prematch_odds_for_date(d_str: str, now_mm: datetime, source_tag: str) -> int:
+    blob = _fetch_tipsomatic_day_odds(d_str, league_hint="European Football")
+    if not blob:
+        return 0
+    saved = _cache_prematch_odds(
+        d_str,
+        blob,
+        competition="European Football",
+        source=source_tag,
+        preserve_existing=False,
+    )
+    # Also refresh odds for existing unstarted rows (kickoff_mmt > now_mm and not is_finished)
+    try:
+        res = (
+            supabase.table("sports_prematch_odds")
+            .select("match_key, kickoff_mmt, is_finished, ft_score")
+            .eq("match_date", d_str)
+            .limit(120)
+            .execute()
+        )
+        rows = res.data or []
+        by_key = {}
+        for ln in blob.splitlines():
+            odds_m = re.findall(r"\b(\d+\.\d{2})\b", ln)
+            if len(odds_m) < 3:
+                continue
+            head = re.split(r"\b\d+\.\d{2}\b", ln, maxsplit=1)[0]
+            tm = re.search(r"([A-Za-z0-9 .\'\-]{2,35}?)\s+vs\s+([A-Za-z0-9 .\'\-]{2,35})", head, re.I)
+            if tm:
+                mk = _normalize_odds_match_key(tm.group(1), tm.group(2))
+                by_key[mk] = (odds_m[0], odds_m[1], odds_m[2], ln)
+        refreshed = 0
+        for r in rows:
+            if r.get("is_finished") or (r.get("ft_score") or "").strip():
+                continue
+            if _is_match_started_mmt(r.get("kickoff_mmt"), now_mm):
+                continue
+            mk = r.get("match_key")
+            if mk in by_key:
+                o1, ox, o2, raw_l = by_key[mk]
+                supabase.table("sports_prematch_odds").update({
+                    "odds_1": o1,
+                    "odds_x": ox,
+                    "odds_2": o2,
+                    "raw_odds_text": raw_l[:240],
+                    "source": source_tag,
+                    "updated_at": now_mm.isoformat(),
+                }).eq("match_date", d_str).eq("match_key", mk).execute()
+                refreshed += 1
+        return saved + refreshed
+    except Exception as e:
+        print(f"[sports_worker] Odds refresh warning ({d_str}): {e}", flush=True)
+        return saved
+
+
 def _poll_prematch_odds_cache():
-    global _LAST_PREMATCH_ODDS_POLL_TS
+    global _LAST_ODDS_SLOT_KEY
     if not supabase:
         return
-    now_mono = time.monotonic()
-    if _LAST_PREMATCH_ODDS_POLL_TS and (now_mono - _LAST_PREMATCH_ODDS_POLL_TS) < _PREMATCH_ODDS_INTERVAL_SEC:
-        return
-    _LAST_PREMATCH_ODDS_POLL_TS = now_mono
-
     now_mm = _now_mm_dt()
+    # Scheduled slots: 18:00 MMT initial collect, 21:00 MMT unstarted odds refresh
+    if now_mm.hour == 18 and now_mm.minute < 15:
+        slot = "1800"
+        preserve = True
+    elif now_mm.hour == 21 and now_mm.minute < 15:
+        slot = "2100"
+        preserve = False
+    else:
+        return
+
+    slot_key = f"{now_mm.strftime('%Y-%m-%d')}_{slot}"
+    if _LAST_ODDS_SLOT_KEY == slot_key:
+        return
+    _LAST_ODDS_SLOT_KEY = slot_key
+
     cur_d = now_mm.strftime("%Y-%m-%d")
     tom_d = (now_mm + timedelta(days=1)).strftime("%Y-%m-%d")
     for d_str in (cur_d, tom_d):
-        blob = _fetch_tipsomatic_day_odds(d_str, league_hint="European Football")
-        if blob:
-            saved = _cache_prematch_odds(
-                d_str,
-                blob,
-                competition="European Football",
-                source="tipsomatic_9h",
-                preserve_existing=False,
-            )
-            if saved:
-                print(f"[sports_worker] Pre-cached {saved} new/open match/odds rows for {d_str}", flush=True)
+        if preserve:
+            blob = _fetch_tipsomatic_day_odds(d_str, league_hint="European Football")
+            saved = _cache_prematch_odds(d_str, blob, competition="European Football", source="tipsomatic_1800", preserve_existing=True) if blob else 0
+        else:
+            saved = _refresh_unstarted_prematch_odds_for_date(d_str, now_mm, "tipsomatic_2100")
+        if saved:
+            print(f"[sports_worker] [{slot_key}] Cached/refreshed {saved} odds rows for {d_str}", flush=True)
 
 
 def _poll_daily_results_odds():
