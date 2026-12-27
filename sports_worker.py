@@ -955,7 +955,13 @@ def _poll_tracked_live_matches():
             if not combined_snap:
                 continue
 
+            kick_m = re.search(r"MMT\s*-\s*(\d{4}-\d{2}-\d{2})\s+([01]?\d|2[0-3]):([0-5]\d)", combined_snap)
+            if kick_m:
+                k_dt = datetime.strptime(f"{kick_m.group(1)} {kick_m.group(2)}:{kick_m.group(3)}", "%Y-%m-%d %H:%M").replace(tzinfo=MM_TZ)
+                if k_dt > now_mm + timedelta(minutes=15):
+                    continue
             new_msg, gen_sig, gen_fin = _build_live_update_message(topic_lbl, combined_snap, prev_msg=prev_msg)
+            new_msg = re.sub(r"MMT\s*-\s*(\d{4}-\d{2}-\d{2})\|\s*", r"MMT - \1 ", new_msg or "")
             if not new_msg:
                 continue
 
@@ -1181,3 +1187,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
