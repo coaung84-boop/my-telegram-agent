@@ -547,12 +547,51 @@ def _lock_finished_prematch_odds(match_date: str, finished_results: list[dict]) 
             print(f"[sports_worker] Lock warning ({match_date} {m_key}): {e}", flush=True)
     return locked
 
+def _parse_kickoff_to_mmt(text_line: str, fallback_date: str, src_offset_hours: int = 0) -> str | None:
+    if not text_line:
+        return None
+    m_mmt = re.search(r"\b(\d{4}-\d{2}-\d{2})\s+([01]?\d|2[0-3]):([0-5]\d)\s*MMT\b", text_line)
+    if m_mmt:
+        try:
+            dt = datetime.strptime(
+                f"{m_mmt.group(1)} {int(m_mmt.group(2)):02d}:{m_mmt.group(3)}",
+                "%Y-%m-%d %H:%M",
+            ).replace(tzinfo=MM_TZ)
+            return dt.isoformat()
+        except ValueError:
+            pass
+    m_hm = re.search(r"\[([01]?\d|2[0-3]):([0-5]\d)\]|\b([01]?\d|2[0-3]):([0-5]\d)\b", text_line)
+    if m_hm:
+        hh = int(m_hm.group(1) or m_hm.group(3))
+        mm = int(m_hm.group(2) or m_hm.group(4))
+        src_tz = timezone(timedelta(hours=src_offset_hours))
+        try:
+            dt = datetime.strptime(f"{fallback_date} {hh:02d}:{mm:02d}", "%Y-%m-%d %H:%M").replace(tzinfo=src_tz)
+            return dt.astimezone(MM_TZ).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def _is_match_started_mmt(kickoff_mmt_raw: str | None, now_mm: datetime | None = None) -> bool:
+    if not kickoff_mmt_raw:
+        return False
+    now_ref = now_mm or _now_mm_dt()
+    try:
+        dt = datetime.fromisoformat(str(kickoff_mmt_raw).replace("Z", "+00:00"))
+        dt_mm = dt.replace(tzinfo=MM_TZ) if dt.tzinfo is None else dt.astimezone(MM_TZ)
+        return dt_mm <= now_ref
+    except Exception:
+        return False
+
+
 def _cache_prematch_odds(
     match_date: str,
     text_blob: str,
     competition: str = "",
     source: str = "tipsomatic",
     preserve_existing: bool = True,
+    src_offset_hours: int = 0,
 ) -> int:
     if not supabase or not match_date or not text_blob:
         return 0
@@ -579,6 +618,7 @@ def _cache_prematch_odds(
         if not m_key or m_key in seen_keys:
             continue
         seen_keys.add(m_key)
+        kickoff_iso = _parse_kickoff_to_mmt(ln, match_date, src_offset_hours=src_offset_hours)
         row = {
             "match_date": match_date,
             "match_key": m_key[:120],
@@ -588,6 +628,7 @@ def _cache_prematch_odds(
             "odds_1": o1,
             "odds_x": ox,
             "odds_2": o2,
+            "kickoff_mmt": kickoff_iso,
             "raw_odds_text": f"{home_t} vs {away_t}: {o1} / {ox} / {o2}".strip(": ")[:240],
             "source": source,
             "updated_at": now_iso,
@@ -595,7 +636,7 @@ def _cache_prematch_odds(
         try:
             existing = (
                 supabase.table("sports_prematch_odds")
-                .select("match_key, is_finished, ft_score, odds_1, odds_x, odds_2")
+                .select("match_key, is_finished, ft_score, kickoff_mmt, odds_1, odds_x, odds_2")
                 .eq("match_date", match_date)
                 .eq("match_key", row["match_key"])
                 .limit(1)
@@ -603,8 +644,8 @@ def _cache_prematch_odds(
             )
             if existing.data:
                 ex_row = existing.data[0]
-                if ex_row.get("is_finished") or (ex_row.get("ft_score") or "").strip():
-                    # ကန်ပြီးသားပွဲ -> pre-match odds ကို လုံးဝ overwrite မလုပ်ပါ
+                ex_kickoff = ex_row.get("kickoff_mmt") or kickoff_iso
+                if ex_row.get("is_finished") or (ex_row.get("ft_score") or "").strip() or _is_match_started_mmt(ex_kickoff):
                     continue
                 if preserve_existing and ex_row.get("odds_1") and ex_row.get("odds_x") and ex_row.get("odds_2"):
                     continue
@@ -1546,3 +1587,29 @@ def _mark_seen_breaking(item: dict, dedup_key: str, job_id=None):
 
 
 
+
+
+def _load_tracked_prematch_odds_rows(match_dates: list[str], limit: int = 80) -> list[dict]:
+    if not supabase or not match_dates:
+        return []
+    out: list[dict] = []
+    seen = set()
+    for d in match_dates:
+        if not d:
+            continue
+        try:
+            res = (
+                supabase.table("sports_prematch_odds")
+                .select("match_date, match_key, competition, home_team, away_team, odds_1, odds_x, odds_2, kickoff_mmt, ft_score, is_finished")
+                .eq("match_date", d)
+                .limit(limit)
+                .execute()
+            )
+            for r in (res.data or []):
+                k = f"{r.get('match_date')}|{r.get('match_key')}"
+                if k not in seen:
+                    seen.add(k)
+                    out.append(r)
+        except Exception:
+            pass
+    return out
