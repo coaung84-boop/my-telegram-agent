@@ -824,12 +824,13 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     if cur:
         lines_h.append(cur)
 
-    y_h = badge_y0 + bh + 30
+    y_h = target_h - 138
     for ln in lines_h[:2]:
         lw, lh = _measure_text_box(odraw, ln, f_hook)
-        odraw.rounded_rectangle([32, y_h - 6, 56 + lw, y_h + lh + 10], radius=10, fill=(10, 15, 26, 225), outline=(*accent, 190), width=2)
+        box_w = min(target_w - 64, 56 + lw)
+        odraw.rounded_rectangle([32, y_h - 6, 32 + box_w, y_h + lh + 10], radius=10, fill=(7, 11, 18, 242), outline=(*accent, 220), width=2)
         odraw.text((44, y_h), ln, font=f_hook, fill=(254, 240, 138, 255))
-        y_h += lh + 22
+        y_h += lh + 18
 
     if spot.get("home") and spot.get("away"):
         sub_pill = f"{spot['home']} vs {spot['away']}"
@@ -849,6 +850,8 @@ def _clean_sports_output_text(text: str) -> str:
     txt = re.sub(r"\s*\[(?:Verified|Deduced|Unverified)\]\s*", " ", txt, flags=re.IGNORECASE)
     txt = re.sub(r"[\u0E00-\u0E7F]+", "", txt)
     txt = re.sub(r"[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF]+", "", txt)
+    txt = re.sub(r"စტטיအရ", "Stats အရ", txt)
+    txt = re.sub(r"(?m)^(\s*•?\s*)ခန့်မှန်းရလဒ်:", r"\1ခန့်မှန်းရလဒ်:", txt)
     txt = re.sub(r"\b([A-Za-z][A-Za-z0-9 .'\-]+?)\s*\(\1\)", r"\1", txt)
     replacements = {
         "တိုက်ရိုက်ထုတ်လွှင့်မှု": "Broadcast",
@@ -1065,6 +1068,8 @@ Platform ညွှန်ကြားချက်:
         "youtube": content_text if target_platform == "youtube" else "",
         "media_prompts": media_prompts,
     }
+
+
 
 
 
