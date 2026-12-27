@@ -73,6 +73,7 @@ from sports_media import (
     _BAD_SPORTS_KEYS,
     _call_sports_ai,
     _build_live_update_message,
+    _generate_engaging_short_hook,
     _load_graphic_font,
     _find_topic_image_urls,
     _build_branded_graphic_bytes,
@@ -606,17 +607,25 @@ def _process_one_job(job: dict):
                 if notify_token and target_chat:
                     _send_telegram_text(notify_token, target_chat, f"❌ Auto-Publish FB Failed (Job #{job_id}): {fb_info}")
         elif single_platform == "facebook":
-            first_hook = next(
-                (
-                    ln.strip()
-                    for ln in body_txt.splitlines()
-                    if ln.strip()
-                    and not ln.strip().startswith("#")
-                    and not ln.strip().startswith("http")
-                ),
-                topic,
-            )
-            photo_bytes = _prepare_post_photo_bytes(topic, mode, hook_line=first_hook) if mode != "live" else b""
+            ctx_blob = ""
+            if isinstance(bundle, dict):
+                ctx_blob = f"{bundle.get('livescore') or ''}\n{bundle.get('extra') or ''}"[:3000]
+            if mode == "predictions":
+                hook_seed = _generate_engaging_short_hook(topic, mode, context_blob=ctx_blob)
+            else:
+                hook_seed = next(
+                    (
+                        ln.strip()
+                        for ln in body_txt.splitlines()
+                        if ln.strip()
+                        and not ln.strip().startswith("#")
+                        and not ln.strip().startswith("http")
+                    ),
+                    topic,
+                )
+            full_msg = re.sub(r"\bMMT\s*-\s*(\d{4}-\d{2}-\d{2})\|\s*", r"MMT - \1 ", full_msg)
+            full_msg = re.sub(r"\s*\((?:UTC|GMT|UK)[^)]*\)", "", full_msg, flags=re.I)
+            photo_bytes = _prepare_post_photo_bytes(topic, mode, hook_line=hook_seed) if mode != "live" else b""
             photo_b64 = base64.b64encode(photo_bytes).decode("ascii") if photo_bytes else None
             update_payload = {
                 "status": "pending_approval",
@@ -1187,5 +1196,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
 
 
