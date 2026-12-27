@@ -680,7 +680,7 @@ def menu_text() -> str:
         "- /sports : Sports Worker workflow ခေါ်ရန်\n"
         "- /results : ယမန်နေ့ ရလဒ်နဲ့ ဈေးကွက် ခေါ်ရန်\n"
         "- /getfile : GitHub ဖိုင်စာရင်းရွေးပြီး ဆွဲချရန်\n"
-        "- /patch <file> : GitHub ဖိုင် SEARCH/REPLACE patch တင်ရန်"
+        "- /patch <file> : GitHub ဖိုင် SEARCH/REPLACE patch တင်ရန် (dispatch)"
     )
 
 
@@ -1148,3 +1148,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
