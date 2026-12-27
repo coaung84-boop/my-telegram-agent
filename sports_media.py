@@ -638,50 +638,23 @@ def _extract_topic_spotlight_entities(topic: str, context_blob: str = "") -> dic
     clean_topic = re.sub(r"[|]+", " ", clean_topic)
     clean_topic = re.sub(r"\s+", " ", clean_topic).strip()
 
-    bad_names = {
-        "mls1", "liga1", "serie b", "ligue 2", "premier league",
-        "la liga", "bundesliga", "serie a", "champions league",
-        "europa league", "conference league", "england", "spain", "italy", "germany",
-    }
+    m_topic = re.search(
+        r"([A-Za-z][A-Za-z0-9 .\'\-&]{2,28}?)\s+(?:vs\.?|v\.?|နှင့်)\s+([A-Za-z][A-Za-z0-9 .\'\-&]{2,28})",
+        clean_topic,
+        flags=re.I,
+    )
+    if m_topic:
+        return {
+            "home": m_topic.group(1).strip(),
+            "away": m_topic.group(2).strip(),
+            "o1": None,
+            "ox": None,
+            "o2": None,
+            "league": clean_topic,
+        }
 
-    matches = []
-    scan_sources = [clean_topic]
-    if context_blob:
-        # Only scan lines from context_blob that share at least one meaningful word with clean_topic
-        t_words = [w.lower() for w in re.findall(r"[A-Za-z]{4,}", clean_topic) if w.lower() not in bad_names]
-        if t_words:
-            filt_lines = [
-                ln for ln in context_blob.splitlines()
-                if any(w in ln.lower() for w in t_words)
-            ]
-            if filt_lines:
-                scan_sources.append("\n".join(filt_lines[:25]))
-
-    for src in scan_sources:
-        for m in re.finditer(
-            r"(?:^|[\n•\-📌🔹]\s*)([A-Za-z][A-Za-z0-9 .\'\-&]{2,26}?)\s+(?:vs\.?|v\.?|နှင့်)\s+([A-Za-z][A-Za-z0-9 .\'\-&]{2,26}?)(?:[^\n\d]{0,50}(\d+\.\d{2})\s*[/=,\s]+\s*(\d+\.\d{2})\s*[/=,\s]+\s*(\d+\.\d{2}))?",
-            src,
-            flags=re.I | re.M,
-        ):
-            h_t = re.sub(r"^(?:MMT[:\-\s]*\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?\s*)", "", m.group(1).strip(), flags=re.I)
-            a_t = re.sub(r"\s*\(.*?\)\s*$", "", m.group(2).strip())
-            if not h_t or not a_t or h_t.lower() == a_t.lower():
-                continue
-            if h_t.lower() in bad_names or a_t.lower() in bad_names:
-                continue
-            o1 = float(m.group(3)) if m.group(3) else None
-            ox = float(m.group(4)) if m.group(4) else None
-            o2 = float(m.group(5)) if m.group(5) else None
-            spread = abs(o1 - o2) if (o1 is not None and o2 is not None) else 0.0
-            matches.append((spread, h_t, a_t, o1, ox, o2))
-        if matches:
-            break
-
-    if matches:
-        matches.sort(key=lambda x: x[0], reverse=True)
-        _, h_t, a_t, o1, ox, o2 = matches[0]
-        return {"home": h_t, "away": a_t, "o1": o1, "ox": ox, "o2": o2, "league": clean_topic}
-
+    return {"home": "", "away": "", "o1": None, "ox": None, "o2": None, "league": clean_topic or "Football"}
+    
     parts = re.split(r"\bvs?\.?\b", clean_topic, maxsplit=1, flags=re.I)
     h_t = parts[0].strip() if parts else (clean_topic or "Football")
     a_t = parts[1].strip() if len(parts) > 1 and len(parts[1].strip()) > 3 else ""
@@ -739,6 +712,9 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
         for t in re.findall(r"[A-Za-z0-9]{3,}", f"{spot.get('home') or ''} {spot.get('away') or ''} {spot.get('league') or ''}")
         if t.lower() not in ("the", "and", "for", "with", "today", "tomorrow", "predictions", "prediction", "football", "league", "cup", "match")
     ]
+
+    if mode_norm == "predictions" and not (spot.get("home") and spot.get("away")):
+        return _build_branded_graphic_bytes(topic, mode_norm)
 
     use_tavily_img = os.getenv("SPORTS_PHOTO_USE_TAVILY", "0").strip().lower() in ("1", "true", "yes")
     main_url = _find_topic_image_urls(spot.get("home") or topic, mode_norm)[0] if use_tavily_img else ""
@@ -960,7 +936,7 @@ def _build_media_package(topic: str, platforms: list[str], bundle: dict, mode: s
             f"today ခေါ်ရင် ယနေ့ ({today_mm}) ညဦး/ညနက်ပွဲများနှင့် နောက်တစ်နေ့ ({tomorrow_mm}) မနက်အစောပိုင်းပွဲများကို တစ်စုတည်း ပေါင်းဖော်ပြပါ။ "
             f"tomorrow ခေါ်ရင် နောက်တစ်နေ့ ({tomorrow_mm}) ညဦး/ညနက်ပွဲများနှင့် ၎င်း၏နောက်တစ်နေ့ မနက်အစောပိုင်းပွဲများကို တစ်စုတည်း ပေါင်းဖော်ပြပါ။ "
             f"[MMT_DATE] tag နှင့် kickoff time မသေချာသော row များကို မရောပါနှင့်။ "
-            f"ကန်ပြီးသား FT / Full Time ရလဒ်များကို ဖြုတ်ပြီး MMT kickoff time အစဉ်လိုက် (ညဦး -> ညနက် -> မနက်အစော) စီရေးပါ။ "
+            f"ကန်ပြီးသား FT / Full Time ရလဒ်များကို ဖြုတ်ပြီး သက်ဆိုင်ရာ ပြိုင်ပွဲ/ရက်စွဲအတွင်း တွေ့ရှိသမျှ ပွဲစဉ်အားလုံးကို မချန်ဘဲ MMT kickoff time အစဉ်လိုက် (ညဦး -> ညနက် -> မနက်အစော) စီရေးပါ။ ပွဲချိန်များကို မြန်မာစံတော်ချိန် (MMT +06:30) သို့ တိတိကျကျ ပြောင်းရေးပါ (source ထဲ [MMT - YYYY-MM-DD HH:MM] ပါလျှင် ထိုအတိုင်းသုံးပါ)။ "
             "သုံးသပ်ချက် အရှည်ကြီးများ မရေးဘဲ ပွဲစဉ်တစ်ခုချင်းစီအတွက် ဈေးနှင့် stats အခြေခံကို ရှေ့တန်းတင်၍ team news / form-motivation / in-game plan / pundit မှတ်ချက်များကို ပေါင်းစပ်ပြီး ၂ ကြောင်းခန့် တိုတိုတုတ်တုတ် ထိမိစွာ ရေးပါ (ဒေတာအဟောင်း/မသေချာသော သတင်းအဟောင်းများကို မသုံးပါနှင့်)။ "
             "TipsomaticStats / Tipsomatic-Direct / Odds-Preview ထဲက Goals For/Against, Average Scored/Conceded, W/D/L, Over/Under, BTTS နှင့် 1X2 ဈေးကိန်းဂဏန်းများကို အဓိက အခြေခံ (primary anchor) အဖြစ် ဦးစားပေး ခန့်မှန်းပါ။ ထို့နောက် Latest-TeamNews ထဲက ဒဏ်ရာရ/ပွဲပယ်/လူစာရင်း/နောက်ဆုံးရသတင်းများနှင့် နောက်ဆုံးပွဲရလဒ်များကြောင့် ဖြစ်လာသော team balance နဲ့ motivation၊ နည်းပြ၏ in-game plan / substitution အလားအလာ၊ လက်ရှိခြေစွမ်းနှင့် pundit/analyst မှတ်ချက်များကို ပေါင်းစပ်ချိန်ထိုးပြီး အနိုင်အရှုံး/ရလဒ်ကို ပိုခိုင်မာစွာ သုံးသပ်ပါ။ (ဤအချက်များကိုအခြေခံကာ ပိုမိုခွဲခြမ်းစိတ်ဖြာပြီး သင်၏ခန့်မှန်းချက်ကို ဖော်ပြပါ။)။ "
             "ပွဲစဉ်တိုင်းတွင် 'ဈေး:' ဟု ဖော်ပြပါ (Tipsomatic-Direct သို့မဟုတ် အခြား data ထဲ ပွဲစဉ်ဘေးတွင် 1X2 decimal/fractional odds သို့မဟုတ် win probability / bookmaker favorite ပါလျှင် Home / Draw / Away ဖြင့် တိတိကျကျ ဖော်ပြပါ၊ data ထဲ မည်သည့် ဈေးဂဏန်းမျှ မပါမှသာ 'ဒေတာထဲ ဈေး မတွေ့ရှိပါ' ဟု ရေးပြီး ရှိသည့် ခြေစွမ်း/အခြေအနေကိုသာ နှိုင်းယှဉ်ပါ)၊ ထို့နောက် "
