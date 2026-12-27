@@ -918,6 +918,21 @@ def _poll_breaking_news():
 _LAST_LIVE_POLL_TS = 0.0
 
 
+def _update_fb_post_text(post_id: str, message: str) -> bool:
+    if not (post_id and message and FB_PAGE_ACCESS_TOKEN):
+        return False
+    try:
+        r = requests.post(
+            f"https://graph.facebook.com/v21.0/{post_id}",
+            data={"message": message, "access_token": FB_PAGE_ACCESS_TOKEN},
+            timeout=15,
+        )
+        return r.status_code == 200
+    except Exception as e:
+        print(f"[sports_worker] FB edit warning ({post_id}): {e}", flush=True)
+        return False
+
+
 def _poll_tracked_live_matches():
     global _LAST_LIVE_POLL_TS
     if not supabase or not FB_PAGE_ID or not FB_PAGE_ACCESS_TOKEN:
@@ -1214,6 +1229,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
 
 
 
