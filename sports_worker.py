@@ -73,7 +73,6 @@ from sports_media import (
     _BAD_SPORTS_KEYS,
     _call_sports_ai,
     _build_live_update_message,
-    _generate_engaging_short_hook,
     _build_topic_hook_line,
     _load_graphic_font,
     _find_topic_image_urls,
