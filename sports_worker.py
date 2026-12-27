@@ -607,9 +607,22 @@ def _process_one_job(job: dict):
                 if notify_token and target_chat:
                     _send_telegram_text(notify_token, target_chat, f"❌ Auto-Publish FB Failed (Job #{job_id}): {fb_info}")
         elif single_platform == "facebook":
-            ctx_blob = ""
+            ctx_blob = (body_txt or "")[:2000]
             if isinstance(bundle, dict):
-                ctx_blob = f"{bundle.get('livescore') or ''}\n{bundle.get('extra') or ''}"[:3000]
+                ls_txt = str(bundle.get("livescore") or "")
+                topic_tokens = [
+                    t.lower()
+                    for t in re.findall(r"[A-Za-z0-9]{3,}", topic or "")
+                    if t.lower() not in ("today", "tomorrow", "predictions", "prediction", "preview", "post", "fb", "facebook")
+                ]
+                matched_lines = [
+                    ln.strip()
+                    for ln in ls_txt.splitlines()
+                    if ln.strip() and any(tok in ln.lower() for tok in topic_tokens)
+                ]
+                if matched_lines:
+                    ctx_blob = f"{ctx_blob}\n" + "\n".join(matched_lines[:25])
+                ctx_blob = ctx_blob[:3000]
             if mode == "predictions":
                 hook_seed = _generate_engaging_short_hook(topic, mode, context_blob=ctx_blob)
             else:
@@ -1201,6 +1214,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
 
 
 
