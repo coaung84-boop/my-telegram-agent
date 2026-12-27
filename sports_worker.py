@@ -74,6 +74,7 @@ from sports_media import (
     _call_sports_ai,
     _build_live_update_message,
     _generate_engaging_short_hook,
+    _build_topic_hook_line,
     _load_graphic_font,
     _find_topic_image_urls,
     _build_branded_graphic_bytes,
@@ -607,11 +608,24 @@ def _process_one_job(job: dict):
                 if notify_token and target_chat:
                     _send_telegram_text(notify_token, target_chat, f"❌ Auto-Publish FB Failed (Job #{job_id}): {fb_info}")
         elif single_platform == "facebook":
-            ctx_blob = ""
+            ctx_blob = (body_txt or "")[:2000]
             if isinstance(bundle, dict):
-                ctx_blob = f"{bundle.get('livescore') or ''}\n{bundle.get('extra') or ''}"[:3000]
+                ls_txt = str(bundle.get("livescore") or "")
+                t_tokens = [
+                    t.lower()
+                    for t in re.findall(r"[A-Za-z0-9]{3,}", topic or "")
+                    if t.lower() not in ("today", "tomorrow", "predictions", "prediction", "preview", "post", "fb", "facebook")
+                ]
+                matched_lines = [
+                    ln.strip()
+                    for ln in ls_txt.splitlines()
+                    if ln.strip() and any(tok in ln.lower() for tok in t_tokens)
+                ]
+                if matched_lines:
+                    ctx_blob = f"{ctx_blob}\n" + "\n".join(matched_lines[:20])
+                ctx_blob = ctx_blob[:3000]
             if mode == "predictions":
-                hook_seed = _generate_engaging_short_hook(topic, mode, context_blob=ctx_blob)
+                hook_seed = _build_topic_hook_line(topic, mode, context_blob=ctx_blob)
             else:
                 hook_seed = next(
                     (
@@ -625,6 +639,13 @@ def _process_one_job(job: dict):
                 )
             full_msg = re.sub(r"\bMMT\s*-\s*(\d{4}-\d{2}-\d{2})\|\s*", r"MMT - \1 ", full_msg)
             full_msg = re.sub(r"\s*\((?:UTC|GMT|UK)[^)]*\)", "", full_msg, flags=re.I)
+            full_msg = re.sub(r"\s+အတွက်\s+ရဲ့\s+", " အတွက် ", full_msg)
+            full_msg = re.sub(r"(?m)^(\s*[•\-]?\s*)ရဲ့ခန့်မှန်းရလဒ်:", r"\1ခန့်မှန်းရလဒ်:", full_msg)
+            if mode == "predictions" and hook_seed:
+                top_hook = hook_seed.rstrip(":： ").strip()
+                if not full_msg.startswith(top_hook):
+                    full_msg = re.sub(r"^[^\n]*မှန်မယ်ထင်လဲ\??\s*\n*", "", full_msg)
+                    full_msg = f"{top_hook}\n\n{full_msg}".strip()
             photo_bytes = _prepare_post_photo_bytes(topic, mode, hook_line=hook_seed) if mode != "live" else b""
             photo_b64 = base64.b64encode(photo_bytes).decode("ascii") if photo_bytes else None
             update_payload = {
