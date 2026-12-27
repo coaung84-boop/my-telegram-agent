@@ -1323,6 +1323,58 @@ def _normalize_live_match_key(topic: str) -> str:
     clean = re.sub(r"\s+", " ", clean).strip()
     return clean[:120]
 
+
+def _build_live_checkpoint_payload(match_data: dict, stage: str = "KO") -> dict:
+    m = match_data or {}
+    mid = m.get("id")
+    h_name = ((m.get("homeTeam") or {}).get("name") or (m.get("homeTeam") or {}).get("shortName") or "Home").strip()
+    a_name = ((m.get("awayTeam") or {}).get("name") or (m.get("awayTeam") or {}).get("shortName") or "Away").strip()
+    comp = ((m.get("competition") or {}).get("name") or "Football").strip()
+    sc = m.get("score") or {}
+    ht = sc.get("halfTime") or {}
+    ft = sc.get("fullTime") or {}
+    h_ht, a_ht = ht.get("home"), ht.get("away")
+    h_ft, a_ft = ft.get("home"), ft.get("away")
+    detail_txt = _fetch_football_data_match_events(mid) if mid else ""
+    goal_lines = [ln for ln in detail_txt.splitlines() if ln.strip().startswith("- ⚽") or ln.strip().startswith("- 🟥")]
+    return {
+        "match_id": mid,
+        "stage": stage,
+        "competition": comp,
+        "home": h_name,
+        "away": a_name,
+        "ht_score": f"{h_ht}-{a_ht}" if (h_ht is not None and a_ht is not None) else "",
+        "ft_score": f"{h_ft}-{a_ft}" if (h_ft is not None and a_ft is not None) else "",
+        "events": goal_lines,
+    }
+
+
+def _format_live_checkpoint_fb_post(payload: dict, kickoff_mmt: str = "") -> str:
+    p = payload or {}
+    comp = p.get("competition") or "Football"
+    home = p.get("home") or "Home"
+    away = p.get("away") or "Away"
+    stage = (p.get("stage") or "KO").upper()
+    ht_s = p.get("ht_score") or "-"
+    ft_s = p.get("ft_score") or "-"
+    events = p.get("events") or []
+
+    lines = [f"🔴 LIVE TRACKER | {comp}", f"{home} vs {away}"]
+    if kickoff_mmt:
+        lines.append(f"• ပွဲစချိန် (MMT): {kickoff_mmt}")
+    if stage == "KO":
+        lines.append("• အခြေအနေ: ပွဲစတင်ပါပြီ (KO)")
+    elif stage == "HT":
+        lines.append(f"• ပထမပိုင်းပြီးချိန် (HT): {home} {ht_s} {away}")
+    else:
+        lines.append(f"• ပထမပိုင်းပြီးချိန် (HT): {ht_s}")
+        lines.append(f"• ပွဲပြီးချိန် (FT): {home} {ft_s} {away}")
+
+    if events:
+        lines.append("• ဂိုးနှင့် မှတ်တမ်းများ:")
+        lines.extend(events[:12])
+    return "\n".join(lines).strip()
+
 _BREAKING_RSS_FEEDS = [
     ("BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml"),
     ("Sky Sports", "https://www.skysports.com/rss/11095"),
@@ -1643,6 +1695,8 @@ def _load_tracked_prematch_odds_rows(match_dates: list[str], limit: int = 80) ->
         except Exception:
             pass
     return out
+
+
 
 
 
