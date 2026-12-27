@@ -6,9 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       text:
-        description: "Test command (e.g. /menu, /ping, /tasks, /sports)"
+        description: "Test command (e.g. /menu, /ping, /tasks, /sports, /getfile)"
         required: true
         default: "/menu"
+
+permissions:
+  contents: write
+  actions: write
 
 jobs:
   handle-command:
@@ -41,6 +45,8 @@ jobs:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
           GH_PAT: ${{ secrets.GH_PAT }}
+          GITHUB_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          GITHUB_REPO: ${{ github.repository }}
           PAYLOAD_JSON: ${{ toJson(github.event.client_payload) }}
           MANUAL_TEXT: ${{ github.event.inputs.text }}
         run: python dispatch_runner.py
