@@ -421,13 +421,9 @@ def _build_branded_graphic_bytes(topic: str, mode: str) -> bytes:
         draw.text((64, y_cursor), ln, font=f_title, fill=(248, 250, 252, 255))
         y_cursor += 72
 
-    draw.rounded_rectangle([64, h - 116, 196, h - 108], radius=4, fill=(*accent, 240))
-    desk_txt = "MMT Sports Desk"
-    dw, _ = _measure_text_box(draw, desk_txt, f_sub)
-    draw.rounded_rectangle([56, h - 98, 286, h - 54], radius=8, fill=(15, 23, 42, 220))
-    draw.text((70, h - 90), "#Thebroadcaster", font=f_sub, fill=(248, 250, 252, 250))
-    draw.rounded_rectangle([w - dw - 96, h - 98, w - 56, h - 54], radius=8, fill=(15, 23, 42, 235))
-    draw.text((w - dw - 76, h - 90), desk_txt, font=f_sub, fill=(254, 240, 138, 250))
+    draw.rounded_rectangle([64, h - 116, 176, h - 108], radius=4, fill=(*accent, 240))
+    draw.text((64, h - 90), "#Thebroadcaster", font=f_sub, fill=(226, 232, 240, 240))
+    draw.text((w - 310, h - 90), "MMT Sports Desk", font=f_sub, fill=(148, 163, 184, 220))
 
     final_img = Image.alpha_composite(base_rgba, overlay).convert("RGB")
     buf = io.BytesIO()
@@ -632,57 +628,30 @@ def _paste_circular_inset(canvas_rgba: Image.Image, inset_rgb: Image.Image | Non
 
 
 def _pick_dynamic_spotlight(topic: str, context_blob: str = "") -> dict:
-    topic_blob = topic or ""
-    ctx_blob = context_blob or ""
-    bad_names = {
-        "mls1", "liga1", "serie b", "ligue 2", "premier league",
-        "la liga", "bundesliga", "serie a", "champions league",
-    }
-
-    def _scan_blob(src: str):
-        found = []
-        for m in re.finditer(
-            r"(?:^|[\n•\-📌🔹]\s*)([A-Za-z][A-Za-z0-9 .'\-&]{1,26}?)\s+(?:vs\.?|v\.?|နှင့်)\s+([A-Za-z][A-Za-z0-9 .'\-&]{1,26}?)(?:[^\n\d]{0,50}(\d+\.\d{2})\s*[/=,\s]+\s*(\d+\.\d{2})\s*[/=,\s]+\s*(\d+\.\d{2}))?",
-            src,
-            flags=re.I | re.M,
-        ):
-            h_t = re.sub(r"^(?:MMT[:\-\s]*\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?\s*)", "", m.group(1).strip(), flags=re.I)
-            a_t = re.sub(r"\s*\(.*?\)\s*$", "", m.group(2).strip())
-            if not h_t or not a_t or h_t.lower() == a_t.lower():
-                continue
-            if h_t.lower() in bad_names or a_t.lower() in bad_names:
-                continue
-            if len(h_t) <= 3 or len(a_t) <= 3:
-                continue
-            o1 = float(m.group(3)) if m.group(3) else None
-            ox = float(m.group(4)) if m.group(4) else None
-            o2 = float(m.group(5)) if m.group(5) else None
-            spread = abs(o1 - o2) if (o1 is not None and o2 is not None) else 0.0
-            found.append((spread, h_t, a_t, o1, ox, o2))
-        return found
-
-    matches = _scan_blob(topic_blob) or _scan_blob(ctx_blob)
+    blob = f"{topic or ''}\n{context_blob or ''}"
+    matches = []
+    for m in re.finditer(
+        r"([A-Za-z][A-Za-z0-9 .'\-&/]{1,28}?)\s+(?:vs?\.?|[-–])\s+([A-Za-z][A-Za-z0-9 .'\-&/]{1,28}?)(?:[^\n\d]{0,40}(\d+\.\d{2})\s*[/,\s]+\s*(\d+\.\d{2})\s*[/,\s]+\s*(\d+\.\d{2}))?",
+        blob,
+        flags=re.I,
+    ):
+        h_t = m.group(1).strip()
+        a_t = m.group(2).strip()
+        if h_t.lower() == a_t.lower():
+            continue
+        o1 = float(m.group(3)) if m.group(3) else None
+        ox = float(m.group(4)) if m.group(4) else None
+        o2 = float(m.group(5)) if m.group(5) else None
+        spread = abs(o1 - o2) if (o1 is not None and o2 is not None) else 0.0
+        matches.append((spread, h_t, a_t, o1, ox, o2))
     if matches:
         matches.sort(key=lambda x: x[0], reverse=True)
         _, h_t, a_t, o1, ox, o2 = matches[0]
         return {"home": h_t, "away": a_t, "o1": o1, "ox": ox, "o2": o2}
-    cleaned_topic = re.sub(
-        r"\b(?:today|tomorrow|predictions?|prediction|preview|post|results?|odds|live|breaking|news|fb|facebook|tt|yt|\d{4}-\d{2}-\d{2})\b",
-        " ",
-        topic or "",
-        flags=re.I,
-    )
-    cleaned_topic = re.sub(r"[|]+", " ", cleaned_topic)
-    cleaned_topic = re.sub(r"\s+", " ", cleaned_topic).strip()
-    parts = re.split(r"\bvs?\.?\b", cleaned_topic, maxsplit=1, flags=re.I)
-    home_t = parts[0].strip() if parts else cleaned_topic
-    away_t = parts[1].strip() if len(parts) > 1 else ""
-    # Avoid truncating league names into broken "England vs Pr"
-    if away_t and len(away_t) <= 3:
-        away_t = ""
+    parts = re.split(r"\bvs?\.?\b", topic or "", maxsplit=1, flags=re.I)
     return {
-        "home": home_t or "Football",
-        "away": away_t,
+        "home": parts[0].strip() if parts else (topic or "Football"),
+        "away": parts[1].strip() if len(parts) > 1 else "",
         "o1": None,
         "ox": None,
         "o2": None,
@@ -704,10 +673,8 @@ def _generate_engaging_short_hook(topic: str, mode: str, context_blob: str = "")
             if ox is not None and ox <= 3.25:
                 return f"{h_t} နဲ့ {a_t} သရေကျဖို့ တင်းနေပြီလား"
         if h_t and a_t:
-            return f"{h_t} နဲ့ {a_t} ဘယ်ဘက် ဇာတ်လမ်းပြောင်းမလဲ"
-        if h_t and h_t.lower() not in ("football", "england", "premier league"):
-            return f"{h_t} ရဲ့ ရုန်းအားကို ကြည့်ရမလား"
-        return "ဒီညပွဲစဉ်တွေထဲ ဘယ်အသင်း မှားစရာရှိလဲ"
+            return f"{h_t} vs {a_t} ဘယ်ဘက် ဇာတ်လမ်းပြောင်းမလဲ"
+        return f"{h_t or 'ဒီပွဲစဉ်'} ရဲ့ ရုန်းအားကို ကြည့်ရမလား"
 
     fallback_hooks = {
         "preview": f"{h_t} ရဲ့ အားနည်းချက်ကို ဘယ်နေရာမှာ ဖမ်းမလဲ",
@@ -717,7 +684,7 @@ def _generate_engaging_short_hook(topic: str, mode: str, context_blob: str = "")
         "transfers": f"{h_t} ရဲ့ အပြောင်းအရွှေ့ မှန်ပါ့မလား",
     }
     return fallback_hooks.get(mode_norm, "ဒီပွဲမှာ ဘယ်သူနိုင်မလဲ")
-
+    
 def _measure_text_box(draw: ImageDraw.ImageDraw, text: str, font_obj) -> tuple[int, int]:
     try:
         bbox = draw.textbbox((0, 0), text, font=font_obj)
@@ -733,25 +700,18 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     main_url = _find_topic_image_urls(topic, mode_norm)[0] if use_tavily_img else ""
     src_img = _download_pil_rgb(main_url, min_w=240, min_h=150)
 
-    spot = _pick_dynamic_spotlight(topic, hook_line)
-    spot_tokens = [
-        t.lower()
-        for t in re.findall(r"[A-Za-z0-9]{3,}", f"{spot.get('home') or ''} {spot.get('away') or ''} {topic or ''}")
-        if t.lower() not in ("the", "and", "for", "with", "today", "tomorrow", "predictions", "prediction", "football", "league", "cup")
-    ]
     if src_img is None:
-        for nd in _fetch_newsdata_io_articles(f"{spot.get('home') or topic} football", max_results=6):
-            cand_u = (nd.get("image_url") or "").strip()
-            blob_low = f"{nd.get('title') or ''} {cand_u}".lower()
-            if cand_u and cand_u != main_url and (not spot_tokens or any(tok in blob_low for tok in spot_tokens)):
-                src_img = _download_pil_rgb(cand_u, min_w=240, min_h=150)
-                if src_img is not None:
-                    break
-
-    if src_img is None and mode_norm != "predictions":
         cached_img_u = _get_last_news_image_url()
         if cached_img_u and cached_img_u != main_url:
-            src_img = _download_pil_rgb(cached_img_u, min_w=240, min_h=150)
+            src_img = _download_pil_rgb(cached_img_u, min_w=220, min_h=130)
+
+    if src_img is None:
+        for nd in _fetch_newsdata_io_articles(topic, max_results=5):
+            cand_u = (nd.get("image_url") or "").strip()
+            if cand_u and cand_u != main_url:
+                src_img = _download_pil_rgb(cand_u, min_w=220, min_h=130)
+                if src_img is not None:
+                    break
 
     if src_img is None:
         return _build_branded_graphic_bytes(topic, mode_norm)
@@ -824,19 +784,12 @@ def _prepare_post_photo_bytes(topic: str, mode: str, hook_line: str = "") -> byt
     if cur:
         lines_h.append(cur)
 
-    y_h = target_h - 138
+    y_h = badge_y0 + bh + 30
     for ln in lines_h[:2]:
         lw, lh = _measure_text_box(odraw, ln, f_hook)
-        box_w = min(target_w - 64, 56 + lw)
-        odraw.rounded_rectangle([32, y_h - 6, 32 + box_w, y_h + lh + 10], radius=10, fill=(7, 11, 18, 242), outline=(*accent, 220), width=2)
+        odraw.rounded_rectangle([32, y_h - 6, 56 + lw, y_h + lh + 10], radius=10, fill=(10, 15, 26, 225), outline=(*accent, 190), width=2)
         odraw.text((44, y_h), ln, font=f_hook, fill=(254, 240, 138, 255))
-        y_h += lh + 18
-
-    if spot.get("home") and spot.get("away"):
-        sub_pill = f"{spot['home']} vs {spot['away']}"
-        sw, sh = _measure_text_box(odraw, sub_pill, f_badge)
-        odraw.rounded_rectangle([32, 24, 56 + sw, 24 + sh + 12], radius=8, fill=(10, 15, 26, 215), outline=(*accent, 210), width=2)
-        odraw.text((44, 29), sub_pill, font=f_badge, fill=(248, 250, 252, 255))
+        y_h += lh + 22
 
     out_buf = io.BytesIO()
     Image.alpha_composite(base_rgba, overlay).convert("RGB").save(out_buf, format="JPEG", quality=89, optimize=True)
@@ -850,8 +803,6 @@ def _clean_sports_output_text(text: str) -> str:
     txt = re.sub(r"\s*\[(?:Verified|Deduced|Unverified)\]\s*", " ", txt, flags=re.IGNORECASE)
     txt = re.sub(r"[\u0E00-\u0E7F]+", "", txt)
     txt = re.sub(r"[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF]+", "", txt)
-    txt = re.sub(r"စტטיအရ", "Stats အရ", txt)
-    txt = re.sub(r"(?m)^(\s*•?\s*)ခန့်မှန်းရလဒ်:", r"\1ခန့်မှန်းရလဒ်:", txt)
     txt = re.sub(r"\b([A-Za-z][A-Za-z0-9 .'\-]+?)\s*\(\1\)", r"\1", txt)
     replacements = {
         "တိုက်ရိုက်ထုတ်လွှင့်မှု": "Broadcast",
@@ -1068,17 +1019,5 @@ Platform ညွှန်ကြားချက်:
         "youtube": content_text if target_platform == "youtube" else "",
         "media_prompts": media_prompts,
     }
-
-
-
-
-
-
-
-
-
-
-
-
 
 
