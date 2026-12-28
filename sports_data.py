@@ -937,7 +937,20 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
                 inspect_odds_pages=False,
             )
         fd_events_txt = _collect_finished_fd_events_for_window(yest_date, cur_date) if FOOTBALL_DATA_API_TOKEN else ""
-        filtered_supp = fd_events_txt
+        supp_lines: list[str] = []
+        if not fd_events_txt:
+            for it in _fetch_rss_breaking_items(limit_per_feed=10):
+                if not _is_recent_breaking_item(it, max_hours=36.0):
+                    continue
+                blob_it = f"{it.get('title', '')} {it.get('summary', '')}"
+                if re.search(r"\b[A-Za-z][A-Za-z0-9 .'\-]{1,25}\s+\d{1,2}\s*[-–]\s*\d{1,2}\s+[A-Za-z][A-Za-z0-9 .'\-]{1,25}\b", blob_it):
+                    supp_lines.append(f"• {it.get('title', '').strip()} [{it.get('source', 'RSS')}]")
+            if not supp_lines and (THENEWSAPI_TOKEN or NEWSDATA_API_KEY):
+                for art in _fetch_newsdata_io_articles(f"{topic} full time results {yest_date}", max_results=6):
+                    blob_a = f"{art.get('title', '')} {art.get('description', '')}"
+                    if re.search(r"\b[A-Za-z][A-Za-z0-9 .'\-]{1,25}\s+\d{1,2}\s*[-–]\s*\d{1,2}\s+[A-Za-z][A-Za-z0-9 .'\-]{1,25}\b", blob_a):
+                        supp_lines.append(f"• {art.get('title', '').strip()} [NewsData]")
+        filtered_supp = "\n".join(dict.fromkeys(supp_lines))[:2500]
 
         ts_result_lines: list[str] = []
         ts_seen: set[str] = set()
@@ -981,7 +994,12 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
             cached_pre_blob = _load_cached_prematch_odds([yest_date, cur_date], limit=60)
         ts_window_blob = "\n\n".join([x for x in (ts_yest_odds, ts_cur_odds) if x]).strip()
         ts_verified_block = "\n\n".join(ts_result_lines) if ts_result_lines else ts_window_blob
-        if ts_verified_block:
+        if fd_events_txt:
+            ls_res = (
+                f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]:\n"
+                f"{fd_events_txt}"
+            ).strip()
+        elif ts_verified_block:
             ls_res = (
                 f"[Verified-Finished-Matches-In-MMT-Window ({window_label})]:\n"
                 f"{ts_verified_block}"
@@ -1695,6 +1713,8 @@ def _load_tracked_prematch_odds_rows(match_dates: list[str], limit: int = 80) ->
         except Exception:
             pass
     return out
+
+
 
 
 
