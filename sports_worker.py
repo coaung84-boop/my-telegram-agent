@@ -529,8 +529,11 @@ def _process_one_job(job: dict):
                     "ဆက်လက်တင်ဆက်ပေးသွားမည်",
                 )
             )
+            has_verified_ts_result = bool(
+                re.search(r"\[Tipsomatic-\d{4}-\d{2}-\d{2}[^\]]*\]:\s*\n•\s*\S.+?\s+\d{1,2}\s*[-–]\s*\d{1,2}\s+\S+", extra_blob or "")
+            )
             has_real_res = bool(
-                (has_verified_fd_match or has_tipsomatic_score_line or has_formatted_match_line)
+                (has_verified_fd_match or has_verified_ts_result)
                 and not no_match_phrasing
             )
             force_post = os.getenv("FORCE_RESULTS_ODDS_POST", "").strip().lower() in ("1", "true", "yes")
@@ -1242,6 +1245,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
 
 
 
