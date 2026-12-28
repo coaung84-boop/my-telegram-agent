@@ -1156,23 +1156,24 @@ def _poll_daily_results_odds():
     if not supabase or not ADMIN_USER_ID:
         return
     now_mm = _now_mm_dt()
-    if now_mm.hour != 7 or now_mm.minute >= 15:
+    if now_mm.hour < 7:
         return
     today_key = now_mm.strftime("%Y-%m-%d")
     if _LAST_DAILY_RESULTS_DATE == today_key:
         return
 
     try:
-        utc_cutoff = (now_mm - timedelta(days=1)).astimezone(timezone.utc).isoformat()
+        day_start_utc = now_mm.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
         existing = (
             supabase.table("sports_media_jobs")
             .select("id, status")
             .eq("job_type", "results_odds")
-            .gte("created_at", utc_cutoff)
-            .limit(5)
+            .gte("created_at", day_start_utc)
+            .limit(10)
             .execute()
         )
-        if existing.data:
+        rows_ex = existing.data or []
+        if any((r.get("status") in ("queued", "processing", "done", "published", "scheduled")) for r in rows_ex):
             _LAST_DAILY_RESULTS_DATE = today_key
             return
 
@@ -1241,6 +1242,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
 
 
 
