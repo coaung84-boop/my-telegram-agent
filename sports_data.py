@@ -936,8 +936,8 @@ def _collect_sports_bundle(topic: str, mode: str = "general") -> dict:
                 topic_type="general",
                 inspect_odds_pages=False,
             )
-        fd_events_txt = ""
-        filtered_supp = ""
+        fd_events_txt = _collect_finished_fd_events_for_window(yest_date, cur_date) if FOOTBALL_DATA_API_TOKEN else ""
+        filtered_supp = fd_events_txt
 
         ts_result_lines: list[str] = []
         ts_seen: set[str] = set()
@@ -1695,6 +1695,8 @@ def _load_tracked_prematch_odds_rows(match_dates: list[str], limit: int = 80) ->
         except Exception:
             pass
     return out
+
+
 
 
 
