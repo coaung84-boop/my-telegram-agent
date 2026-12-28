@@ -532,8 +532,11 @@ def _process_one_job(job: dict):
             has_verified_ts_result = bool(
                 re.search(r"\[Tipsomatic-\d{4}-\d{2}-\d{2}[^\]]*\]:\s*\n•\s*\S.+?\s+\d{1,2}\s*[-–]\s*\d{1,2}\s+\S+", extra_blob or "")
             )
+            has_fallback_feed_result = bool(
+                re.search(r"(?m)^•\s*\S.+?\s+\d{1,2}\s*[-–]\s*\d{1,2}\s+\S+.*\[(?:RSS|NewsData|BBC Sport|Sky Sports|The Guardian)\]", extra_blob or "")
+            )
             has_real_res = bool(
-                (has_verified_fd_match or has_verified_ts_result)
+                (has_verified_fd_match or has_verified_ts_result or has_fallback_feed_result)
                 and not no_match_phrasing
             )
             force_post = os.getenv("FORCE_RESULTS_ODDS_POST", "").strip().lower() in ("1", "true", "yes")
@@ -1245,6 +1248,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
 
 
 
