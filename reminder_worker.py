@@ -113,8 +113,7 @@ async def run_once():
                     "reminded": True,
                     "updated_at": u_iso,
                 }).eq("id", tid).execute()
-            )
-        sent_count += 1
+            )        sent_count += 1
 
     print(f"[reminder_worker] Done sent={sent_count}", flush=True)
         else:
