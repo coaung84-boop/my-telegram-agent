@@ -252,7 +252,7 @@ def add_task(
     now_iso = datetime.now(MM_TZ).isoformat()
     rem_iso = _normalize_iso_mmt(due_at)
     cat_val = "family" if category in {"မိသားစု", "ကလေး", "family"} else "general"
-    rt_val = _normalize_repeat_type(repeat_type)
+    rt_val = _normalize_repeat_type(repeat_type, f"{title} {note or ''}")
     payload = {
         "title": title,
         "status": "pending",
