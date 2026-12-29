@@ -98,14 +98,15 @@ export default {
         });
       }
 
-      // 2) Normal message / edited_message forwarding
-      const msg = update.message || update.edited_message;
+      // 2) Normal message forwarding (PRIVATE chat only; groups are read-only)
+      const msg = update.message;
+      const chatType = (msg?.chat?.type || "").toLowerCase();
       const chatId = msg?.chat?.id;
       const userId = msg?.from?.id;
       const text = (msg?.text || "").trim();
 
-      if (!chatId || !text || String(userId) !== String(env.ADMIN_USER_ID)) {
-        return new Response(JSON.stringify({ ok: true, ignored: true }), {
+      if (chatType !== "private" || !chatId || !text || String(userId) !== String(env.ADMIN_USER_ID)) {
+        return new Response(JSON.stringify({ ok: true, ignored: true, reason: "group_or_non_private" }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
@@ -126,13 +127,13 @@ export default {
             client_payload: {
               update_id: updateId,
               chat_id: chatId,
+              chat_type: chatType,
               user_id: userId,
               text,
             },
           }),
         }
       );
-
       const body = await ghResp.text();
       if (!ghResp.ok) {
         console.error("GH_DISPATCH_FAIL", ghResp.status, body);
