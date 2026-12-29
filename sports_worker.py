@@ -1070,14 +1070,46 @@ def _cleanup_old_prematch_odds_3d():
         print(f"[sports_worker] Cleanup RPC warning: {e}", flush=True)
 
 
+ALLOWED_PREMATCH_COMPETITIONS = (
+    "Premier League", "La Liga", "Serie A", "Bundesliga", "Ligue 1",
+    "FA Cup", "Carabao Cup", "EFL Cup", "Copa del Rey", "Coppa Italia",
+    "DFB-Pokal", "DFB Pokal", "Coupe de France",
+    "Champions League", "Europa League",
+)
+
+
+def _is_allowed_competition_line(line: str) -> bool:
+    low = (line or "").lower()
+    if any(bad in low for bad in ("league one", "league two", "serie b", "ligue 2", "segunda", "u21", "u23", "women")):
+        return False
+    return any(c.lower() in low for c in ALLOWED_PREMATCH_COMPETITIONS)
+
+
+def _filter_allowed_odds_blob(blob: str) -> str:
+    if not blob:
+        return ""
+    kept = []
+    for raw in blob.splitlines():
+        ln = raw.strip()
+        if not ln:
+            continue
+        if _is_allowed_competition_line(ln):
+            odds_vals = [float(x) for x in re.findall(r"\b(\d+\.\d{2})\b", ln)]
+            if odds_vals and any(v > 30.0 for v in odds_vals[:3]):
+                continue
+            kept.append(ln)
+    return "\n".join(kept)
+
+
 def _refresh_unstarted_prematch_odds_for_date(d_str: str, now_mm: datetime, source_tag: str) -> int:
-    blob = _fetch_tipsomatic_day_odds(d_str, league_hint="European Football")
+    raw_blob = _fetch_tipsomatic_day_odds(d_str, league_hint="Top 5 Leagues Cups UCL UEL")
+    blob = _filter_allowed_odds_blob(raw_blob)
     if not blob:
         return 0
     saved = _cache_prematch_odds(
         d_str,
         blob,
-        competition="European Football",
+        competition="Top5+Cups+UCL/UEL",
         source=source_tag,
         preserve_existing=False,
     )
@@ -1131,10 +1163,10 @@ def _poll_prematch_odds_cache():
         return
     now_mm = _now_mm_dt()
     # Scheduled slots: 18:00 MMT initial collect, 21:00 MMT unstarted odds refresh
-    if now_mm.hour == 18 and now_mm.minute < 15:
+    if now_mm.hour == 18 and now_mm.minute < 20:
         slot = "1800"
         preserve = True
-    elif now_mm.hour == 21 and now_mm.minute < 15:
+    elif now_mm.hour == 21 and now_mm.minute < 20:
         slot = "2100"
         preserve = False
     else:
@@ -1149,13 +1181,13 @@ def _poll_prematch_odds_cache():
     tom_d = (now_mm + timedelta(days=1)).strftime("%Y-%m-%d")
     for d_str in (cur_d, tom_d):
         if preserve:
-            blob = _fetch_tipsomatic_day_odds(d_str, league_hint="European Football")
-            saved = _cache_prematch_odds(d_str, blob, competition="European Football", source="tipsomatic_1800", preserve_existing=True) if blob else 0
+            raw_blob = _fetch_tipsomatic_day_odds(d_str, league_hint="Top 5 Leagues Cups UCL UEL")
+            blob = _filter_allowed_odds_blob(raw_blob)
+            saved = _cache_prematch_odds(d_str, blob, competition="Top5+Cups+UCL/UEL", source="evening_precache_1800", preserve_existing=True) if blob else 0
         else:
             saved = _refresh_unstarted_prematch_odds_for_date(d_str, now_mm, "tipsomatic_2100")
         if saved:
             print(f"[sports_worker] [{slot_key}] Cached/refreshed {saved} odds rows for {d_str}", flush=True)
-
 
 def _poll_daily_results_odds():
     global _LAST_DAILY_RESULTS_DATE
