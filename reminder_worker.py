@@ -6,7 +6,13 @@ from telegram import Bot
 from config import TELEGRAM_BOT_TOKEN, ADMIN_USER_ID, MM_TZ
 from database import supabase
 from group_news_search import cleanup_old_group_messages, generate_all_groups_summary, get_group_report
-import main as _m
+from task_manager import (
+    cleanup_old_done_tasks,
+    format_myanmar_date_short,
+    _compute_next_repeat_datetime,
+    _is_health_or_family_task,
+    _unpack_task_meta,
+)
 
 
 async def _send_bot_long_message(bot: Bot, chat_id: int, text: str):
@@ -21,7 +27,7 @@ async def run_once():
         return
 
     now_mm = datetime.now(MM_TZ)
-    await asyncio.to_thread(_m.cleanup_old_done_tasks)
+    await asyncio.to_thread(cleanup_old_done_tasks)
     await asyncio.to_thread(cleanup_old_group_messages)
 
     res = await asyncio.to_thread(
@@ -31,6 +37,7 @@ async def run_once():
     print(f"[reminder_worker] now_mm={now_mm.isoformat()} pending={len(tasks)}", flush=True)
 
     bot = Bot(token=TELEGRAM_BOT_TOKEN)
+    sent_count = 0
     for t in tasks:
         rem_raw = t.get("due_at") or t.get("remind_at") or t.get("reminder_at")
         if not rem_raw or t.get("reminded") is True:
@@ -45,12 +52,12 @@ async def run_once():
             continue
 
         title = t.get("title", "Task")
-        clean_reason, cat, prio = _m._unpack_task_meta(t)
-        use_maung = (cat in ("health", "family")) or _m._is_health_or_family_task(title, clean_reason)
+        clean_reason, cat, prio = _unpack_task_meta(t)
+        use_maung = (cat in ("health", "family")) or _is_health_or_family_task(title, clean_reason)
         prefix = "မောင်ရေ — " if use_maung else ""
         ending = "နော်" if use_maung else "ရှင်"
-        mm_cal_short = _m.format_myanmar_date_short(rem_mm)
-
+        mm_cal_short = format_myanmar_date_short(rem_mm)
+        
         low_title = f"{title} {clean_reason or ''}".lower()
         query_text = f"{title} {clean_reason or ''}".strip()
         is_all_summary = any(k in low_title for k in ("all groups summary", "all group summary", "groups summary"))
@@ -86,17 +93,30 @@ async def run_once():
             msg += f"\n\n📊 Group Report\n{sum_txt or 'မှတ်တမ်း မတွေ့ပါရှင်။'}"
 
         rep_type = (t.get("repeat_type") or "once").strip().lower()
-        next_rem_dt = _m._compute_next_repeat_datetime(rem_mm, rep_type, now_mm)
+        next_rem_dt = _compute_next_repeat_datetime(rem_mm, rep_type, now_mm)
 
         await _send_bot_long_message(bot, int(ADMIN_USER_ID), msg)
+        task_id = t["id"]
+        upd_iso = now_mm.isoformat()
         if next_rem_dt:
+            nxt_iso = next_rem_dt.isoformat()
             await asyncio.to_thread(
-                lambda: supabase.table("tasks").update({
-                    "due_at": next_rem_dt.isoformat(),
+                lambda tid=task_id, n_iso=nxt_iso, u_iso=upd_iso: supabase.table("tasks").update({
+                    "due_at": n_iso,
                     "reminded": False,
-                    "updated_at": now_mm.isoformat(),
-                }).eq("id", t["id"]).execute()
+                    "updated_at": u_iso,
+                }).eq("id", tid).execute()
             )
+        else:
+            await asyncio.to_thread(
+                lambda tid=task_id, u_iso=upd_iso: supabase.table("tasks").update({
+                    "reminded": True,
+                    "updated_at": u_iso,
+                }).eq("id", tid).execute()
+            )
+        sent_count += 1
+
+    print(f"[reminder_worker] Done sent={sent_count}", flush=True)
         else:
             await asyncio.to_thread(
                 lambda: supabase.table("tasks").update({
