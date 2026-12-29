@@ -1073,6 +1073,11 @@ def main() -> None:
             send_telegram_document(token, cq_chat_id, target_fn, raw_bytes, caption=f"📄 {info_f}")
             return
 
+    chat_type = str(payload.get("chat_type") or "private").strip().lower()
+    if chat_type and chat_type != "private":
+        print(f"Ignored non-private chat_type={chat_type}")
+        return
+
     chat_id = payload.get("chat_id") or admin_id
     user_id = str(payload.get("user_id") or admin_id)
     text = (payload.get("text") or manual_text or "/menu").strip()
