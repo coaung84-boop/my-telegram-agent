@@ -5,13 +5,17 @@ from telegram import Bot
 
 from config import TELEGRAM_BOT_TOKEN, ADMIN_USER_ID, MM_TZ
 from database import supabase
-from group_news_search import cleanup_old_group_messages, generate_all_groups_summary, get_group_report
+from group_news_search import (
+    cleanup_old_group_messages,
+    generate_all_groups_summary,
+    get_group_report,
+)
 from task_manager import (
-    cleanup_old_done_tasks,
-    format_myanmar_date_short,
     _compute_next_repeat_datetime,
     _is_health_or_family_task,
     _unpack_task_meta,
+    cleanup_old_done_tasks,
+    format_myanmar_date_short,
 )
 
 
@@ -38,6 +42,7 @@ async def run_once():
 
     bot = Bot(token=TELEGRAM_BOT_TOKEN)
     sent_count = 0
+
     for t in tasks:
         rem_raw = t.get("due_at") or t.get("remind_at") or t.get("reminder_at")
         if not rem_raw or t.get("reminded") is True:
@@ -52,21 +57,32 @@ async def run_once():
             continue
 
         title = t.get("title", "Task")
-        clean_reason, cat, prio = _unpack_task_meta(t)
+        clean_reason, cat, _prio = _unpack_task_meta(t)
         use_maung = (cat in ("health", "family")) or _is_health_or_family_task(title, clean_reason)
         prefix = "မောင်ရေ — " if use_maung else ""
         ending = "နော်" if use_maung else "ရှင်"
         mm_cal_short = format_myanmar_date_short(rem_mm)
-        
+
         low_title = f"{title} {clean_reason or ''}".lower()
         query_text = f"{title} {clean_reason or ''}".strip()
-        is_all_summary = any(k in low_title for k in ("all groups summary", "all group summary", "groups summary"))
-        is_mgmt_report = any(k in low_title for k in ("management report", "umg report", "agm report", "management", "umg"))
-        is_single_or_any_report = ("group report" in low_title) or ("report" in low_title and "group" in low_title)
-        is_report_task = is_mgmt_report or is_all_summary or ("group summary" in low_title) or is_single_or_any_report
+        is_all_summary = any(
+            k in low_title for k in ("all groups summary", "all group summary", "groups summary")
+        )
+        is_mgmt_report = any(
+            k in low_title for k in ("management report", "umg report", "agm report", "management", "umg")
+        )
+        is_single_or_any_report = ("group report" in low_title) or (
+            "report" in low_title and "group" in low_title
+        )
+        is_report_task = (
+            is_mgmt_report
+            or is_all_summary
+            or ("group summary" in low_title)
+            or is_single_or_any_report
+        )
 
         if is_report_task:
-            msg = f"📊 \"{title}\" အတွက် မှတ်တမ်းကို ပြင်ဆင်ပြီး ပို့ပေးလိုက်ပါပြီ{ending}\n🗓 {mm_cal_short}"
+            msg = f'📊 "{title}" အတွက် မှတ်တမ်းကို ပြင်ဆင်ပြီး ပို့ပေးလိုက်ပါပြီ{ending}\n🗓 {mm_cal_short}'
             if clean_reason:
                 msg += f"\n📝 အကြောင်းရင်း — {clean_reason}"
         else:
@@ -96,6 +112,7 @@ async def run_once():
         next_rem_dt = _compute_next_repeat_datetime(rem_mm, rep_type, now_mm)
 
         await _send_bot_long_message(bot, int(ADMIN_USER_ID), msg)
+
         task_id = t["id"]
         upd_iso = now_mm.isoformat()
         if next_rem_dt:
@@ -113,16 +130,10 @@ async def run_once():
                     "reminded": True,
                     "updated_at": u_iso,
                 }).eq("id", tid).execute()
-            )        sent_count += 1
+            )
+        sent_count += 1
 
     print(f"[reminder_worker] Done sent={sent_count}", flush=True)
-        else:
-            await asyncio.to_thread(
-                lambda: supabase.table("tasks").update({
-                    "reminded": True,
-                    "updated_at": now_mm.isoformat(),
-                }).eq("id", t["id"]).execute()
-            )
 
 
 def main():
